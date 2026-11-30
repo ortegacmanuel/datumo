@@ -28,6 +28,9 @@ Each slice of the board becomes a small module that Datumo runs:
 - **Tests are the board's scenarios**: `Datumo.Scenario` runs
   `given |> decide |> expect` through the slice's own query, so a query that
   misses an event fails the test instead of passing silently.
+- **Architecture rules** keep it that way: `Datumo.Rules` checks that a slice
+  names no other slice, that its decider defines only the contract, that its
+  tests are the board's scenarios, that events match the board, and more.
 
 The opinions are deliberate: one store (FACT), DCB instead of aggregates,
 folding on read, Ecto changesets for input. No database server.
@@ -42,7 +45,7 @@ limit, and `Datumo.Store.Memory` keeps it honest in tests.
 ```elixir
 def deps do
   [
-    {:datumo, "~> 0.2"}
+    {:datumo, "~> 0.3"}
   ]
 end
 ```
@@ -80,6 +83,28 @@ end
 
 Datumo.Decide.execute(db, Library.Slices.LendBook.Decider, cmd)
 ```
+
+## The rules
+
+One test file runs them all:
+
+```elixir
+defmodule MyApp.RulesTest do
+  use Datumo.Rules.Test, app: :my_app
+end
+```
+
+What doesn't comply yet goes in `config`, per rule, and the list only shrinks:
+an entry that already complies breaks its rule until it's taken out.
+
+```elixir
+config :my_app, Datumo.Rules,
+  domain: ~w(Catalogue),
+  pending: [slice_contract: ~w(lend_book)],
+  off: [:context_api]
+```
+
+The nine rules and their options are in `Datumo.Rules`.
 
 A full app built this way:
 [eventmodelers-elixir-fact-library](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-library),

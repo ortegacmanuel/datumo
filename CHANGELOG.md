@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0 (2026-11-30)
+
+The architecture guards become rules in Datumo, configured by the app.
+
+### Added
+
+- `Datumo.Rules`, nine rules that were test files copied into every app:
+  `:slice_isolation`, `:domain_purity`, `:slice_contract`, `:context_api`,
+  `:automation_queue`, `:no_persistence`, `:event_spec`, `:board_scenarios`,
+  `:scenario_shape`.
+- `use Datumo.Rules.Test, app: :my_app`: one ExUnit test per rule.
+- Configuration in `config :my_app, Datumo.Rules`: the declared `domain`
+  modules, `pending` entries per rule (they must still breach the rule, so
+  the list only shrinks), rules switched `off`, the queue's names
+  (`queue_function`, `queue_alias`) for apps that don't use `pending/0` and
+  `Queue`, and the `board` path. Unknown options and rule names raise.
+
+### Migrating from the copied guards
+
+Delete `test/<app>/{slice_isolation,slice_contract,context_api,automation_queue,
+no_persistence_ecto,event_spec,scenario_tests}_test.exs`, add the one test
+file, and move each `@domain` and `@pendientes`-style list into `config`.
+
+### Changed from the copied guards
+
+- `:slice_isolation` no longer allows `<App>.Decide`, `<App>.Reader` and the
+  other framework names (they're `Datumo.*` now); `:shared` lists what is
+  allowed, `Application` and `TaskSupervisor` by default.
+- `:event_spec` only looks at events under the app's namespace.
+- `:board_scenarios` skips a `slice.json` without `specifications` (the
+  loop's summary), as NAMU's copy already did.
+- `:domain_purity` reports a declared module whose file doesn't exist, and
+  counts `Datumo.Store` as reading the store.
+
 ## 0.2.0 (2026-11-30)
 
 Slices stop naming the store.

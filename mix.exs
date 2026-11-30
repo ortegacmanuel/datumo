@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.2.0"
+  @version "0.3.0"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -44,6 +44,22 @@ defmodule Datumo.MixProject do
   end
 
   defp docs do
-    [main: "readme", extras: ["README.md", "CHANGELOG.md"], source_ref: "v#{@version}"]
+    [
+      main: "readme",
+      extras: ["README.md", "CHANGELOG.md"],
+      source_ref: "v#{@version}",
+      groups_for_modules: [
+        Slices: [
+          Datumo.Decide,
+          Datumo.StateChange,
+          Datumo.StateView,
+          Datumo.Event,
+          Datumo.Command,
+          Datumo.Scenario
+        ],
+        Store: [Datumo.Query, Datumo.Store, Datumo.Store.Fact, Datumo.Store.Memory, Datumo.Reader],
+        Rules: ~r/^Datumo\.Rules/
+      ]
+    ]
   end
 end
