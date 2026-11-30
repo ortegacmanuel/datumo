@@ -26,7 +26,7 @@ defmodule Datumo.Scenario do
       `Datumo.Event.to_event/1`, so its tags are the production ones, and through
       JSON, so `apply_event/2` gets the same string-keyed data it gets from FACT.
     * `decide/3` and `read/3` run the production loop (`Datumo.Decide.fold/3`,
-      `Datumo.StateView.view/3`) reading that store with `Datumo.Reader.selects?/2`,
+      `Datumo.StateView.view/3`) reading that store with `Datumo.Query.selects?/2`,
       the same match `Datumo.Reader` applies.
     * `expect/2` matches the result against a pattern. When it fails and some
       `given` events were never read, it says which: a scenario may include an
@@ -89,7 +89,7 @@ defmodule Datumo.Scenario do
 
   @doc false
   def unread(%__MODULE__{store: store, read: items}) do
-    case Enum.reject(store, &Datumo.Reader.selects?(items, &1)) do
+    case Enum.reject(store, &Datumo.Query.selects?(items, &1)) do
       [] ->
         ""
 
@@ -101,7 +101,7 @@ defmodule Datumo.Scenario do
     end
   end
 
-  defp select(store, query), do: Enum.filter(store, &Datumo.Reader.selects?(query, &1))
+  defp select(store, query), do: Enum.filter(store, &Datumo.Query.selects?(query, &1))
 
   defp record(%_{} = event, position), do: record(Datumo.Event.to_event(event), position)
 

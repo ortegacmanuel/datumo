@@ -27,7 +27,7 @@ defmodule Datumo.Lending.Decider do
 
   @impl true
   def query(%LendBook{book_id: book_id}) do
-    Fact.QueryItem.types(["BookAdded", "BookLent"]) |> Fact.QueryItem.tags(["book:#{book_id}"])
+    Datumo.Query.types(["BookAdded", "BookLent"]) |> Datumo.Query.tags(["book:#{book_id}"])
   end
 
   @impl true

@@ -5,11 +5,11 @@ defmodule Datumo.DecideTest do
 
   alias Datumo.Lending.{BookAdded, BookLent, Decider, LendBook}
 
-  # Straight to FACT, as an earlier slice would have, then wait until the index
-  # shows it: `Decide` waits for its own writes, not for ones made around it.
-  defp add_book(db, book) do
-    {:ok, position} = Fact.append(db, Datumo.Event.to_event(%BookAdded{book_id: book}))
-    :ok = Fact.Database.await_indexed(db, position, 5_000)
+  # Straight to the store, as an earlier slice would have. The store's append
+  # returns once a read can see it.
+  defp add_book(store, book) do
+    {:ok, _} =
+      Datumo.Store.append(store, [Datumo.Event.to_event(%BookAdded{book_id: book})], {:none, 0})
   end
 
   defp lend(book, loan, member \\ "m1") do
@@ -38,31 +38,46 @@ defmodule Datumo.DecideTest do
     end
   end
 
-  describe "against FACT" do
-    test "decides, appends, and refuses the second loan" do
-      db = Datumo.Test.db()
-      book = "b#{System.unique_integer([:positive])}"
-      add_book(db, book)
+  # The same contract against both stores: FACT, the one Datumo supports, and
+  # the memory store that keeps the seam honest.
+  for {name, store} <- [fact: :fact, memory: :memory] do
+    describe "against the #{name} store" do
+      setup do
+        {:ok, store: store(unquote(store))}
+      end
 
-      assert {:ok, [%BookLent{}]} = Datumo.Decide.execute(db, Decider, lend(book, "l1"))
-      assert {:error, :book_already_lent} = Datumo.Decide.execute(db, Decider, lend(book, "l2"))
+      test "decides, appends, and refuses the second loan", %{store: store} do
+        book = "b#{System.unique_integer([:positive])}"
+        add_book(store, book)
+
+        assert {:ok, [%BookLent{}]} = Datumo.Decide.execute(store, Decider, lend(book, "l1"))
+
+        assert {:error, :book_already_lent} =
+                 Datumo.Decide.execute(store, Decider, lend(book, "l2"))
+      end
+
+      test "ten concurrent loans of one book: exactly one wins", %{store: store} do
+        book = "b#{System.unique_integer([:positive])}"
+        add_book(store, book)
+
+        results =
+          1..10
+          |> Task.async_stream(
+            fn i -> Datumo.Decide.execute(store, Decider, lend(book, "l#{i}", "m#{i}")) end,
+            max_concurrency: 10
+          )
+          |> Enum.map(fn {:ok, result} -> result end)
+
+        assert Enum.count(results, &match?({:ok, _}, &1)) == 1
+        assert Enum.count(results, &(&1 == {:error, :book_already_lent})) == 9
+      end
     end
+  end
 
-    test "ten concurrent loans of one book: exactly one wins" do
-      db = Datumo.Test.db()
-      book = "b#{System.unique_integer([:positive])}"
-      add_book(db, book)
+  defp store(:fact), do: Datumo.Test.db()
 
-      results =
-        1..10
-        |> Task.async_stream(
-          fn i -> Datumo.Decide.execute(db, Decider, lend(book, "l#{i}", "m#{i}")) end,
-          max_concurrency: 10
-        )
-        |> Enum.map(fn {:ok, result} -> result end)
-
-      assert Enum.count(results, &match?({:ok, _}, &1)) == 1
-      assert Enum.count(results, &(&1 == {:error, :book_already_lent})) == 9
-    end
+  defp store(:memory) do
+    {:ok, store} = Datumo.Store.Memory.start_link()
+    store
   end
 end

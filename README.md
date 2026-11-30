@@ -32,12 +32,17 @@ Each slice of the board becomes a small module that Datumo runs:
 The opinions are deliberate: one store (FACT), DCB instead of aggregates,
 folding on read, Ecto changesets for input. No database server.
 
+Slices never name the store: they query with `Datumo.Query`, and every read
+and append goes through `Datumo.Store`. FACT is the store Datumo supports;
+the behaviour exists so another one can be added if FACT ever reaches a
+limit, and `Datumo.Store.Memory` keeps it honest in tests.
+
 ## Installation
 
 ```elixir
 def deps do
   [
-    {:datumo, "~> 0.1"}
+    {:datumo, "~> 0.2"}
   ]
 end
 ```
@@ -52,8 +57,8 @@ defmodule Library.Slices.LendBook.Decider do
 
   @impl true
   def query(%LendBook{book_id: book_id}) do
-    Fact.QueryItem.types(["BookAdded", "BookLent"])
-    |> Fact.QueryItem.tags(["book:#{book_id}"])
+    Datumo.Query.types(["BookAdded", "BookLent"])
+    |> Datumo.Query.tags(["book:#{book_id}"])
   end
 
   @impl true

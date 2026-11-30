@@ -3,22 +3,16 @@ defmodule Datumo.Decide do
   The engine behind every write: read → fold → decide → append, with DCB and
   optimistic concurrency.
 
-  On a concurrency conflict it repeats the whole cycle (re-read, re-fold,
-  re-decide, re-append). Same when FACT answers `:index_timeout`: before
-  checking the condition, FACT (0.4.2+) waits for every index to reach the
-  ledger, and if they don't in time it gives up without writing anything.
+  `store` is a FACT database id or any `Datumo.Store`.
 
-  ## Reading what you just wrote
+  On a conflict (`{:error, :conflict}`) it repeats the whole cycle (re-read,
+  re-fold, re-decide, re-append). Same on `{:error, :retry}`: the store
+  couldn't check the condition in time and wrote nothing (FACT 0.4.2+ waits for
+  every index to reach the ledger first).
 
-  `Fact.append/3` confirms the append a few milliseconds before the event is
-  visible to a subsequent read (measured: 7–10 ms). If your app is LiveView and
-  a handler writes and then **immediately** re-reads to repaint, without a wait
-  the user clicks and the page still shows the old state.
-
-  So `execute/4` doesn't return until the event it just wrote is visible to a
-  read. The wait lives here, in the one place every write passes through, rather
-  than being scattered across handlers. It costs a few milliseconds per command,
-  and in exchange everything above can assume what it wrote is there.
+  `execute/4` doesn't return until a read can see what it wrote: the store
+  guarantees it (`Datumo.Store`). A LiveView that writes and immediately
+  re-reads shows the new state.
 
   ## Where the append condition is anchored, and its ceiling
 
@@ -47,7 +41,7 @@ defmodule Datumo.Decide do
   onwards — which is where a concurrent writer would be. With that, the same
   decision over 157,711 events drops from 4.5 s to 8 ms.
 
-  And the anchor can't be the head of the ledger: `Datumo.Reader` reads **by
+  And the anchor can't be the head of the ledger: `Datumo.Store.Fact` reads **by
   index**, and FACT's indices are maintained asynchronously. Anchoring at the
   head would be claiming to have seen events the index hadn't published yet.
   """
@@ -55,12 +49,6 @@ defmodule Datumo.Decide do
   require Logger
 
   @max_retries 3
-
-  # Bound on the visibility wait. The measured delay is around 10 ms; 2 s is a
-  # deliberately absurd margin, so it only ever runs out if something is badly
-  # wrong.
-  @visibility_attempts 400
-  @visibility_wait_ms 5
 
   def execute(db, decider, cmd, opts \\ []) do
     extra_tags = Keyword.get(opts, :extra_tags, [])
@@ -74,26 +62,28 @@ defmodule Datumo.Decide do
 
     case decider.execute(cmd, state) do
       {:ok, events} ->
-        fact_events =
+        new_events =
           events
           |> Enum.map(&Datumo.Event.to_event/1)
           |> append_extra_tags(extra_tags)
 
         condition =
-          {Fact.QueryItem.join(List.wrap(decider.append_condition(cmd)) ++ follow_ups),
+          {Datumo.Query.join(List.wrap(decider.append_condition(cmd)) ++ follow_ups),
            last_position}
 
-        case Fact.append(db, fact_events, condition) do
-          {:ok, position} ->
-            await_visibility(db, fact_events, position)
+        case Datumo.Store.append(db, new_events, condition) do
+          {:ok, _position} ->
             {:ok, events}
 
-          {:error, %Fact.ConcurrencyError{}} when retries > 0 ->
+          {:error, :conflict} when retries > 0 ->
             Logger.debug("concurrency conflict, retrying (#{retries} left)")
             do_execute(db, decider, cmd, extra_tags, retries - 1)
 
-          {:error, :index_timeout} when retries > 0 ->
-            Logger.warning("FACT's indices fell behind, retrying (#{retries} left)")
+          {:error, :retry} when retries > 0 ->
+            Logger.warning(
+              "the store couldn't check the condition in time, retrying (#{retries} left)"
+            )
+
             do_execute(db, decider, cmd, extra_tags, retries - 1)
 
           {:error, reason} ->
@@ -105,49 +95,13 @@ defmodule Datumo.Decide do
     end
   end
 
-  # Waits until the freshly appended events show up in a read.
-  #
-  # The query is built from the events themselves — their type and their tags —
-  # and not from `decider.query/1`: some slices' decision query doesn't include the
-  # type they emit (a slice that reads `NewsDrafted` and writes `NewsEdited`),
-  # and waiting on that query would never see what was written. Since tags
-  # always carry a unique id, the query returns a handful of events and the wait
-  # is cheap.
-  defp await_visibility(db, fact_events, position) do
-    query =
-      fact_events
-      |> Enum.map(fn e -> Fact.QueryItem.types([e.type]) |> Fact.QueryItem.tags(e.tags) end)
-      |> Fact.QueryItem.join()
-
-    await(db, query, position, @visibility_attempts)
-  end
-
-  defp await(_db, _query, position, 0) do
-    Logger.warning("the event at position #{position} did not become visible in time")
-    :timeout
-  end
-
-  defp await(db, query, position, attempts) do
-    visible =
-      db
-      |> Datumo.Reader.read(query)
-      |> Enum.reduce(0, fn event, highest -> max(event["store_position"] || 0, highest) end)
-
-    if visible >= position do
-      :ok
-    else
-      Process.sleep(@visibility_wait_ms)
-      await(db, query, position, attempts - 1)
-    end
-  end
-
   # Returns the folded state, the anchor for the append condition and the
   # follow-up queries read through `next_query/1`, which join the condition: a
   # decision is invalidated by a change to anything it read.
   # See the moduledoc: today the anchor is the last folded event's position, and
   # this is where you raise it to the visibility mark once the ledger grows.
   defp read_and_fold(db, decider, cmd) do
-    {state, last, first, follow_ups} = fold(decider, cmd, &Datumo.Reader.read(db, &1))
+    {state, last, first, follow_ups} = fold(decider, cmd, &Datumo.Store.read(db, &1))
     {state, last, Enum.reject(follow_ups, &(&1 in first))}
   end
 
@@ -156,7 +110,7 @@ defmodule Datumo.Decide do
   `next_query/1` until nothing new, folding with `apply_event/2`.
 
   Returns `{state, last_position, first_query_items, every_query_item_read}`.
-  Production reads FACT; `Datumo.Scenario` reads the scenario's `given`, so a
+  Production reads the store; `Datumo.Scenario` reads the scenario's `given`, so a
   test runs this same loop and a wrong query fails the scenario.
   """
   def fold(decider, cmd, read) do
@@ -192,10 +146,10 @@ defmodule Datumo.Decide do
     end
   end
 
-  defp append_extra_tags(fact_events, []), do: fact_events
+  defp append_extra_tags(events, []), do: events
 
-  defp append_extra_tags(fact_events, extra_tags) do
-    Enum.map(fact_events, fn event ->
+  defp append_extra_tags(events, extra_tags) do
+    Enum.map(events, fn event ->
       Map.update(event, :tags, extra_tags, &(&1 ++ extra_tags))
     end)
   end

@@ -25,14 +25,14 @@ defmodule Datumo.StateView do
   @optional_callbacks next_query: 1, project: 2
 
   def read(db, read_model, args) do
-    {view, _items} = view(read_model, args, &Datumo.Reader.read(db, &1))
+    {view, _items} = view(read_model, args, &Datumo.Store.read(db, &1))
     view
   end
 
   @doc """
   The read with the store passed in: `read_model.query(args)`, then `next_query/1`
   until nothing new, the fold, and `project/2`. Returns `{view,
-  every_query_item_read}`. Production reads FACT; `Datumo.Scenario` reads the
+  every_query_item_read}`. Production reads the store; `Datumo.Scenario` reads the
   scenario's `given`, so a test runs this same code.
   """
   def view(read_model, args, read) do
