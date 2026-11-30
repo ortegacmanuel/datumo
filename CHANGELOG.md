@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.1 (2026-11-30)
+
+### Fixed
+
+- `mix datumo.setup` and `mix datumo.reset` read `:fact_path` from
+  `config/runtime.exs` too. A mix task doesn't load `runtime.exs` (only
+  `mix run` and the app's start do), and production sets the path there, so
+  `MIX_ENV=prod mix datumo.setup` on a server used the relative default
+  instead of `FACT_PATH`. It only worked when the deploy ran from the
+  directory the default happened to point at. Nothing is put into the app's
+  env: only the path is read.
+- `mix datumo.setup` stops when `:fact_path` doesn't end in `/fact_db`.
+  `fact.create --path P --name fact_db` writes into `P` only when `P` ends in
+  `fact_db`; otherwise into `P/fact_db`, one folder deeper than the app
+  opens, and the app would never find the store.
+
 ## 0.4.0 (2026-11-30)
 
 An app gets Datumo with one command.
