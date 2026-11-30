@@ -176,23 +176,33 @@ defmodule Datumo.Store.Fact do
 
   defp read_item(db, %Datumo.Query{tags: [tag | _]} = query) do
     db
-    |> Fact.read({:index, {Fact.EventTagsIndexer, nil}, tag})
+    |> index(Fact.EventTagsIndexer, tag)
     |> Enum.filter(&Datumo.Query.selects?(query, &1))
   end
 
   defp read_item(db, %Datumo.Query{tags: [], types: [type]}) do
-    db |> Fact.read({:index, {Fact.EventTypeIndexer, nil}, type}) |> Enum.to_list()
+    index(db, Fact.EventTypeIndexer, type)
   end
 
   defp read_item(db, %Datumo.Query{tags: [], types: [_ | _] = types}) do
     types
-    |> Enum.flat_map(&Fact.read(db, {:index, {Fact.EventTypeIndexer, nil}, &1}))
+    |> Enum.flat_map(&index(db, Fact.EventTypeIndexer, &1))
     |> Enum.sort_by(& &1["store_position"])
   end
 
   defp read_item(db, query), do: scan(db, query)
 
   defp scan(db, query), do: db |> Fact.read({:query, to_fact(query)}) |> Enum.to_list()
+
+  # An index file can hold the same event twice: an indexer whose checkpoint
+  # was lost (emptied by a kill mid-write) or lagged behind its lines when the
+  # BEAM died re-indexes from there and appends lines it already had. FACT's
+  # own scan only uses the index as a set of ids, so it is immune; reading the
+  # index directly is not, and a fold would apply the event twice. The first
+  # copy is in store order, so keeping it keeps the order.
+  defp index(db, indexer, key) do
+    db |> Fact.read({:index, {indexer, nil}, key}) |> Enum.uniq_by(& &1["event_id"])
+  end
 
   defp await_visibility(db, events, position) do
     query =

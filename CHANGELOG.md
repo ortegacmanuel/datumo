@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.2 (2026-11-30)
+
+### Fixed
+
+- `Datumo.Store.Fact` read every event twice when FACT's tag or type index
+  had duplicate lines, and a fold applied it twice. An indexer whose
+  checkpoint was lost (a kill mid-write can leave it empty) or lagged behind
+  its lines when the BEAM died re-indexes from there and appends lines it
+  already had. FACT's own scan uses the index only as a set of ids and was
+  immune; the adapter reads the index directly. It now keeps each event id
+  once, in store order. Found studying FACT's recovery (NAMU's study notes,
+  K8).
+
 ## 0.4.1 (2026-11-30)
 
 ### Fixed

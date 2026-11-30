@@ -56,6 +56,36 @@ defmodule Datumo.StoreTest do
     end
   end
 
+  test "the FACT adapter reads each event once when an index has duplicate lines" do
+    # An indexer whose checkpoint is empty (a kill can leave one) re-indexes
+    # from the start and appends every line again.
+    name = "datumo_dup_#{System.unique_integer([:positive])}"
+    path = Path.join(System.tmp_dir!(), name)
+    Mix.Task.rerun("fact.create", ["--path", path, "--name", name, "--quiet"])
+    on_exit(fn -> File.rm_rf!(path) end)
+
+    {:ok, db} = Fact.open(path)
+    for i <- 1..3, do: {:ok, _} = Fact.append(db, %{type: "Tick", data: %{i: i}, tags: ["all"]})
+    :ok = Fact.Database.await_indexed(db, 4, 5_000)
+    :ok = Fact.close(db)
+
+    for indexer <- ["event_tags", "event_type"],
+        do: File.write!(Path.join([path, "indices", indexer, ".checkpoint"]), "")
+
+    {:ok, db} = Fact.open(path)
+    :ok = Fact.Database.await_indexed(db, 4, 5_000)
+
+    raw = Fact.read(db, {:index, {Fact.EventTagsIndexer, nil}, "all"})
+    assert length(raw) == 6, "the index should hold each event twice"
+
+    positions = &Enum.map(Datumo.Store.read(db, &1), fn e -> e["store_position"] end)
+    assert positions.(tags("all")) == [2, 3, 4]
+    assert positions.(types("Tick")) == [2, 3, 4]
+    assert positions.(types(["Tick", "Other"])) == [2, 3, 4]
+
+    :ok = Fact.close(db)
+  end
+
   test "the memory store reads in order and checks the condition" do
     {:ok, store} = Datumo.Store.Memory.start_link()
     a = %{type: "A", data: %{n: 1}, tags: ["k:1"]}
