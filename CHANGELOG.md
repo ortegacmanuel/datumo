@@ -21,6 +21,12 @@ Slices stop naming the store.
 - `Datumo.Store`, the (unstable) behaviour behind every read and append, and
   `Datumo.Store.Memory`, a store in memory with the same contract, for tests.
 
+### Not yet
+
+- Subscriptions. An automation that pushes with `Fact.subscribe/3` still
+  builds its query with `Fact.QueryItem`; `Datumo.Store` will get `subscribe`
+  when it moves over.
+
 ### Fixed
 
 - `selects?/2` with several values for one data key
