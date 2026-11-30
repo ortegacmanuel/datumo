@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0 (2026-11-30)
+
+An app gets Datumo with one command.
+
+### Added
+
+- `mix igniter.install datumo` (or `mix datumo.install`): adds FACT and a
+  `TaskSupervisor` to the app's supervision tree, `fact_db/0`, `:fact_path`
+  per environment, the aliases, `config :app, Datumo.Rules`,
+  `test/<app>/rules_test.exs` and `/data/` in `.gitignore`. Idempotent.
+  Igniter is an optional dependency; without it the task says how to get it.
+- `mix datumo.setup` creates the FACT store at `:fact_path` if it isn't
+  there; `mix datumo.reset` deletes it, only in `:test` and only a path
+  containing `test`. They replace the `fact_setup/1` and `fact_reset/1`
+  functions each app kept in `mix.exs`.
+- `Datumo.Store.Fact.database_id!/1`: the FACT database id once the ledger
+  can take an append. Replaces the ~40-line `fact_db/0` each app kept;
+  `def fact_db, do: Datumo.Store.Fact.database_id!("fact_db")`.
+
+Nothing changes for an app that keeps its own; moving over is optional.
+
 ## 0.3.0 (2026-11-30)
 
 The architecture guards become rules in Datumo, configured by the app.

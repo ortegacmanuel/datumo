@@ -42,13 +42,19 @@ limit, and `Datumo.Store.Memory` keeps it honest in tests.
 
 ## Installation
 
-```elixir
-def deps do
-  [
-    {:datumo, "~> 0.3"}
-  ]
-end
+In a Phoenix app (`mix phx.new my_app --no-ecto`):
+
+```sh
+mix igniter.install datumo
 ```
+
+That adds the dependency and the thin layer an app keeps: FACT and a
+`TaskSupervisor` in the supervision tree, `fact_db/0`, the store's path per
+environment, `datumo.setup` and `datumo.reset` in the aliases, and the
+architecture rules (`config` and one test file). It changes nothing that's
+already there, so it can run again. Without
+[Igniter](https://hexdocs.pm/igniter), add `{:datumo, "~> 0.4"}` and see
+`mix help datumo.install` for what to set up by hand.
 
 ## A write slice
 

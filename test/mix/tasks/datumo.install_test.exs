@@ -1,0 +1,64 @@
+defmodule Mix.Tasks.Datumo.InstallTest do
+  use ExUnit.Case, async: true
+
+  import Igniter.Test
+
+  # Checked by hand on a real `mix phx.new` app as well: it compiles, `mix test`
+  # creates the store and passes the rules, and the app appends through
+  # `fact_db/0`.
+
+  defp installed do
+    phx_test_project() |> Igniter.compose_task("datumo.install", [])
+  end
+
+  test "the store starts with the app, before the Endpoint" do
+    installed()
+    |> assert_has_patch("lib/test/application.ex", """
+    + |      {Fact.Supervisor, [databases: [Application.get_env(:test, :fact_path, "data/fact_db")]]},
+    + |      {Task.Supervisor, [name: Test.TaskSupervisor]},
+    """)
+    |> assert_has_patch("lib/test/application.ex", """
+    + |  def fact_db, do: Datumo.Store.Fact.database_id!("fact_db")
+    """)
+  end
+
+  test "the store path per environment" do
+    installed()
+    |> assert_has_patch("config/test.exs", """
+    + |config :test, fact_path: "data/test/fact_db"
+    """)
+    |> assert_has_patch("config/runtime.exs", """
+    + |  config :test, fact_path: System.get_env("FACT_PATH") || "/opt/test/data/fact_db"
+    """)
+  end
+
+  test "the aliases create the store, and reset it before tests" do
+    igniter = installed() |> apply_igniter!()
+    mix_exs = igniter.rewrite |> Rewrite.source!("mix.exs") |> Rewrite.Source.get(:content)
+
+    # Prepended to the test alias that's there (this one, Phoenix's with Ecto).
+    assert mix_exs =~ ~r/test: \[\s*"datumo.reset",\s*"datumo.setup",/
+    assert mix_exs =~ ~s("phx.server": ["datumo.setup", "phx.server"])
+    assert mix_exs =~ ~r/setup: \[[^\]]*"datumo.setup"/
+    assert mix_exs =~ ~s({:fact, "~> 0.4.2"})
+  end
+
+  test "the rules: config and one test file" do
+    installed()
+    |> assert_has_patch("config/config.exs", """
+    + |config :test, Datumo.Rules, domain: [], pending: []
+    """)
+    |> assert_creates("test/test/rules_test.exs", """
+    defmodule Test.RulesTest do
+      use Datumo.Rules.Test, app: :test
+    end
+    """)
+  end
+
+  test "a second run changes nothing" do
+    installed()
+    |> apply_igniter!()
+    |> Igniter.compose_task("datumo.install", [])
+    |> assert_unchanged()
+  end
+end

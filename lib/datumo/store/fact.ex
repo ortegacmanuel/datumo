@@ -56,6 +56,50 @@ defmodule Datumo.Store.Fact do
   @visibility_attempts 400
   @visibility_wait_ms 5
 
+  @boot_attempts 100
+  @boot_wait_ms 20
+
+  @doc """
+  The id of the FACT database named `name`, once it can take an append.
+
+  It waits for the `Fact.EventLedger` to be alive, not just for the id to
+  appear. FACT boots in two steps: first the database is registered, and there
+  is already an id; then the ledger starts and takes the file lock. Returning
+  the id in between looks like it works and fails on the first append with a
+  "no process". Raises after two seconds.
+
+  An app's `fact_db/0` is this, with its database's name:
+
+      def fact_db, do: Datumo.Store.Fact.database_id!("fact_db")
+  """
+  @spec database_id!(String.t()) :: String.t()
+  def database_id!(name, attempts \\ @boot_attempts) do
+    with {:ok, db} <- Fact.Registry.get_database_id(name),
+         true <- ledger_alive?(db) do
+      db
+    else
+      _ when attempts > 0 ->
+        Process.sleep(@boot_wait_ms)
+        database_id!(name, attempts - 1)
+
+      _ ->
+        raise "the FACT database #{inspect(name)} did not start in time " <>
+                "(no id and no ledger after #{@boot_attempts * @boot_wait_ms} ms)"
+    end
+  end
+
+  # The per-database registry is also created during boot, so there's an
+  # instant where it doesn't exist; `Registry.lookup/2` on a registry that
+  # doesn't exist raises rather than returning `[]`, hence the `whereis` first.
+  defp ledger_alive?(db) do
+    registry = Fact.Registry.registry(db)
+
+    case Process.whereis(registry) do
+      nil -> false
+      _pid -> match?([{_pid, _}], Registry.lookup(registry, Fact.EventLedger))
+    end
+  end
+
   @impl true
   def read(db, query) do
     ensure_data_indexer(query)
