@@ -30,6 +30,7 @@ defmodule Datumo.Rules do
   | `:event_spec` | `Datumo.Rules.EventSpec` — every event's type and tags match the board |
   | `:board_scenarios` | `Datumo.Rules.BoardScenarios` — a slice's tests are its board scenarios, one `describe` each |
   | `:scenario_shape` | `Datumo.Rules.ScenarioShape` — a scenario is `given \\|> decide/read \\|> expect`, with no helpers |
+  | `:board_model` | `Datumo.Rules.BoardModel` — the model in code (`Datumo.Model`) declares every board slice as the board draws it |
 
   ## Options
 
@@ -49,6 +50,8 @@ defmodule Datumo.Rules do
       `:pending`.
     * `:queue_alias` — how a processor aliases its queue. Default `:Queue`.
     * `:board` — where the board's slices are. Default `.build-kit/.slices`.
+    * `:model` — the app's `Datumo.Model` module, for `:board_model`. Without
+      it that rule has nothing to compare and passes.
     * `:root` — the app's root. Default `"."`, where `mix test` runs.
 
   Options passed to `use Datumo.Rules.Test` override those in `config`.
@@ -63,7 +66,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.NoPersistence,
     Datumo.Rules.EventSpec,
     Datumo.Rules.BoardScenarios,
-    Datumo.Rules.ScenarioShape
+    Datumo.Rules.ScenarioShape,
+    Datumo.Rules.BoardModel
   ]
 
   @type offence :: {subject :: String.t(), message :: String.t()}
@@ -85,7 +89,8 @@ defmodule Datumo.Rules do
     off: [],
     queue_function: :pending,
     queue_alias: :Queue,
-    board: ".build-kit/.slices"
+    board: ".build-kit/.slices",
+    model: nil
   ]
 
   @type t :: %__MODULE__{}

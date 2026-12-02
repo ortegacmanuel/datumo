@@ -51,3 +51,25 @@ defmodule Datumo.Lending.Decider do
     end
   end
 end
+
+defmodule Datumo.Lending.Loans do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_args), do: Datumo.Query.types(["BookLent", "BookReturned"])
+  @impl true
+  def initial_state, do: %{}
+  @impl true
+  def apply_event(state, _event), do: state
+end
+
+defmodule Datumo.Lending.Reminder do
+  def start_link(_opts), do: :ignore
+end
+
+# Outside Datumo.Lending, so the rules tests (which compare that namespace's
+# events with their board) don't see it. Used by the model tests.
+defmodule Datumo.Modelled.BookReturned do
+  @derive {Datumo.Event, type: "BookReturned", tags: [:book_id]}
+  defstruct [:loan_id, :book_id]
+end

@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.4.2"
+  @version "0.5.0"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -59,6 +59,7 @@ defmodule Datumo.MixProject do
           Datumo.Scenario
         ],
         Store: [Datumo.Query, Datumo.Store, Datumo.Store.Fact, Datumo.Store.Memory, Datumo.Reader],
+        Model: ~r/^Datumo\.Model/,
         Rules: ~r/^Datumo\.Rules/
       ]
     ]

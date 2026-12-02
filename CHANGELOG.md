@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.5.0 (2026-12-02)
+
+The event model moves into code: the first step of declaring an app by its
+model rather than by conventions checked after the fact.
+
+### Added
+
+- `use Datumo.Model`: the app's event model in code, in the board's
+  vocabulary: `chapter`, and `state_change` (`command`, `decider`,
+  `produces`), `state_view` (`read_model`, `reads`) and `automation`
+  (`processor`, `todo`, `command`, `decider`, `produces`) slices, named with
+  the board's titles. Checked when it compiles, every problem at once with its
+  chapter and slice: each module exists and is what its place says (a decider
+  is a `Datumo.StateChange`, a read model a `Datumo.StateView`, an event
+  derives `Datumo.Event`, a command is a struct); each slice has the parts its
+  kind needs and none it doesn't; slice names are unique; every event a view
+  reads is produced by a slice of the model or listed in `produced_elsewhere`;
+  an automation's `todo` is a state view of the model.
+- The model is data: `__datumo_model__/0` returns a `%Datumo.Model{}`;
+  `Datumo.Model.to_map/1` and `from_map/1` give its JSON shape and back
+  (`from_map/1` refuses unknown keys).
+- `Datumo.Model.Board`: reads the board's `slice.json` files into a model
+  (produced events, events read and to-do lists come from each element's
+  dependencies) and `diff/2` compares it with the code's, slice by slice.
+- `mix datumo.validate`: compiles the app and compares its model with the
+  board; any difference not pending fails. `mix datumo.model` prints the model
+  (or, with `--board`, the board's) as JSON.
+- The `:board_model` rule (the tenth): the model declares every board slice
+  as the board draws it. Configured with `model:` in `config :app,
+  Datumo.Rules`; without it, it passes. Pending entries are slice names, so an
+  app can move into the model slice by slice.
+
 ## 0.4.2 (2026-11-30)
 
 ### Fixed

@@ -1,0 +1,486 @@
+defmodule Datumo.Model do
+  @moduledoc """
+  The app's event model, declared in code and checked when it compiles.
+
+      defmodule Library.Model do
+        use Datumo.Model, name: "Lending library"
+
+        alias Library.Slices.{AddBook, Catalogue, LendBook}
+
+        chapter "Lending library" do
+          state_change "Lend book" do
+            command LendBook.LendBook
+            decider LendBook.Decider
+            produces LendBook.BookLent
+          end
+
+          state_view "Catalogue" do
+            read_model Catalogue.ReadModel
+            reads [AddBook.BookAdded, LendBook.BookLent]
+          end
+
+          automation "Send reminder" do
+            processor SendReminder.Processor, name: "Reminder sender"
+            todo "Overdue loans to remind"
+            command SendReminder.SendReminder
+            decider SendReminder.Decider
+            produces SendReminder.ReminderSent
+          end
+        end
+      end
+
+  The three slice kinds are the board's: a **state change** (a command, its
+  decider, the events it produces), a **state view** (a read model and the
+  events it reads) and an **automation** (a processor that works a read
+  model's to-do list and issues a command). Names are the board's titles: a
+  slice's name, a command's (the module's last segment unless `name:` says
+  otherwise), an event's (its `Datumo.Event` type), a read model's (the slice's
+  name unless `name:`), a processor's (`name:`).
+
+  When the module compiles, every slice is checked:
+
+    * each module exists and is what its place says: a decider uses
+      `Datumo.StateChange`, a read model `Datumo.StateView`, an event derives
+      `Datumo.Event`, a command is a struct;
+    * each slice has the parts its kind needs;
+    * slice names are unique;
+    * every event a view reads is produced by some slice of the model, or is
+      listed in `produced_elsewhere` (events from slices not modelled yet: the
+      list should only shrink);
+    * an automation's `todo` names a state view of the model.
+
+  Every problem is reported at once, with its chapter and slice, as a
+  `CompileError`: a model that breaks them doesn't compile.
+
+  The model is data: `Library.Model.__datumo_model__/0` returns a
+  `%Datumo.Model{}`, `to_map/1` and `from_map/1` turn it into JSON's shape and
+  back, `mix datumo.model` prints it, and `mix datumo.validate` compares it
+  with the board (`Datumo.Model.Board`).
+  """
+
+  defstruct name: nil, chapters: [], produced_elsewhere: []
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          chapters: [Datumo.Model.Chapter.t()],
+          produced_elsewhere: [String.t()]
+        }
+
+  defmodule Chapter do
+    @moduledoc "A chapter of the model: a name and its slices, in order."
+    defstruct name: nil, slices: []
+    @type t :: %__MODULE__{name: String.t(), slices: [Datumo.Model.Slice.t()]}
+  end
+
+  defmodule Element do
+    @moduledoc "A board element bound to code: its board title and its module (nil on the board)."
+    defstruct name: nil, module: nil
+    @type t :: %__MODULE__{name: String.t(), module: module() | nil}
+  end
+
+  defmodule Slice do
+    @moduledoc """
+    One slice. `type` is `:state_change`, `:state_view` or `:automation`; the
+    other fields are filled as the kind needs (`nil` / `[]` otherwise).
+    """
+    defstruct name: nil,
+              type: nil,
+              command: nil,
+              decider: nil,
+              produces: [],
+              read_model: nil,
+              reads: [],
+              processor: nil,
+              todo: nil
+
+    @type t :: %__MODULE__{}
+  end
+
+  @kinds [:state_change, :state_view, :automation]
+
+  @doc "The slices of a model, flattened, each with its chapter name."
+  def slices(%__MODULE__{chapters: chapters}) do
+    for chapter <- chapters, slice <- chapter.slices, do: {chapter.name, slice}
+  end
+
+  ## The DSL
+
+  defmacro __using__(opts) do
+    quote do
+      import Datumo.Model,
+        only: [
+          chapter: 2,
+          state_change: 2,
+          state_view: 2,
+          automation: 2,
+          command: 1,
+          command: 2,
+          decider: 1,
+          produces: 1,
+          read_model: 1,
+          read_model: 2,
+          reads: 1,
+          processor: 2,
+          todo: 1,
+          produced_elsewhere: 1
+        ]
+
+      @datumo_name Keyword.fetch!(unquote(opts), :name)
+      Module.register_attribute(__MODULE__, :datumo_chapters, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
+      @datumo_chapter nil
+      @datumo_slice nil
+      @datumo_produced_elsewhere []
+      @before_compile Datumo.Model
+    end
+  end
+
+  @doc "A chapter: a name and a block of slices."
+  defmacro chapter(name, do: block) do
+    quote do
+      if @datumo_chapter,
+        do: raise(ArgumentError, "chapter #{inspect(unquote(name))} inside another chapter")
+
+      @datumo_chapter unquote(name)
+      Module.delete_attribute(__MODULE__, :datumo_slices)
+      Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
+      unquote(block)
+      @datumo_chapters {unquote(name), Enum.reverse(@datumo_slices)}
+      @datumo_chapter nil
+    end
+  end
+
+  for kind <- @kinds do
+    @doc "A #{kind |> to_string() |> String.replace("_", " ")} slice."
+    defmacro unquote(kind)(name, do: block) do
+      kind = unquote(kind)
+
+      quote do
+        unless @datumo_chapter,
+          do: raise(ArgumentError, "slice #{inspect(unquote(name))} outside a chapter")
+
+        @datumo_slice %Datumo.Model.Slice{name: unquote(name), type: unquote(kind)}
+        unquote(block)
+        @datumo_slices @datumo_slice
+        @datumo_slice nil
+      end
+    end
+  end
+
+  @doc "The slice's command struct. `name:` is its board title (default: the module's last segment)."
+  defmacro command(module, opts \\ []), do: put(:command, element(module, opts))
+
+  @doc "The slice's decider (`use Datumo.StateChange`)."
+  defmacro decider(module), do: put(:decider, module)
+
+  @doc "The event(s) the slice's command produces: a module or a list."
+  defmacro produces(modules), do: put(:produces, modules)
+
+  @doc "The slice's read model (`Datumo.StateView`). `name:` is its board title (default: the slice's)."
+  defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
+
+  @doc "The events the read model reads: a module or a list."
+  defmacro reads(modules), do: put(:reads, modules)
+
+  @doc "The automation's processor. `name:` is its board title."
+  defmacro processor(module, opts), do: put(:processor, element(module, opts))
+
+  @doc "The read model whose to-do list the automation works, by name."
+  defmacro todo(name), do: put(:todo, name)
+
+  @doc """
+  Events views read whose producing slice isn't in the model yet. While an app
+  moves into the model slice by slice, this list says what's still outside;
+  it should only shrink.
+  """
+  defmacro produced_elsewhere(modules) do
+    quote do
+      @datumo_produced_elsewhere List.wrap(unquote(modules))
+    end
+  end
+
+  defp element(module, opts) do
+    quote do: {:element, unquote(module), unquote(opts)}
+  end
+
+  defp put(key, value) do
+    quote do
+      unless @datumo_slice,
+        do: raise(ArgumentError, "#{unquote(key)} outside a slice")
+
+      @datumo_slice Map.put(@datumo_slice, unquote(key), unquote(value))
+    end
+  end
+
+  defmacro __before_compile__(env) do
+    name = Module.get_attribute(env.module, :datumo_name)
+    chapters = env.module |> Module.get_attribute(:datumo_chapters) |> Enum.reverse()
+    elsewhere = Module.get_attribute(env.module, :datumo_produced_elsewhere)
+
+    {model, problems} = build(name, chapters, elsewhere)
+
+    if problems != [] do
+      raise CompileError,
+        file: env.file,
+        line: 0,
+        description:
+          "the model #{inspect(env.module)} breaks #{length(problems)} check(s):\n" <>
+            Enum.map_join(problems, "\n", &("  * " <> &1))
+    end
+
+    quote do
+      @doc "The model as data."
+      def __datumo_model__, do: unquote(Macro.escape(model))
+    end
+  end
+
+  ## Building and checking
+
+  @doc false
+  def build(name, chapters, elsewhere) do
+    {chapters, problems} =
+      Enum.map_reduce(chapters, [], fn {chapter_name, slices}, problems ->
+        {slices, more} =
+          Enum.map_reduce(slices, [], fn slice, acc ->
+            {slice, found} = resolve(slice)
+            {slice, acc ++ Enum.map(found, &"#{chapter_name} / #{slice.name}: #{&1}")}
+          end)
+
+        {%Chapter{name: chapter_name, slices: slices}, problems ++ more}
+      end)
+
+    {elsewhere, elsewhere_problems} = Enum.map_reduce(elsewhere, [], &event_name/2)
+    model = %__MODULE__{name: name, chapters: chapters, produced_elsewhere: elsewhere}
+    {model, problems ++ elsewhere_problems ++ model_problems(model)}
+  end
+
+  defp resolve(%Slice{} = slice) do
+    {command, p1} = resolve_element(slice.command, :struct, nil)
+    {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
+    {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
+    {read_model, p4} = resolve_element(slice.read_model, Datumo.StateView, slice.name)
+    {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
+    {processor, p6} = resolve_element(slice.processor, :module, nil)
+
+    slice = %{
+      slice
+      | command: command,
+        decider: decider,
+        produces: produces,
+        read_model: read_model,
+        reads: reads,
+        processor: processor
+    }
+
+    {slice, p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice)}
+  end
+
+  defp resolve_element(nil, _kind, _default), do: {nil, []}
+
+  defp resolve_element({:element, module, opts}, kind, default) do
+    {module, problems} = resolve_module(module, kind)
+    default = default || module |> Module.split() |> List.last()
+    {%Element{name: Keyword.get(opts, :name, default), module: module}, problems}
+  end
+
+  defp resolve_module(nil, _kind), do: {nil, []}
+
+  defp resolve_module(module, kind) do
+    case Code.ensure_compiled(module) do
+      {:module, _} -> {module, kind_problems(module, kind)}
+      {:error, _} -> {module, ["#{inspect(module)} doesn't exist"]}
+    end
+  end
+
+  defp kind_problems(_module, :module), do: []
+
+  defp kind_problems(module, :struct) do
+    if function_exported?(module, :__struct__, 0),
+      do: [],
+      else: ["#{inspect(module)} isn't a struct"]
+  end
+
+  defp kind_problems(module, behaviour) do
+    behaviours =
+      module.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+
+    if behaviour in behaviours,
+      do: [],
+      else: ["#{inspect(module)} doesn't implement #{inspect(behaviour)}"]
+  end
+
+  defp event_element(module, problems) do
+    {name, problems} = event_name(module, problems)
+    {%Element{name: name, module: module}, problems}
+  end
+
+  defp event_name(module, problems) do
+    impl = Module.concat(Datumo.Event, module)
+
+    with {:module, _} <- Code.ensure_compiled(module),
+         {:module, _} <- Code.ensure_compiled(impl),
+         true <- function_exported?(impl, :spec, 0) do
+      {impl.spec().type, problems}
+    else
+      _ ->
+        {inspect(module), problems ++ ["#{inspect(module)} isn't an event (derive Datumo.Event)"]}
+    end
+  end
+
+  defp shape_problems(%Slice{type: :state_change} = s) do
+    missing(s, [:command, :decider, :produces]) ++
+      extra(s, [:read_model, :reads, :processor, :todo])
+  end
+
+  defp shape_problems(%Slice{type: :state_view} = s) do
+    missing(s, [:read_model, :reads]) ++
+      extra(s, [:command, :decider, :produces, :processor, :todo])
+  end
+
+  defp shape_problems(%Slice{type: :automation} = s) do
+    missing(s, [:processor, :todo, :command, :decider, :produces]) ++
+      extra(s, [:read_model, :reads])
+  end
+
+  defp missing(slice, keys) do
+    for key <- keys, Map.get(slice, key) in [nil, []], do: "a #{kind(slice)} needs `#{key}`"
+  end
+
+  defp extra(slice, keys) do
+    for key <- keys, Map.get(slice, key) not in [nil, []], do: "a #{kind(slice)} has no `#{key}`"
+  end
+
+  defp kind(%Slice{type: type}), do: type |> to_string() |> String.replace("_", " ")
+
+  defp model_problems(model) do
+    slices = slices(model)
+    names = Enum.map(slices, fn {_, s} -> s.name end)
+    duplicated = Enum.uniq(names -- Enum.uniq(names))
+
+    produced =
+      MapSet.new(for({_, s} <- slices, e <- s.produces, do: e.name) ++ model.produced_elsewhere)
+
+    views = for {_, %Slice{type: :state_view} = s} <- slices, s.read_model, do: s.read_model.name
+
+    Enum.map(duplicated, &"slice #{inspect(&1)} is declared twice") ++
+      for {chapter, s} <- slices,
+          problem <-
+            Enum.map(Enum.reject(s.reads, &MapSet.member?(produced, &1)), fn type ->
+              "reads #{type}, which no slice of the model produces (if a slice outside the model does, list it in `produced_elsewhere`)"
+            end) ++
+              if(s.type == :automation and s.todo not in views and s.todo != nil,
+                do: ["its todo #{inspect(s.todo)} isn't a state view of the model"],
+                else: []
+              ),
+          do: "#{chapter} / #{s.name}: #{problem}"
+  end
+
+  ## JSON's shape
+
+  @doc """
+  The model as plain maps with string keys, ready for `Jason.encode!/1`.
+  Modules are written as their names (`"Library.Slices.LendBook.Decider"`).
+  """
+  def to_map(%__MODULE__{} = model) do
+    %{
+      "datumo_model" => 1,
+      "name" => model.name,
+      "produced_elsewhere" => model.produced_elsewhere,
+      "chapters" =>
+        for chapter <- model.chapters do
+          %{"name" => chapter.name, "slices" => Enum.map(chapter.slices, &slice_to_map/1)}
+        end
+    }
+  end
+
+  defp slice_to_map(%Slice{} = s) do
+    %{"name" => s.name, "type" => to_string(s.type)}
+    |> put_some("command", element_to_map(s.command))
+    |> put_some("decider", module_name(s.decider))
+    |> put_some("produces", Enum.map(s.produces, &element_to_map/1))
+    |> put_some("read_model", element_to_map(s.read_model))
+    |> put_some("reads", s.reads)
+    |> put_some("processor", element_to_map(s.processor))
+    |> put_some("todo", s.todo)
+  end
+
+  defp put_some(map, _key, value) when value in [nil, []], do: map
+  defp put_some(map, key, value), do: Map.put(map, key, value)
+
+  defp element_to_map(nil), do: nil
+
+  defp element_to_map(%Element{name: name, module: module}),
+    do: %{"name" => name} |> put_some("module", module_name(module))
+
+  defp module_name(nil), do: nil
+  defp module_name(module), do: inspect(module)
+
+  @doc """
+  The inverse of `to_map/1`. Raises `ArgumentError` on an unknown key, an
+  unknown slice type or a version other than 1, so a hand-edited file can't
+  drift silently. Modules come back as atoms; they aren't checked to exist.
+  """
+  def from_map(%{"datumo_model" => 1} = map) do
+    known!(map, ~w(datumo_model name produced_elsewhere chapters), "the model")
+
+    %__MODULE__{
+      name: map["name"],
+      produced_elsewhere: map["produced_elsewhere"] || [],
+      chapters:
+        for chapter <- map["chapters"] || [] do
+          known!(chapter, ~w(name slices), "a chapter")
+
+          %Chapter{
+            name: chapter["name"],
+            slices: Enum.map(chapter["slices"] || [], &slice_from_map/1)
+          }
+        end
+    }
+  end
+
+  def from_map(map),
+    do:
+      raise(
+        ArgumentError,
+        "not a Datumo model (version 1): #{inspect(Map.take(map, ["datumo_model"]))}"
+      )
+
+  defp slice_from_map(map) do
+    known!(map, ~w(name type command decider produces read_model reads processor todo), "a slice")
+
+    type =
+      case map["type"] do
+        t when t in ~w(state_change state_view automation) -> String.to_existing_atom(t)
+        other -> raise ArgumentError, "unknown slice type #{inspect(other)}"
+      end
+
+    %Slice{
+      name: map["name"],
+      type: type,
+      command: element_from_map(map["command"]),
+      decider: module_from_name(map["decider"]),
+      produces: Enum.map(map["produces"] || [], &element_from_map/1),
+      read_model: element_from_map(map["read_model"]),
+      reads: map["reads"] || [],
+      processor: element_from_map(map["processor"]),
+      todo: map["todo"]
+    }
+  end
+
+  defp element_from_map(nil), do: nil
+
+  defp element_from_map(map) do
+    known!(map, ~w(name module), "an element")
+    %Element{name: map["name"], module: module_from_name(map["module"])}
+  end
+
+  defp module_from_name(nil), do: nil
+  defp module_from_name(name), do: Module.concat([name])
+
+  defp known!(map, keys, what) do
+    case Map.keys(map) -- keys do
+      [] -> :ok
+      unknown -> raise ArgumentError, "unknown key(s) in #{what}: #{inspect(unknown)}"
+    end
+  end
+end

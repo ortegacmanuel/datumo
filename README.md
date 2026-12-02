@@ -53,7 +53,7 @@ That adds the dependency and the thin layer an app keeps: FACT and a
 environment, `datumo.setup` and `datumo.reset` in the aliases, and the
 architecture rules (`config` and one test file). It changes nothing that's
 already there, so it can run again. Without
-[Igniter](https://hexdocs.pm/igniter), add `{:datumo, "~> 0.4"}` and see
+[Igniter](https://hexdocs.pm/igniter), add `{:datumo, "~> 0.5"}` and see
 `mix help datumo.install` for what to set up by hand.
 
 ## A write slice
@@ -90,6 +90,39 @@ end
 Datumo.Decide.execute(db, Library.Slices.LendBook.Decider, cmd)
 ```
 
+## The model
+
+The app's event model is declared in code, in the board's words, and checked
+when it compiles:
+
+```elixir
+defmodule MyApp.Model do
+  use Datumo.Model, name: "Lending library"
+
+  alias MyApp.Slices.{Catalogue, LendBook}
+
+  chapter "Lending library" do
+    state_change "Lend book" do
+      command LendBook.LendBook
+      decider LendBook.Decider
+      produces LendBook.BookLent
+    end
+
+    state_view "Catalogue" do
+      read_model Catalogue.ReadModel
+      reads [LendBook.BookLent]
+    end
+  end
+end
+```
+
+A decider that isn't a `Datumo.StateChange`, an event a view reads that no
+slice produces, an automation whose to-do list isn't a view of the model:
+each is a `CompileError` naming its chapter and slice. With
+`config :my_app, Datumo.Rules, model: MyApp.Model`, `mix datumo.validate`
+compares the model with the board's `slice.json` files, and so does the
+`:board_model` rule in `mix test`. `mix datumo.model` prints it as JSON.
+
 ## The rules
 
 One test file runs them all:
@@ -110,7 +143,7 @@ config :my_app, Datumo.Rules,
   off: [:context_api]
 ```
 
-The nine rules and their options are in `Datumo.Rules`.
+The ten rules and their options are in `Datumo.Rules`.
 
 A full app built this way:
 [eventmodelers-elixir-fact-library](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-library),
