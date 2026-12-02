@@ -56,6 +56,8 @@ if Code.ensure_loaded?(Igniter) do
       |> aliases()
       |> rules(app, prefix)
       |> gitignore()
+      # The model's DSL (`chapter`, `state_change`…) formats without parentheses.
+      |> Igniter.Project.Formatter.import_dep(:datumo)
       |> Igniter.add_notice("""
       Datumo is installed. `mix setup` creates the FACT store; `mix test` runs
       the architecture rules. Build slices with the Elixir FACT build kit:

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0 (2026-12-02)
+
+### Added
+
+- `mix datumo.gen.model`: writes the app's `Datumo.Model` module from the
+  board (`Datumo.Model.Generate`). Every slice the board has as `Done` whose
+  modules are found by the build kit's conventions, and that passes the
+  model's checks, is declared; the others are listed with the reason (a
+  module that doesn't exist, an event type no struct carries, an
+  automation whose to-do view was left out) and printed as the
+  `:board_model` pending list. Events a modelled view reads whose producing
+  slice was left out go in `produced_elsewhere`. `--dry-run` prints instead
+  of writing.
+  The conventions: a slice's folder is its title without accents,
+  lowercased, other characters as `_` (`Datumo.Model.Generate.folder/1`); a
+  command's module is the board's title when it's one CamelCase word, else
+  its words joined (`"Abrir Lote"` → `AbrirLote`, `segment/1`).
+  On the lending library it writes the model that was written by hand, slice
+  for slice. On NAMU (153 built slices) it declares 117 and names the 36 that
+  have drifted from the board.
+- Datumo exports the model DSL's `locals_without_parens`, and
+  `mix igniter.install datumo` adds `:datumo` to the app's `import_deps`, so
+  `mix format` writes `state_change "Lend book" do`, not
+  `state_change("Lend book") do`.
+
+### Fixed
+
+- `mix datumo.validate` counted every board slice; it now counts the built
+  ones, the ones it compares.
+
 ## 0.5.1 (2026-12-02)
 
 ### Fixed

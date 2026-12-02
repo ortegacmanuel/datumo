@@ -1,4 +1,23 @@
 # Used by "mix format"
+locals_without_parens = [
+  chapter: 2,
+  state_change: 2,
+  state_view: 2,
+  automation: 2,
+  command: 1,
+  command: 2,
+  decider: 1,
+  produces: 1,
+  read_model: 1,
+  read_model: 2,
+  reads: 1,
+  processor: 2,
+  todo: 1,
+  produced_elsewhere: 1
+]
+
 [
-  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"]
+  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"],
+  locals_without_parens: locals_without_parens,
+  export: [locals_without_parens: locals_without_parens]
 ]

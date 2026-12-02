@@ -53,7 +53,7 @@ That adds the dependency and the thin layer an app keeps: FACT and a
 environment, `datumo.setup` and `datumo.reset` in the aliases, and the
 architecture rules (`config` and one test file). It changes nothing that's
 already there, so it can run again. Without
-[Igniter](https://hexdocs.pm/igniter), add `{:datumo, "~> 0.5"}` and see
+[Igniter](https://hexdocs.pm/igniter), add `{:datumo, "~> 0.6"}` and see
 `mix help datumo.install` for what to set up by hand.
 
 ## A write slice
@@ -122,6 +122,14 @@ each is a `CompileError` naming its chapter and slice. With
 `config :my_app, Datumo.Rules, model: MyApp.Model`, `mix datumo.validate`
 compares the model with the board's `slice.json` files, and so does the
 `:board_model` rule in `mix test`. `mix datumo.model` prints it as JSON.
+
+The model isn't written by hand: `mix datumo.gen.model` writes it from the
+board. For each slice the board has as built it finds the slice's modules by
+the build kit's conventions (the folder is the slice's title, the decider is
+`…Decider`, an event is the struct whose type is the board's title), keeps
+the slices that pass the model's checks, and lists the rest with why: a
+slice renamed on one side only, a module off the conventions. Those go in the
+`:board_model` rule's `pending` list until they're fixed.
 
 ## The rules
 

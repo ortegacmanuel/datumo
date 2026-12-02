@@ -33,11 +33,17 @@ defmodule Mix.Tasks.Datumo.Validate do
     for {_, message} <- waiting, do: Mix.shell().info("pending: " <> message)
 
     slices = length(Datumo.Model.slices(model))
-    board_slices = length(Datumo.Model.slices(board))
+
+    board_slices =
+      board
+      |> Datumo.Model.slices()
+      |> Enum.filter(fn {_, s} -> s.status in [nil, "Done"] end)
+      |> Enum.uniq_by(fn {_, s} -> s.name end)
+      |> length()
 
     if failing == [] do
       Mix.shell().info(
-        "model: #{slices} slice(s); board: #{board_slices}; #{length(waiting)} pending difference(s)"
+        "model: #{slices} slice(s); board: #{board_slices} built; #{length(waiting)} pending difference(s)"
       )
     else
       Mix.raise("the model and the board differ in #{length(failing)} place(s)")

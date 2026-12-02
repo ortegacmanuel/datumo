@@ -100,6 +100,30 @@ defmodule Datumo.Model do
 
   @kinds [:state_change, :state_view, :automation]
 
+  @locals_without_parens [
+    chapter: 2,
+    state_change: 2,
+    state_view: 2,
+    automation: 2,
+    command: 1,
+    command: 2,
+    decider: 1,
+    produces: 1,
+    read_model: 1,
+    read_model: 2,
+    reads: 1,
+    processor: 2,
+    todo: 1,
+    produced_elsewhere: 1
+  ]
+
+  @doc """
+  The DSL's words, for the formatter. Datumo exports them, so an app whose
+  `.formatter.exs` has `import_deps: [:datumo]` formats the model without
+  parentheses.
+  """
+  def locals_without_parens, do: @locals_without_parens
+
   @doc "The slices of a model, flattened, each with its chapter name."
   def slices(%__MODULE__{chapters: chapters}) do
     for chapter <- chapters, slice <- chapter.slices, do: {chapter.name, slice}

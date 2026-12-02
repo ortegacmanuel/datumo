@@ -55,6 +55,13 @@ defmodule Mix.Tasks.Datumo.InstallTest do
     """)
   end
 
+  test "the formatter knows the model's DSL" do
+    installed()
+    |> assert_has_patch(".formatter.exs", """
+    + |  import_deps: [:datumo, :ecto, :ecto_sql, :phoenix],
+    """)
+  end
+
   test "a second run changes nothing" do
     installed()
     |> apply_igniter!()

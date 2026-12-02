@@ -1,0 +1,176 @@
+defmodule Datumo.Model.GenerateTest do
+  use ExUnit.Case, async: true
+
+  alias Datumo.Model
+  alias Datumo.Model.{Board, Generate}
+  alias Datumo.Gen.Slices
+
+  @events %{
+    "Lent" => [Slices.LendBook.Lent],
+    "Returned" => [Slices.ReturnBook.Returned],
+    "Reminded" => [Slices.SendReminder.Reminded]
+  }
+
+  setup do
+    dir = Path.join(System.tmp_dir!(), "datumo_gen_#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    slice(dir, "lend", %{
+      "title" => "Lend book",
+      "status" => "Done",
+      "sliceType" => "STATE_CHANGE",
+      "chapter" => "Lending",
+      "commands" => [%{"title" => "LendBook"}],
+      "events" => [
+        %{"title" => "Lent", "dependencies" => [dep("INBOUND", "LendBook", "COMMAND")]}
+      ]
+    })
+
+    # Done on the board, but no code: skipped, and its event is produced elsewhere.
+    slice(dir, "return", %{
+      "title" => "Return book",
+      "status" => "Done",
+      "sliceType" => "STATE_CHANGE",
+      "chapter" => "Lending",
+      "commands" => [%{"title" => "ReturnBook"}],
+      "events" => [
+        %{"title" => "Returned", "dependencies" => [dep("INBOUND", "ReturnBook", "COMMAND")]}
+      ]
+    })
+
+    slice(dir, "loans", %{
+      "title" => "Member's loans",
+      "status" => "Done",
+      "sliceType" => "STATE_VIEW",
+      "chapter" => "Lending",
+      "readmodels" => [
+        %{
+          "title" => "Loans of a member",
+          "dependencies" => [dep("INBOUND", "Lent", "EVENT"), dep("INBOUND", "Returned", "EVENT")]
+        }
+      ]
+    })
+
+    slice(dir, "remind", %{
+      "title" => "Send reminder",
+      "status" => "Done",
+      "sliceType" => "AUTOMATION",
+      "chapter" => "Reminders",
+      "processors" => [
+        %{
+          "title" => "Reminder sender",
+          "dependencies" => [dep("INBOUND", "Loans of a member", "READMODEL")]
+        }
+      ],
+      "commands" => [%{"title" => "SendReminder"}],
+      "events" => [
+        %{"title" => "Reminded", "dependencies" => [dep("INBOUND", "SendReminder", "COMMAND")]}
+      ]
+    })
+
+    # Planned, not built: not expected at all.
+    slice(dir, "planned", %{
+      "title" => "Renew loan",
+      "status" => "Created",
+      "sliceType" => "STATE_CHANGE",
+      "chapter" => "Lending"
+    })
+
+    %{dir: dir}
+  end
+
+  test "folder/1 is the kit's: no accents, lowercase, underscores" do
+    assert Generate.folder("Member's loans") == "member_s_loans"
+
+    assert Generate.folder("Añadir la dirección del comprador") ==
+             "anadir_la_direccion_del_comprador"
+
+    assert Generate.folder("TODO · Consultar las bases europeas") ==
+             "todo_consultar_las_bases_europeas"
+
+    assert Generate.folder("Lo que pide la parcela · durante la recopilación") ==
+             "lo_que_pide_la_parcela_durante_la_recopilacion"
+  end
+
+  test "segment/1 keeps a module name and joins words into one" do
+    assert Generate.segment("LendBook") == "LendBook"
+    assert Generate.segment("Abrir Lote") == "AbrirLote"
+    assert Generate.segment("Registrar Validación del EORI") == "RegistrarValidacionDelEori"
+  end
+
+  test "built slices whose code is found go in; the rest are skipped with why", %{dir: dir} do
+    generated = Generate.run(Board.read(dir), namespace: "Datumo.Gen", events: @events)
+
+    assert [{"Lending", [lend, loans]}, {"Reminders", [remind]}] = generated.chapters
+
+    assert lend.command == {:element, Slices.LendBook.LendBook, []}
+    assert lend.decider == Slices.LendBook.Decider
+    assert lend.produces == [Slices.LendBook.Lent]
+
+    assert loans.read_model ==
+             {:element, Slices.MemberSLoans.ReadModel, [name: "Loans of a member"]}
+
+    assert loans.reads == [Slices.LendBook.Lent, Slices.ReturnBook.Returned]
+
+    assert remind.processor ==
+             {:element, Slices.SendReminder.Processor, [name: "Reminder sender"]}
+
+    assert remind.todo == "Loans of a member"
+
+    assert generated.produced_elsewhere == [Slices.ReturnBook.Returned]
+
+    assert generated.skipped == [
+             {"Return book", "Datumo.Gen.Slices.ReturnBook.ReturnBook doesn't exist"}
+           ]
+  end
+
+  test "an automation whose to-do view is skipped is skipped too", %{dir: dir} do
+    File.rm_rf!(Path.join(dir, "loans"))
+
+    slice(dir, "loans", %{
+      "title" => "Loans of a member",
+      "status" => "Done",
+      "sliceType" => "STATE_VIEW",
+      "chapter" => "Lending",
+      "readmodels" => [
+        %{"title" => "Loans of a member", "dependencies" => [dep("INBOUND", "Lent", "EVENT")]}
+      ]
+    })
+
+    generated = Generate.run(Board.read(dir), namespace: "Datumo.Gen", events: @events)
+
+    assert {"Loans of a member", "Datumo.Gen.Slices.LoansOfAMember.ReadModel doesn't exist"} in generated.skipped
+
+    assert {"Send reminder", ~s(its to-do list "Loans of a member" isn't in the model)} in generated.skipped
+  end
+
+  test "the source compiles, and differs from the board only by the skipped slices", %{dir: dir} do
+    board = Board.read(dir)
+    generated = Generate.run(board, namespace: "Datumo.Gen", events: @events, name: "Lending")
+    module = Module.concat(Datumo.Gen, "Model#{System.unique_integer([:positive])}")
+    source = Generate.source(generated, module, "Datumo.Gen")
+
+    assert source =~ ~s(state_change "Lend book" do\n      command Slices.LendBook.LendBook\n)
+    assert source =~ ~s(read_model Slices.MemberSLoans.ReadModel, name: "Loans of a member")
+    assert source =~ "produced_elsewhere [Slices.ReturnBook.Returned]"
+
+    Code.compile_string(source)
+    model = module.__datumo_model__()
+
+    assert model.name == "Lending"
+
+    assert Board.diff(model, board) == [
+             {"Return book", "Return book: on the board, not in the model"}
+           ]
+
+    assert length(Model.slices(model)) == 3
+  end
+
+  defp slice(dir, folder, json) do
+    File.mkdir_p!(Path.join(dir, folder))
+    File.write!(Path.join([dir, folder, "slice.json"]), Jason.encode!(json))
+  end
+
+  defp dep(type, title, element),
+    do: %{"type" => type, "title" => title, "elementType" => element}
+end
