@@ -82,9 +82,11 @@ defmodule Datumo.Model do
     @moduledoc """
     One slice. `type` is `:state_change`, `:state_view` or `:automation`; the
     other fields are filled as the kind needs (`nil` / `[]` otherwise).
+    `status` is the board's (`"Done"`, `"Created"`…), `nil` in code.
     """
     defstruct name: nil,
               type: nil,
+              status: nil,
               command: nil,
               decider: nil,
               produces: [],
@@ -395,6 +397,7 @@ defmodule Datumo.Model do
 
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
+    |> put_some("status", s.status)
     |> put_some("command", element_to_map(s.command))
     |> put_some("decider", module_name(s.decider))
     |> put_some("produces", Enum.map(s.produces, &element_to_map/1))
@@ -446,7 +449,11 @@ defmodule Datumo.Model do
       )
 
   defp slice_from_map(map) do
-    known!(map, ~w(name type command decider produces read_model reads processor todo), "a slice")
+    known!(
+      map,
+      ~w(name type status command decider produces read_model reads processor todo),
+      "a slice"
+    )
 
     type =
       case map["type"] do
@@ -457,6 +464,7 @@ defmodule Datumo.Model do
     %Slice{
       name: map["name"],
       type: type,
+      status: map["status"],
       command: element_from_map(map["command"]),
       decider: module_from_name(map["decider"]),
       produces: Enum.map(map["produces"] || [], &element_from_map/1),

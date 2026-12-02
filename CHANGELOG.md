@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.1 (2026-12-02)
+
+### Fixed
+
+- The board comparison (`mix datumo.validate`, `:board_model`) expected every
+  slice on the board, built or not. It now expects the slices the board has
+  as `Done` (or with no status): a `Created` slice isn't built yet and an
+  `Informational` one never will be. A slice the model declares that the board
+  has under another status says so ("the board has it as Created, not Done").
+  The same slice drawn twice, once `Done` and once `Created` in an older
+  chapter, now counts once. Found trying the comparison on NAMU's board (261
+  slices: 153 Done, 49 Created, 60 Informational).
+- Board slices keep their `status` in the model (`%Slice{status: …}`, and in
+  `to_map/1`).
+
 ## 0.5.0 (2026-12-02)
 
 The event model moves into code: the first step of declaring an app by its

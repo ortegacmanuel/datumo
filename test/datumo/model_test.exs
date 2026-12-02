@@ -240,6 +240,40 @@ defmodule Datumo.ModelTest do
              ]
     end
 
+    test "diff/2 expects only the slices the board has as Done", %{dir: dir} do
+      slice(dir, "planned", %{
+        "title" => "Return book",
+        "sliceType" => "STATE_CHANGE",
+        "status" => "Created",
+        "chapter" => "Lending"
+      })
+
+      slice(dir, "retired", %{
+        "title" => "Old view",
+        "sliceType" => "STATE_VIEW",
+        "status" => "Informational",
+        "chapter" => "Retired"
+      })
+
+      slice(dir, "loans_draft", %{
+        "title" => "Loans",
+        "sliceType" => "STATE_VIEW",
+        "status" => "Created",
+        "chapter" => "Older"
+      })
+
+      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == []
+
+      File.write!(
+        Path.join([dir, "remind", "slice.json"]),
+        Jason.encode!(%{"title" => "Remind", "sliceType" => "AUTOMATION", "status" => "Created"})
+      )
+
+      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == [
+               {"Remind", "Remind: in the model, but the board has it as Created, not Done"}
+             ]
+    end
+
     test "the :board_model rule reports the diff, and pending slices only shrink", %{dir: dir} do
       config = %Datumo.Rules{app: :lending, namespace: "Datumo.Lending", board: dir, model: Valid}
       rule = Datumo.Rules.BoardModel

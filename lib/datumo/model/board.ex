@@ -15,7 +15,10 @@ defmodule Datumo.Model.Board do
     * `AUTOMATION`: the processor, its to-do list (its `INBOUND` read model),
       the command and the events it produces.
 
-  `diff/2` compares a model in code with the board, slice by slice, by name.
+  Each slice keeps the board's `status`. `diff/2` compares a model in code
+  with the board's **built** slices (`Done`, or no status), slice by slice, by
+  name: a slice the board still has as `Created` isn't built yet, and an
+  `Informational` one never will be, so neither is expected in the code.
   """
 
   alias Datumo.Model
@@ -43,6 +46,7 @@ defmodule Datumo.Model.Board do
   defp slice(%{"sliceType" => "STATE_CHANGE"} = json) do
     %Slice{
       name: json["title"],
+      status: json["status"],
       type: :state_change,
       command: json |> commands() |> List.first() |> element(),
       produces: json |> produced() |> Enum.map(&element/1)
@@ -54,6 +58,7 @@ defmodule Datumo.Model.Board do
 
     %Slice{
       name: json["title"],
+      status: json["status"],
       type: :state_view,
       read_model: element(read_model),
       reads: read_model |> inbound("EVENT") |> Enum.sort()
@@ -65,6 +70,7 @@ defmodule Datumo.Model.Board do
 
     %Slice{
       name: json["title"],
+      status: json["status"],
       type: :automation,
       processor: element(processor),
       todo: processor |> inbound("READMODEL") |> List.first(),
@@ -108,15 +114,21 @@ defmodule Datumo.Model.Board do
   """
   def diff(%Model{} = code, %Model{} = board) do
     code_slices = Map.new(Model.slices(code), fn {_, s} -> {s.name, s} end)
-    board_slices = Map.new(Model.slices(board), fn {_, s} -> {s.name, s} end)
+    {built, unbuilt} = board |> Model.slices() |> Enum.split_with(fn {_, s} -> built?(s) end)
+    board_slices = Map.new(built, fn {_, s} -> {s.name, s} end)
+    statuses = Map.new(unbuilt, fn {_, s} -> {s.name, s.status} end)
 
     missing =
       for name <- Map.keys(board_slices) -- Map.keys(code_slices),
           do: {name, "#{name}: on the board, not in the model"}
 
     invented =
-      for name <- Map.keys(code_slices) -- Map.keys(board_slices),
-          do: {name, "#{name}: in the model, not on the board"}
+      for name <- Map.keys(code_slices) -- Map.keys(board_slices) do
+        case statuses[name] do
+          nil -> {name, "#{name}: in the model, not on the board"}
+          status -> {name, "#{name}: in the model, but the board has it as #{status}, not Done"}
+        end
+      end
 
     differing =
       for {name, c} <- code_slices,
@@ -127,6 +139,8 @@ defmodule Datumo.Model.Board do
 
     Enum.sort(missing ++ invented ++ differing)
   end
+
+  defp built?(%Slice{status: status}), do: status in [nil, "Done"]
 
   defp compare(%Slice{type: t1}, %Slice{type: t2}) when t1 != t2,
     do: ["a #{kind(t1)} in the model, a #{kind(t2)} on the board"]
