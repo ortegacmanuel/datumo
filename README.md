@@ -30,7 +30,7 @@ Each slice of the board becomes a small module that Datumo runs:
   misses an event fails the test instead of passing silently.
 - **Architecture rules** keep it that way: `Datumo.Rules` checks that a slice
   names no other slice, that its decider defines only the contract, that its
-  tests are the board's scenarios, that events match the board, and more.
+  model matches the reference model, and more.
 
 The opinions are deliberate: one store (FACT), DCB instead of aggregates,
 folding on read, Ecto changesets for input. No database server.
@@ -118,18 +118,21 @@ end
 
 A decider that isn't a `Datumo.StateChange`, an event a view reads that no
 slice produces, an automation whose to-do list isn't a view of the model:
-each is a `CompileError` naming its chapter and slice. With
-`config :my_app, Datumo.Rules, model: MyApp.Model`, `mix datumo.validate`
-compares the model with the board's `slice.json` files, and so does the
-`:board_model` rule in `mix test`. `mix datumo.model` prints it as JSON.
+each is a `CompileError` naming its chapter and slice. `mix datumo.model`
+prints it as JSON.
 
-The model isn't written by hand: `mix datumo.gen.model` writes it from the
-board. For each slice the board has as built it finds the slice's modules by
-the build kit's conventions (the folder is the slice's title, the decider is
-`…Decider`, an event is the struct whose type is the board's title), keeps
-the slices that pass the model's checks, and lists the rest with why: a
-slice renamed on one side only, a module off the conventions. Those go in the
-`:board_model` rule's `pending` list until they're fixed.
+Datumo knows only its own model, not the tool you model in. A **reference
+model** (the same JSON) is what a translator writes from your modelling tool's
+board; the build kit below does it for eventmodelers.ai, and another kit could
+do it for another tool. With
+
+```elixir
+config :my_app, Datumo.Rules, model: MyApp.Model, reference: "path/to/model.json"
+```
+
+`mix datumo.validate` compares the model in code with the reference, slice by
+slice and event tag by event tag (`Datumo.Model.diff/2`), and so does the
+`:reference_model` rule in `mix test`.
 
 ## The rules
 
@@ -151,7 +154,7 @@ config :my_app, Datumo.Rules,
   off: [:context_api]
 ```
 
-The ten rules and their options are in `Datumo.Rules`.
+The eight rules and their options are in `Datumo.Rules`.
 
 A full app built this way:
 [eventmodelers-elixir-fact-library](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-library),

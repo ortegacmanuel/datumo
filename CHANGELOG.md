@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.7.0 (2026-12-02)
+
+Datumo knows only its own model, not the tool the model is drawn in. What
+read eventmodelers.ai's `slice.json` moves to the build kit, which translates
+that board into Datumo's model; another kit can translate another tool.
+**Apps must change their config** (below), hence the minor version.
+
+### Added
+
+- `Datumo.Model.diff/2`: a model in code against a **reference model** (the
+  same JSON, written by a translator), slice by slice, and the tags of each
+  event the reference knows them for.
+- Events in the model carry their `tags` (`Datumo.Event`'s names, sorted), in
+  `__datumo_model__/0` and in JSON.
+- The `:reference_model` rule and `reference:` in `config :my_app,
+  Datumo.Rules`: the model in code matches the reference model. Without the
+  file it passes. `mix datumo.validate` compares with the same reference
+  (`--reference` overrides the config).
+
+### Removed
+
+- `Datumo.Model.Board`, `Datumo.Model.Generate`, `mix datumo.gen.model` and
+  `mix datumo.model --board`: reading eventmodelers.ai's board and generating
+  the model from it is the build kit's job.
+- The rules `:board_model`, `:event_spec` and `:board_scenarios`, and the
+  `board:` option. `:reference_model` does `:board_model`'s job and, with the
+  tags, `:event_spec`'s; the kit checks the scenarios until they're part of
+  the model.
+- `copy_of` on elements and `status` on slices: board notions.
+
+### Upgrading
+
+In `config :my_app, Datumo.Rules`: drop `board:`; rename `pending:` and
+`off:` entries for `:board_model` to `:reference_model`; drop those for
+`:event_spec` and `:board_scenarios` (they're the kit's now); add
+`reference:` with the path of the reference model the kit writes.
+
 ## 0.6.3 (2026-12-02)
 
 ### Added

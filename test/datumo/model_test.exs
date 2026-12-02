@@ -2,7 +2,6 @@ defmodule Datumo.ModelTest do
   use ExUnit.Case, async: true
 
   alias Datumo.Model
-  alias Datumo.Model.Board
 
   defmodule Valid do
     use Datumo.Model, name: "Lending"
@@ -175,168 +174,124 @@ defmodule Datumo.ModelTest do
     assert_raise ArgumentError, ~r/not a Datumo model/, fn -> Model.from_map(%{"name" => "x"}) end
   end
 
-  describe "the board" do
-    setup do
-      dir = Path.join(System.tmp_dir!(), "datumo_board_#{System.unique_integer([:positive])}")
-      on_exit(fn -> File.rm_rf!(dir) end)
-
-      slice(dir, "lend", %{
-        "title" => "Lend book",
-        "sliceType" => "STATE_CHANGE",
-        "chapter" => "Lending",
-        "commands" => [%{"title" => "LendBook"}],
-        "events" => [
-          %{"title" => "BookAdded", "dependencies" => []},
-          %{"title" => "BookLent", "dependencies" => [dep("INBOUND", "LendBook", "COMMAND")]}
-        ]
-      })
-
-      slice(dir, "loans", %{
-        "title" => "Loans",
-        "sliceType" => "STATE_VIEW",
-        "chapter" => "Lending",
-        "readmodels" => [
-          %{
-            "title" => "Loans",
-            "dependencies" => [
-              dep("INBOUND", "BookReturned", "EVENT"),
-              dep("INBOUND", "BookLent", "EVENT"),
-              dep("OUTBOUND", "Loans", "HTML_SCREEN")
-            ]
-          }
-        ]
-      })
-
-      slice(dir, "remind", %{
-        "title" => "Remind",
-        "sliceType" => "AUTOMATION",
-        "chapter" => "Lending",
-        "processors" => [
-          %{
-            "title" => "Reminder sender",
-            "dependencies" => [dep("INBOUND", "Loans", "READMODEL")]
-          }
-        ],
-        "commands" => [%{"title" => "SendReminder"}],
-        "events" => [
-          %{"title" => "BookLent", "dependencies" => [dep("INBOUND", "SendReminder", "COMMAND")]}
-        ]
-      })
-
-      %{dir: dir}
-    end
-
-    test "read/1 takes produced events, read events and the to-do list from the dependencies", %{
-      dir: dir
-    } do
-      board = Board.read(dir)
-      [{"Lending", lend}, {"Lending", loans}, {"Lending", remind}] = Model.slices(board)
-
-      assert lend.command.name == "LendBook"
-      assert Enum.map(lend.produces, & &1.name) == ["BookLent"]
-      assert loans.reads == ["BookLent", "BookReturned"]
-      assert remind.todo == "Loans"
-      assert remind.processor.name == "Reminder sender"
-    end
-
-    test "diff/2 is empty when the code draws what the board does", %{dir: dir} do
-      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == []
-    end
-
-    test "diff/2 reports missing, invented and differing slices", %{dir: dir} do
-      slice(dir, "return", %{
-        "title" => "Return book",
-        "sliceType" => "STATE_CHANGE",
-        "chapter" => "Lending"
-      })
-
-      File.write!(
-        Path.join([dir, "loans", "slice.json"]),
-        Jason.encode!(%{
-          "title" => "Loans",
-          "sliceType" => "STATE_VIEW",
-          "readmodels" => [
-            %{"title" => "Open loans", "dependencies" => [dep("INBOUND", "BookLent", "EVENT")]}
+  describe "a reference model" do
+    # What a translator writes from a modelling tool: names, no modules.
+    @reference %{
+      "datumo_model" => 1,
+      "name" => "Lending",
+      "chapters" => [
+        %{
+          "name" => "Lending",
+          "slices" => [
+            %{
+              "name" => "Lend book",
+              "type" => "state_change",
+              "command" => %{"name" => "LendBook"},
+              "produces" => [%{"name" => "BookLent", "tags" => ["member", "book"]}]
+            },
+            %{
+              "name" => "Loans",
+              "type" => "state_view",
+              "read_model" => %{"name" => "Loans"},
+              "reads" => ["BookReturned", "BookLent"]
+            },
+            %{
+              "name" => "Remind",
+              "type" => "automation",
+              "processor" => %{"name" => "Reminder sender"},
+              "todo" => "Loans",
+              "command" => %{"name" => "SendReminder"},
+              "produces" => [%{"name" => "BookLent"}]
+            }
           ]
-        })
-      )
+        }
+      ]
+    }
 
-      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == [
+    defp reference(changes \\ & &1), do: @reference |> changes.() |> Model.from_map()
+
+    defp slice_at(i), do: ["chapters", Access.at(0), "slices", Access.at(i)]
+
+    test "diff/2 is empty when the code is what the reference says" do
+      assert Model.diff(Valid.__datumo_model__(), reference()) == []
+    end
+
+    test "the model in code carries each event's tags, sorted" do
+      [{_, lend} | _] = Model.slices(Valid.__datumo_model__())
+      assert [%{name: "BookLent", tags: ["book", "member"]}] = lend.produces
+    end
+
+    test "diff/2 reports missing, invented and differing slices, and tags" do
+      ref =
+        reference(fn r ->
+          r
+          |> update_in(["chapters", Access.at(0), "slices"], fn slices ->
+            List.delete_at(slices, 2) ++
+              [
+                %{
+                  "name" => "Return book",
+                  "type" => "state_change",
+                  "command" => %{"name" => "ReturnBook"}
+                }
+              ]
+          end)
+          |> put_in(slice_at(1) ++ ["read_model", "name"], "Open loans")
+          |> put_in(slice_at(1) ++ ["reads"], ["BookLent"])
+          |> put_in(slice_at(0) ++ ["produces"], [%{"name" => "BookLent", "tags" => ["book"]}])
+        end)
+
+      assert Model.diff(Valid.__datumo_model__(), ref) == [
+               {"Lend book",
+                ~s(Lend book: BookLent: tags ["book", "member"] in the model, ["book"] in the reference)},
                {"Loans",
-                ~s(Loans: read model is "Loans" in the model, "Open loans" on the board)},
+                ~s(Loans: read model is "Loans" in the model, "Open loans" in the reference)},
                {"Loans",
-                ~s(Loans: reads is ["BookLent", "BookReturned"] in the model, ["BookLent"] on the board)},
-               {"Return book", "Return book: on the board, not in the model"}
+                ~s(Loans: reads is ["BookLent", "BookReturned"] in the model, ["BookLent"] in the reference)},
+               {"Remind", "Remind: in the model, not in the reference"},
+               {"Return book", "Return book: in the reference, not in the model"}
              ]
     end
 
-    test "diff/2 expects only the slices the board has as Done", %{dir: dir} do
-      slice(dir, "planned", %{
-        "title" => "Return book",
-        "sliceType" => "STATE_CHANGE",
-        "status" => "Created",
-        "chapter" => "Lending"
-      })
+    test "the :reference_model rule reports the diff, and pending slices only shrink" do
+      dir = Path.join(System.tmp_dir!(), "datumo_ref_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      file = Path.join(dir, "model.json")
+      File.write!(file, Jason.encode!(@reference))
 
-      slice(dir, "retired", %{
-        "title" => "Old view",
-        "sliceType" => "STATE_VIEW",
-        "status" => "Informational",
-        "chapter" => "Retired"
-      })
-
-      slice(dir, "loans_draft", %{
-        "title" => "Loans",
-        "sliceType" => "STATE_VIEW",
-        "status" => "Created",
-        "chapter" => "Older"
-      })
-
-      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == []
-
-      File.write!(
-        Path.join([dir, "remind", "slice.json"]),
-        Jason.encode!(%{"title" => "Remind", "sliceType" => "AUTOMATION", "status" => "Created"})
-      )
-
-      assert Board.diff(Valid.__datumo_model__(), Board.read(dir)) == [
-               {"Remind", "Remind: in the model, but the board has it as Created, not Done"}
-             ]
-    end
-
-    test "the :board_model rule reports the diff, and pending slices only shrink", %{dir: dir} do
-      config = %Datumo.Rules{app: :lending, namespace: "Datumo.Lending", board: dir, model: Valid}
-      rule = Datumo.Rules.BoardModel
-
+      config = %Datumo.Rules{app: :lending, model: Valid, reference: file}
+      rule = Datumo.Rules.ReferenceModel
       assert Datumo.Rules.run(rule, config) == []
 
-      slice(dir, "return", %{
-        "title" => "Return book",
-        "sliceType" => "STATE_CHANGE",
-        "chapter" => "Lending"
-      })
+      File.write!(
+        file,
+        Jason.encode!(
+          update_in(@reference, ["chapters", Access.at(0), "slices"], &List.delete_at(&1, 2))
+        )
+      )
 
-      assert Datumo.Rules.run(rule, config) == ["Return book: on the board, not in the model"]
+      assert Datumo.Rules.run(rule, config) == ["Remind: in the model, not in the reference"]
 
-      assert Datumo.Rules.run(rule, %{config | pending: [board_model: ["Return book"]]}) == []
+      pending = %{config | pending: [reference_model: ["Remind"]]}
+      assert Datumo.Rules.run(rule, pending) == []
 
-      File.rm_rf!(Path.join(dir, "return"))
+      File.write!(file, Jason.encode!(@reference))
 
-      assert Datumo.Rules.run(rule, %{config | pending: [board_model: ["Return book"]]}) == [
-               "Return book: pending for :board_model, but it complies; take it out"
+      assert Datumo.Rules.run(rule, pending) == [
+               "Remind: pending for :reference_model, but it complies; take it out"
              ]
     end
 
-    test "without a model, the rule passes", %{dir: dir} do
-      assert Datumo.Rules.BoardModel.check(%Datumo.Rules{app: :lending, board: dir}) == []
+    test "without a model, a reference or its file, the rule passes" do
+      rule = Datumo.Rules.ReferenceModel
+      assert rule.check(%Datumo.Rules{app: :lending, reference: "model.json"}) == []
+      assert rule.check(%Datumo.Rules{app: :lending, model: Valid}) == []
+
+      assert rule.check(%Datumo.Rules{
+               app: :lending,
+               model: Valid,
+               reference: "/nonexistent.json"
+             }) == []
     end
   end
-
-  defp slice(dir, folder, json) do
-    File.mkdir_p!(Path.join(dir, folder))
-    File.write!(Path.join([dir, folder, "slice.json"]), Jason.encode!(json))
-  end
-
-  defp dep(type, title, element),
-    do: %{"type" => type, "title" => title, "elementType" => element}
 end

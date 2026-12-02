@@ -22,7 +22,7 @@ defmodule Datumo.Rules.ScenarioShape do
   def check(config) do
     for file <- Path.wildcard("#{Rules.test_slices(config)}/*/{decider,read_model}_test.exs"),
         source = File.read!(file),
-        not Datumo.Rules.BoardScenarios.extra?(source),
+        not (source =~ ~r/@moduletag :extra/),
         offence <- offences(source),
         do: {Rules.slice_of(file), "#{Rules.relative(config, file)}: #{offence}"}
   end

@@ -1,52 +1,53 @@
 defmodule Mix.Tasks.Datumo.Validate do
-  @shortdoc "Compares the app's event model with the board"
+  @shortdoc "Compares the app's event model with the reference model"
   @moduledoc """
   Compiles the app (which checks the model itself: `Datumo.Model`) and
-  compares it with the board, slice by slice (`Datumo.Model.Board.diff/2`).
+  compares it with the reference model, slice by slice
+  (`Datumo.Model.diff/2`).
 
       mix datumo.validate
+      mix datumo.validate --reference path/to/model.json
 
-  Prints every difference. Those whose slice is pending for `:board_model`
-  are marked and don't fail; any other fails the task. The model module is
-  `model:` in `config :my_app, Datumo.Rules`; the board is `board:` there.
+  The reference is `Datumo.Model` JSON: `reference:` in
+  `config :my_app, Datumo.Rules`, or `--reference`. Prints every difference.
+  Those whose slice is pending for `:reference_model` are marked and don't
+  fail; any other fails the task. The model module is `model:` in the same
+  config.
   """
   use Mix.Task
 
-  alias Datumo.Model.Board
-
   @impl true
-  def run(_args) do
+  def run(args) do
+    {opts, _} = OptionParser.parse!(args, strict: [reference: :string])
     config = config()
+    config = if opts[:reference], do: %{config | reference: opts[:reference]}, else: config
     model = code_model(config)
-    board = Board.read(Datumo.Rules.board(config))
 
-    if board.chapters == [] do
-      Mix.raise("no board at #{Datumo.Rules.board(config)}: nothing to compare the model with")
-    end
+    reference =
+      Datumo.Rules.reference(config) ||
+        Mix.raise(
+          "no reference model (`reference:` in the config, or --reference): nothing to compare with"
+        )
 
-    pending = Keyword.get(config.pending, :board_model, [])
+    pending = Keyword.get(config.pending, :reference_model, [])
 
     {waiting, failing} =
-      model |> Board.diff(board) |> Enum.split_with(fn {slice, _} -> slice in pending end)
+      model
+      |> Datumo.Model.diff(reference)
+      |> Enum.split_with(fn {slice, _} -> slice in pending end)
 
     for {_, message} <- failing, do: Mix.shell().error(message)
     for {_, message} <- waiting, do: Mix.shell().info("pending: " <> message)
 
-    slices = length(Datumo.Model.slices(model))
-
-    board_slices =
-      board
-      |> Datumo.Model.slices()
-      |> Enum.filter(fn {_, s} -> s.status in [nil, "Done"] end)
-      |> Enum.uniq_by(fn {_, s} -> s.name end)
-      |> length()
+    count = fn m -> m |> Datumo.Model.slices() |> length() end
 
     if failing == [] do
       Mix.shell().info(
-        "model: #{slices} slice(s); board: #{board_slices} built; #{length(waiting)} pending difference(s)"
+        "model: #{count.(model)} slice(s); reference: #{count.(reference)}; " <>
+          "#{length(waiting)} pending difference(s)"
       )
     else
-      Mix.raise("the model and the board differ in #{length(failing)} place(s)")
+      Mix.raise("the model and the reference differ in #{length(failing)} place(s)")
     end
   end
 

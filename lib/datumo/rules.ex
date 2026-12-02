@@ -1,8 +1,8 @@
 defmodule Datumo.Rules do
   @moduledoc """
   The architecture rules: what keeps an app built from slices made of slices.
-  Each rule reads the app's files (and, for two of them, the board's
-  `slice.json`) and reports what breaks it.
+  Each rule reads the app's files (and `:reference_model`, a reference model)
+  and reports what breaks it.
 
   An app runs them all from one test file:
 
@@ -27,10 +27,8 @@ defmodule Datumo.Rules do
   | `:context_api` | `Datumo.Rules.ContextApi` — a slice's `Context` exposes its role's function |
   | `:automation_queue` | `Datumo.Rules.AutomationQueue` — every automation's TODO queue exposes its queue function |
   | `:no_persistence` | `Datumo.Rules.NoPersistence` — no Repo, persisted schema or migration under `lib/` |
-  | `:event_spec` | `Datumo.Rules.EventSpec` — every event's type and tags match the board |
-  | `:board_scenarios` | `Datumo.Rules.BoardScenarios` — a slice's tests are its board scenarios, one `describe` each |
   | `:scenario_shape` | `Datumo.Rules.ScenarioShape` — a scenario is `given \\|> decide/read \\|> expect`, with no helpers |
-  | `:board_model` | `Datumo.Rules.BoardModel` — the model in code (`Datumo.Model`) declares every board slice as the board draws it |
+  | `:reference_model` | `Datumo.Rules.ReferenceModel` — the model in code (`Datumo.Model`) matches the reference model |
 
   ## Options
 
@@ -42,16 +40,18 @@ defmodule Datumo.Rules do
     * `:shared` — app modules any slice may name. Default
       `~w(Application TaskSupervisor)`.
     * `:pending` — per rule, what doesn't comply yet: slice folders, or event
-      types for `:event_spec`, or domain modules for `:domain_purity`, or files
-      for `:no_persistence`. **An entry that complies breaks the rule**, so the
+      names for `:reference_model`, or domain modules for `:domain_purity`, or
+      files for `:no_persistence`. **An entry that complies breaks the rule**, so the
       list only shrinks: take it out when it's fixed.
     * `:off` — rules this app doesn't hold.
     * `:queue_function` — what a TODO queue's `Context` exposes. Default
       `:pending`.
     * `:queue_alias` — how a processor aliases its queue. Default `:Queue`.
-    * `:board` — where the board's slices are. Default `.build-kit/.slices`.
-    * `:model` — the app's `Datumo.Model` module, for `:board_model`. Without
-      it that rule has nothing to compare and passes.
+    * `:model` — the app's `Datumo.Model` module.
+    * `:reference` — a reference model (`Datumo.Model` JSON) the model in code
+      must match, for `:reference_model` and `mix datumo.validate`: what a
+      modelling tool's translator writes. Without it, or without the file,
+      `:reference_model` has nothing to compare and passes.
     * `:root` — the app's root. Default `"."`, where `mix test` runs.
 
   Options passed to `use Datumo.Rules.Test` override those in `config`.
@@ -64,10 +64,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.ContextApi,
     Datumo.Rules.AutomationQueue,
     Datumo.Rules.NoPersistence,
-    Datumo.Rules.EventSpec,
-    Datumo.Rules.BoardScenarios,
     Datumo.Rules.ScenarioShape,
-    Datumo.Rules.BoardModel
+    Datumo.Rules.ReferenceModel
   ]
 
   @type offence :: {subject :: String.t(), message :: String.t()}
@@ -89,8 +87,8 @@ defmodule Datumo.Rules do
     off: [],
     queue_function: :pending,
     queue_alias: :Queue,
-    board: ".build-kit/.slices",
-    model: nil
+    model: nil,
+    reference: nil
   ]
 
   @type t :: %__MODULE__{}
@@ -161,8 +159,13 @@ defmodule Datumo.Rules do
   @doc false
   def test_slices(config), do: path(config, "test/#{config.app}/slices")
 
-  @doc false
-  def board(config), do: path(config, config.board)
+  @doc "The reference model, read from `:reference`; `nil` without one."
+  def reference(%__MODULE__{reference: nil}), do: nil
+
+  def reference(%__MODULE__{reference: file} = config) do
+    path = path(config, file)
+    if File.exists?(path), do: path |> read_json!() |> Datumo.Model.from_map()
+  end
 
   @doc false
   def slice_of(file), do: file |> Path.dirname() |> Path.basename()

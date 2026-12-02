@@ -3,8 +3,7 @@ defmodule Datumo.RulesTest do
 
   alias Datumo.Rules
 
-  # A small app on disk that holds every rule; each test adds one breach. Its
-  # namespace is the test events' (`Datumo.Lending`), so `:event_spec` finds them.
+  # A small app on disk that holds every rule; each test adds one breach.
   setup do
     root = Path.join(System.tmp_dir!(), "datumo_rules_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf!(root) end)
@@ -49,24 +48,6 @@ defmodule Datumo.RulesTest do
       def all, do: []
     end
     """)
-
-    write(root, ".build-kit/.slices/lending/lend_book/slice.json", %{
-      "title" => "Lend book",
-      "specifications" => [%{"title" => "lends a book"}],
-      "events" => [
-        %{"title" => "BookAdded", "fields" => [%{"name" => "bookId", "idAttribute" => true}]},
-        %{
-          "title" => "BookLent",
-          "fields" => [
-            %{"name" => "bookId", "idAttribute" => true},
-            %{"name" => "memberId", "tag" => true},
-            %{"name" => "loanId"}
-          ]
-        }
-      ]
-    })
-
-    write(root, ".build-kit/.slices/lending/summary/slice.json", %{"title" => "Summary"})
 
     write(root, "test/shop/slices/lend_book/decider_test.exs", """
     defmodule Datumo.Lending.Slices.LendBook.DeciderTest do
@@ -190,47 +171,6 @@ defmodule Datumo.RulesTest do
     assert run(config, :no_persistence) == [
              "lib/shop/book.ex: a persisted schema (`schema \"...\"`); use `embedded_schema`",
              "lib/shop/repo.ex: an Ecto.Repo"
-           ]
-  end
-
-  test "event_spec: tags that differ from the board, a type not on it",
-       %{root: root, config: config} do
-    write(root, ".build-kit/.slices/lending/lend_book/slice.json", %{
-      "title" => "Lend book",
-      "specifications" => [%{"title" => "lends a book"}],
-      "events" => [%{"title" => "BookAdded", "fields" => []}]
-    })
-
-    assert run(config, :event_spec) == [
-             "BookAdded: tags [\"book\"], the board says []",
-             "BookLent: not on the board (renamed or invented)"
-           ]
-
-    File.rm_rf!(Path.join(root, ".build-kit"))
-    assert run(config, :event_spec) == []
-  end
-
-  test "board_scenarios: tests that aren't the board's scenarios", %{root: root, config: config} do
-    write(root, "test/shop/slices/lend_book/decider_test.exs", """
-    defmodule T do
-      import Datumo.Scenario
-
-      describe "lends a book twice" do
-      end
-
-      test "loose" do
-      end
-    end
-    """)
-
-    write(root, "test/shop/slices/lend_book/other_test.exs", "")
-    write(root, "test/shop/slices/lend_book/extra_test.exs", "@moduletag :extra\n")
-
-    assert run(config, :board_scenarios) == [
-             "test/shop/slices/lend_book: other_test.exs is not a scenario test",
-             "test/shop/slices/lend_book: describe not on the board: lends a book twice",
-             "test/shop/slices/lend_book: scenario without its describe: lends a book",
-             "test/shop/slices/lend_book: 1 test(s) outside a describe"
            ]
   end
 

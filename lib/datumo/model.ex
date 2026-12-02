@@ -57,8 +57,11 @@ defmodule Datumo.Model do
 
   The model is data: `Library.Model.__datumo_model__/0` returns a
   `%Datumo.Model{}`, `to_map/1` and `from_map/1` turn it into JSON's shape and
-  back, `mix datumo.model` prints it, and `mix datumo.validate` compares it
-  with the board (`Datumo.Model.Board`).
+  back, `mix datumo.model` prints it, and `diff/2` compares it with a
+  **reference model**: the same JSON, written by whatever translates a modelling
+  tool's board into Datumo's model (the build kit does it for eventmodelers.ai).
+  Datumo knows only its own model; `mix datumo.validate` and the
+  `:reference_model` rule compare the code with that reference.
   """
 
   defstruct name: nil, chapters: [], produced_elsewhere: []
@@ -77,23 +80,27 @@ defmodule Datumo.Model do
 
   defmodule Element do
     @moduledoc """
-    A board element bound to code: its board title and its module (nil on the
-    board). `copy_of` is set on the board when the element is a copy of one
-    drawn in another slice: that slice's title.
+    A model element bound to code: its name in the model and its module (`nil`
+    in a reference model). An event also carries its `tags` (as
+    `Datumo.Event` names them: `plot_id` → `"plot"`), unique and sorted; `nil` when not
+    known.
     """
-    defstruct name: nil, module: nil, copy_of: nil
-    @type t :: %__MODULE__{name: String.t(), module: module() | nil, copy_of: String.t() | nil}
+    defstruct name: nil, module: nil, tags: nil
+
+    @type t :: %__MODULE__{
+            name: String.t(),
+            module: module() | nil,
+            tags: [String.t()] | nil
+          }
   end
 
   defmodule Slice do
     @moduledoc """
     One slice. `type` is `:state_change`, `:state_view` or `:automation`; the
     other fields are filled as the kind needs (`nil` / `[]` otherwise).
-    `status` is the board's (`"Done"`, `"Created"`…), `nil` in code.
     """
     defstruct name: nil,
               type: nil,
-              status: nil,
               command: nil,
               decider: nil,
               produces: [],
@@ -371,8 +378,17 @@ defmodule Datumo.Model do
 
   defp event_element(module, problems) do
     {name, problems} = event_name(module, problems)
-    {%Element{name: name, module: module}, problems}
+    {%Element{name: name, module: module, tags: event_tags(module)}, problems}
   end
+
+  defp event_tags(module) when is_atom(module) do
+    impl = Module.concat(Datumo.Event, module)
+
+    if Code.ensure_loaded?(impl) and function_exported?(impl, :spec, 0),
+      do: impl.spec().tags |> Enum.map(&to_string/1) |> Enum.uniq() |> Enum.sort()
+  end
+
+  defp event_tags(_type), do: nil
 
   # A type string: an event no struct carries. `build/3` checks it's declared.
   defp event_name(type, problems) when is_binary(type), do: {type, problems}
@@ -408,17 +424,14 @@ defmodule Datumo.Model do
   defp missing(slice, keys) do
     for key <- keys,
         Map.get(slice, key) in [nil, []],
-        do: "#{article(slice)} #{kind(slice)} needs `#{key}`"
+        do: "#{article(slice.type)} #{kind(slice)} needs `#{key}`"
   end
 
   defp extra(slice, keys) do
     for key <- keys,
         Map.get(slice, key) not in [nil, []],
-        do: "#{article(slice)} #{kind(slice)} has no `#{key}`"
+        do: "#{article(slice.type)} #{kind(slice)} has no `#{key}`"
   end
-
-  defp article(%Slice{type: :automation}), do: "an"
-  defp article(_slice), do: "a"
 
   defp kind(%Slice{type: type}), do: type |> to_string() |> String.replace("_", " ")
 
@@ -445,6 +458,84 @@ defmodule Datumo.Model do
           do: "#{chapter} / #{s.name}: #{problem}"
   end
 
+  ## Comparing two models
+
+  @doc """
+  The differences between a model in code and a reference model, as
+  `{slice_name, message}`: slices on one side only, a different kind, any part
+  whose names differ (command, produced events, read model, events read,
+  processor, to-do list), and an event's tags when the reference knows them.
+  Chapters don't count: a slice can move between chapters without changing
+  what it does. Every slice of the reference is expected in the code: the
+  reference holds only what should be built.
+  """
+  def diff(%__MODULE__{} = code, %__MODULE__{} = reference) do
+    code_slices = Map.new(slices(code), fn {_, s} -> {s.name, s} end)
+    ref_slices = Map.new(slices(reference), fn {_, s} -> {s.name, s} end)
+
+    missing =
+      for name <- Map.keys(ref_slices) -- Map.keys(code_slices),
+          do: {name, "#{name}: in the reference, not in the model"}
+
+    invented =
+      for name <- Map.keys(code_slices) -- Map.keys(ref_slices),
+          do: {name, "#{name}: in the model, not in the reference"}
+
+    differing =
+      for {name, c} <- code_slices,
+          r = ref_slices[name],
+          r != nil,
+          message <- compare(c, r),
+          do: {name, "#{name}: #{message}"}
+
+    Enum.sort(missing ++ invented ++ differing)
+  end
+
+  defp compare(%Slice{type: t1}, %Slice{type: t2}) when t1 != t2,
+    do: [
+      "#{article(t1)} #{kind_name(t1)} in the model, #{article(t2)} #{kind_name(t2)} in the reference"
+    ]
+
+  defp compare(c, r) do
+    [
+      same("command", name(c.command), name(r.command)),
+      same("produces", names(c.produces), names(r.produces)),
+      same("read model", name(c.read_model), name(r.read_model)),
+      same("reads", Enum.sort(c.reads), Enum.sort(r.reads)),
+      same("processor", name(c.processor), name(r.processor)),
+      same("todo", c.todo, r.todo)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Kernel.++(tag_differences(c.produces, r.produces))
+  end
+
+  defp tag_differences(code_events, ref_events) do
+    code_tags = Map.new(code_events, &{&1.name, &1.tags})
+
+    for %Element{name: event, tags: tags} <- ref_events,
+        tags != nil,
+        Map.has_key?(code_tags, event),
+        tags |> Enum.uniq() |> Enum.sort() != code_tags[event],
+        do:
+          "#{event}: tags #{inspect(code_tags[event])} in the model, " <>
+            "#{inspect(tags |> Enum.uniq() |> Enum.sort())} in the reference"
+  end
+
+  defp same(_what, value, value), do: nil
+
+  defp same(what, code, reference),
+    do: "#{what} is #{inspect(code)} in the model, #{inspect(reference)} in the reference"
+
+  defp name(nil), do: nil
+  defp name(%Element{name: name}), do: name
+
+  defp names(elements), do: elements |> Enum.map(& &1.name) |> Enum.sort()
+
+  defp article(:automation), do: "an"
+  defp article(_type), do: "a"
+
+  defp kind_name(type), do: type |> to_string() |> String.replace("_", " ")
+
   ## JSON's shape
 
   @doc """
@@ -465,7 +556,6 @@ defmodule Datumo.Model do
 
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
-    |> put_some("status", s.status)
     |> put_some("command", element_to_map(s.command))
     |> put_some("decider", module_name(s.decider))
     |> put_some("produces", Enum.map(s.produces, &element_to_map/1))
@@ -475,14 +565,16 @@ defmodule Datumo.Model do
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
   end
 
+  defp put_tags(map, nil), do: map
+  defp put_tags(map, tags), do: Map.put(map, "tags", tags)
+
   defp put_some(map, _key, value) when value in [nil, []], do: map
   defp put_some(map, key, value), do: Map.put(map, key, value)
 
   defp element_to_map(nil), do: nil
 
-  defp element_to_map(%Element{name: name, module: module, copy_of: copy_of}),
-    do:
-      %{"name" => name} |> put_some("module", module_name(module)) |> put_some("copy_of", copy_of)
+  defp element_to_map(%Element{name: name, module: module, tags: tags}),
+    do: %{"name" => name} |> put_some("module", module_name(module)) |> put_tags(tags)
 
   defp module_name(nil), do: nil
   defp module_name(module), do: inspect(module)
@@ -520,7 +612,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name type status command decider produces read_model reads processor todo),
+      ~w(name type command decider produces read_model reads processor todo),
       "a slice"
     )
 
@@ -533,7 +625,6 @@ defmodule Datumo.Model do
     %Slice{
       name: map["name"],
       type: type,
-      status: map["status"],
       command: element_from_map(map["command"]),
       decider: module_from_name(map["decider"]),
       produces: Enum.map(map["produces"] || [], &element_from_map/1),
@@ -547,8 +638,8 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module copy_of), "an element")
-    %Element{name: map["name"], module: module_from_name(map["module"]), copy_of: map["copy_of"]}
+    known!(map, ~w(name module tags), "an element")
+    %Element{name: map["name"], module: module_from_name(map["module"]), tags: map["tags"]}
   end
 
   defp module_from_name(nil), do: nil
