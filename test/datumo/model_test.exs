@@ -134,6 +134,36 @@ defmodule Datumo.ModelTest do
     assert Exception.message(error) =~ "C / V: a state view has no `decider`"
   end
 
+  describe "an automation the system starts" do
+    @seeder """
+    chapter "Seeding" do
+      automation "Seed" do
+        processor Lending.Reminder, name: "Seeder"
+        TODO
+        command Lending.LendBook
+        decider Lending.Decider
+        produces Lending.BookLent
+      end
+    end
+    """
+
+    test "says `todo :none`, and round-trips through JSON as false" do
+      [{module, _}] = compile(String.replace(@seeder, "TODO", "todo :none"))
+      model = module.__datumo_model__()
+      [{_, seed}] = Model.slices(model)
+      assert seed.todo == :none
+
+      json = model |> Model.to_map() |> Jason.encode!() |> Jason.decode!()
+      assert get_in(json, ["chapters", Access.at(0), "slices", Access.at(0), "todo"]) == false
+      assert Model.from_map(json) == model
+    end
+
+    test "leaving `todo` out is still an error" do
+      error = assert_raise CompileError, fn -> compile(String.replace(@seeder, "TODO", "")) end
+      assert Exception.message(error) =~ "Seeding / Seed: an automation needs `todo`"
+    end
+  end
+
   test "to_map and from_map round-trip, and from_map refuses unknown keys" do
     model = Valid.__datumo_model__()
     json = model |> Model.to_map() |> Jason.encode!() |> Jason.decode!()

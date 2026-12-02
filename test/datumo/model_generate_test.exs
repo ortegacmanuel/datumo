@@ -195,6 +195,33 @@ defmodule Datumo.Model.GenerateTest do
     assert stop.command == {:element, Slices.StopReminders.StopReminders, []}
   end
 
+  test "an automation with no to-do list on the board is started by the system", %{dir: dir} do
+    json = Path.join([dir, "remind", "slice.json"])
+
+    File.write!(
+      json,
+      json
+      |> File.read!()
+      |> Jason.decode!()
+      |> put_in(["processors", Access.at(0), "dependencies"], [])
+      |> Jason.encode!()
+    )
+
+    board = Board.read(dir)
+    generated = Generate.run(board, namespace: "Datumo.Gen", events: @events)
+    {_, [remind]} = List.keyfind(generated.chapters, "Reminders", 0)
+    assert remind.todo == :none
+
+    module = Module.concat(Datumo.Gen, "Seeded#{System.unique_integer([:positive])}")
+    source = Generate.source(generated, module, "Datumo.Gen")
+    assert source =~ "todo :none"
+    Code.compile_string(source)
+
+    refute Enum.any?(Board.diff(module.__datumo_model__(), board), fn {name, _} ->
+             name == "Send reminder"
+           end)
+  end
+
   describe "copies and events with no struct" do
     test "a slice drawn with a copy of another slice's read model uses that slice's code", %{
       dir: dir

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.3 (2026-12-02)
+
+### Added
+
+- An automation the system starts. `todo :none` declares an automation with
+  no to-do list: the system starts it (a seeder that runs when the app
+  boots). Leaving `todo` out is still an error, so it's said, not
+  forgotten. In JSON it's `"todo": false`. The board draws such an
+  automation with no read model feeding its processor, and
+  `mix datumo.gen.model` writes `todo :none` for it. On NAMU, «Registrar el
+  riesgo del país» goes in: 151 of 152 built slices.
+
+### Fixed
+
+- "an automation needs …", not "a automation needs …".
+
 ## 0.6.2 (2026-12-02)
 
 ### Added

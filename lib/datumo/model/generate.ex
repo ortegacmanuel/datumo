@@ -189,9 +189,9 @@ defmodule Datumo.Model.Generate do
   defp automation(%Slice{type: :state_change}, _base, _namespace, _actors), do: {:ok, %{}}
 
   defp automation(%Slice{type: :automation} = s, base, namespace, actors) do
-    with {:ok, processor} <- processor(s, base, namespace, actors),
-         {:ok, todo} <- present(s.todo, "no to-do list on the board") do
-      {:ok, %{processor: {:element, processor, [name: name(s.processor)]}, todo: todo}}
+    # No to-do list on the board: the system starts it (`todo :none`).
+    with {:ok, processor} <- processor(s, base, namespace, actors) do
+      {:ok, %{processor: {:element, processor, [name: name(s.processor)]}, todo: s.todo || :none}}
     end
   end
 
@@ -286,7 +286,9 @@ defmodule Datumo.Model.Generate do
     views = for {_, %Slice{type: :state_view} = s} <- included, do: view_name(s)
 
     {keep, drop} =
-      Enum.split_with(included, fn {_, s} -> s.type != :automation or s.todo in views end)
+      Enum.split_with(included, fn {_, s} ->
+        s.type != :automation or s.todo == :none or s.todo in views
+      end)
 
     case drop do
       [] ->

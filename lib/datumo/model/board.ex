@@ -190,7 +190,7 @@ defmodule Datumo.Model.Board do
       same("read model", name(c.read_model), name(b.read_model)),
       same("reads", Enum.sort(c.reads), Enum.sort(b.reads)),
       same("processor", name(c.processor), name(b.processor)),
-      same("todo", c.todo, b.todo)
+      same("todo", if(c.todo == :none, do: nil, else: c.todo), b.todo)
     ]
     |> Enum.reject(&is_nil/1)
   end

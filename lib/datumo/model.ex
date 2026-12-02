@@ -47,7 +47,10 @@ defmodule Datumo.Model do
     * every event a view reads is produced by some slice of the model, or is
       listed in `produced_elsewhere` (events from slices not modelled yet: the
       list should only shrink);
-    * an automation's `todo` names a state view of the model.
+    * an automation's `todo` names a state view of the model, or is `:none`
+      for one the system starts with no to-do list (a seeder that runs when
+      the app boots). Leaving `todo` out is an error: `:none` is said, not
+      forgotten.
 
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
@@ -215,7 +218,10 @@ defmodule Datumo.Model do
   @doc "The automation's processor. `name:` is its board title."
   defmacro processor(module, opts), do: put(:processor, element(module, opts))
 
-  @doc "The read model whose to-do list the automation works, by name."
+  @doc """
+  The read model whose to-do list the automation works, by name; `:none` when
+  the system starts it with no to-do list (it runs when the app boots).
+  """
   defmacro todo(name), do: put(:todo, name)
 
   @doc """
@@ -400,12 +406,19 @@ defmodule Datumo.Model do
   end
 
   defp missing(slice, keys) do
-    for key <- keys, Map.get(slice, key) in [nil, []], do: "a #{kind(slice)} needs `#{key}`"
+    for key <- keys,
+        Map.get(slice, key) in [nil, []],
+        do: "#{article(slice)} #{kind(slice)} needs `#{key}`"
   end
 
   defp extra(slice, keys) do
-    for key <- keys, Map.get(slice, key) not in [nil, []], do: "a #{kind(slice)} has no `#{key}`"
+    for key <- keys,
+        Map.get(slice, key) not in [nil, []],
+        do: "#{article(slice)} #{kind(slice)} has no `#{key}`"
   end
+
+  defp article(%Slice{type: :automation}), do: "an"
+  defp article(_slice), do: "a"
 
   defp kind(%Slice{type: type}), do: type |> to_string() |> String.replace("_", " ")
 
@@ -425,7 +438,7 @@ defmodule Datumo.Model do
             Enum.map(Enum.reject(s.reads, &MapSet.member?(produced, &1)), fn type ->
               "reads #{type}, which no slice of the model produces (if a slice outside the model does, list it in `produced_elsewhere`)"
             end) ++
-              if(s.type == :automation and s.todo not in views and s.todo != nil,
+              if(s.type == :automation and s.todo not in views and s.todo not in [nil, :none],
                 do: ["its todo #{inspect(s.todo)} isn't a state view of the model"],
                 else: []
               ),
@@ -459,7 +472,7 @@ defmodule Datumo.Model do
     |> put_some("read_model", element_to_map(s.read_model))
     |> put_some("reads", s.reads)
     |> put_some("processor", element_to_map(s.processor))
-    |> put_some("todo", s.todo)
+    |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
   end
 
   defp put_some(map, _key, value) when value in [nil, []], do: map
@@ -527,7 +540,7 @@ defmodule Datumo.Model do
       read_model: element_from_map(map["read_model"]),
       reads: map["reads"] || [],
       processor: element_from_map(map["processor"]),
-      todo: map["todo"]
+      todo: if(map["todo"] == false, do: :none, else: map["todo"])
     }
   end
 
