@@ -8,7 +8,8 @@ defmodule Datumo.Model.GenerateTest do
   @events %{
     "Lent" => [Slices.LendBook.Lent],
     "Returned" => [Slices.ReturnBook.Returned],
-    "Reminded" => [Slices.SendReminder.Reminded]
+    "Reminded" => [Slices.SendReminder.Reminded],
+    "Stopped" => [Slices.StopReminders.Stopped]
   }
 
   setup do
@@ -165,6 +166,33 @@ defmodule Datumo.Model.GenerateTest do
            ]
 
     assert length(Model.slices(model)) == 3
+  end
+
+  test "an automation uses the process of the processor with its title", %{dir: dir} do
+    slice(dir, "stop", %{
+      "title" => "Stop reminders",
+      "status" => "Done",
+      "sliceType" => "AUTOMATION",
+      "chapter" => "Reminders",
+      "processors" => [
+        %{
+          "title" => "Reminder sender",
+          "dependencies" => [dep("INBOUND", "Loans of a member", "READMODEL")]
+        }
+      ],
+      "commands" => [%{"title" => "StopReminders"}],
+      "events" => [
+        %{"title" => "Stopped", "dependencies" => [dep("INBOUND", "StopReminders", "COMMAND")]}
+      ]
+    })
+
+    generated = Generate.run(Board.read(dir), namespace: "Datumo.Gen", events: @events)
+    {_, [_send, stop]} = List.keyfind(generated.chapters, "Reminders", 0)
+
+    assert stop.processor ==
+             {:element, Slices.SendReminder.Processor, [name: "Reminder sender"]}
+
+    assert stop.command == {:element, Slices.StopReminders.StopReminders, []}
   end
 
   describe "copies and events with no struct" do

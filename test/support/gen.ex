@@ -57,3 +57,26 @@ defmodule Datumo.Gen.Slices.SendReminder.Decider do
   def apply_event(state, _event), do: state
   def execute(_cmd, _state), do: {:ok, []}
 end
+
+# An automation drawn with the "Reminder sender" processor, whose process
+# lives in "Send reminder": no Processor of its own.
+defmodule Datumo.Gen.Slices.StopReminders.StopReminders do
+  use Datumo.Command
+
+  embedded_schema do
+    field(:book_id, :string)
+  end
+end
+
+defmodule Datumo.Gen.Slices.StopReminders.Stopped do
+  @derive {Datumo.Event, type: "Stopped", tags: [:book_id]}
+  defstruct [:book_id]
+end
+
+defmodule Datumo.Gen.Slices.StopReminders.Decider do
+  use Datumo.StateChange
+  def query(_cmd), do: Datumo.Query.types(["Stopped"])
+  def initial_state, do: nil
+  def apply_event(state, _event), do: state
+  def execute(_cmd, _state), do: {:ok, []}
+end

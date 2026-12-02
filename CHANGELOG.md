@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.2 (2026-12-02)
+
+### Added
+
+- One actor, one process. Processors the board draws under the same title in
+  several automation slices are one actor: `mix datumo.gen.model` gives an
+  automation with no `…Processor` of its own the one found in another slice
+  with a processor of that title. On NAMU the Importador de Ficheros
+  GeoJSON, the Normalizador de Geometría and the Comprobador de
+  Geolocalización each run two or three slices; the model goes from 134 to
+  138 of 153 built slices.
+
 ## 0.6.1 (2026-12-02)
 
 ### Added

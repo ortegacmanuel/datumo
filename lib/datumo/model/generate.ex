@@ -27,7 +27,9 @@ defmodule Datumo.Model.Generate do
 
   An element the board draws as a **copy** (the same read model on another
   screen, the same command from another page) is found in its original's
-  slice. A view may read an event type no struct carries (a retired slice's
+  slice. Processors with the same title are one actor, drawn in every slice
+  it acts in: an automation with no `…Processor` of its own uses the one
+  in another slice with a processor of that title. A view may read an event type no struct carries (a retired slice's
   events stay in the store; the producing slice isn't built yet) when its
   read model's code names the type; it's written as the type string and
   listed in `produced_elsewhere`. Otherwise the board and the code disagree,
@@ -58,9 +60,14 @@ defmodule Datumo.Model.Generate do
       )
       |> Enum.uniq_by(fn {_, slice} -> slice.name end)
 
+    actors =
+      for {_, %Slice{type: :automation, processor: %{name: actor}} = s} <- built,
+          reduce: %{},
+          do: (acc -> Map.update(acc, actor, [s.name], &[s.name | &1]))
+
     {candidates, skipped} =
       Enum.reduce(built, {[], []}, fn {chapter, slice}, {ok, skipped} ->
-        case candidate(slice, namespace, events) do
+        case candidate(slice, namespace, {events, actors}) do
           {:ok, raw} -> {[{chapter, raw} | ok], skipped}
           {:skip, reason} -> {ok, [{slice.name, reason} | skipped]}
         end
@@ -119,10 +126,10 @@ defmodule Datumo.Model.Generate do
 
   ## One slice
 
-  defp candidate(%Slice{} = slice, namespace, events) do
+  defp candidate(%Slice{} = slice, namespace, {events, actors}) do
     base = base(namespace, slice.name)
 
-    with {:ok, raw} <- raw(slice, base, events, namespace),
+    with {:ok, raw} <- raw(slice, base, events, namespace, actors),
          [] <- own_problems(raw) do
       {:ok, raw}
     else
@@ -140,7 +147,7 @@ defmodule Datumo.Model.Generate do
 
   defp home(_element, _namespace, base), do: base
 
-  defp raw(%Slice{type: :state_view} = s, base, events, namespace) do
+  defp raw(%Slice{type: :state_view} = s, base, events, namespace, _actors) do
     with {:ok, read_model} <- module(home(s.read_model, namespace, base), "ReadModel"),
          {:ok, reads} <- events(s.reads, base, events, read_model) do
       {:ok,
@@ -153,7 +160,7 @@ defmodule Datumo.Model.Generate do
     end
   end
 
-  defp raw(%Slice{type: type} = s, base, events, namespace)
+  defp raw(%Slice{type: type} = s, base, events, namespace, actors)
        when type in [:state_change, :automation] do
     # The decider lives with its command: in the original's slice when the
     # command is a copy.
@@ -164,7 +171,7 @@ defmodule Datumo.Model.Generate do
          {:ok, decider} <- module(command_home, "Decider"),
          {:ok, produces} <- events(Enum.map(s.produces, & &1.name), command_home, events, nil),
          {:ok, _} <- present(produces, "its command produces no event on the board"),
-         {:ok, automation} <- automation(s, base, namespace) do
+         {:ok, automation} <- automation(s, base, namespace, actors) do
       {:ok,
        Map.merge(
          %Slice{
@@ -179,12 +186,30 @@ defmodule Datumo.Model.Generate do
     end
   end
 
-  defp automation(%Slice{type: :state_change}, _base, _namespace), do: {:ok, %{}}
+  defp automation(%Slice{type: :state_change}, _base, _namespace, _actors), do: {:ok, %{}}
 
-  defp automation(%Slice{type: :automation} = s, base, namespace) do
-    with {:ok, processor} <- module(home(s.processor, namespace, base), "Processor"),
+  defp automation(%Slice{type: :automation} = s, base, namespace, actors) do
+    with {:ok, processor} <- processor(s, base, namespace, actors),
          {:ok, todo} <- present(s.todo, "no to-do list on the board") do
       {:ok, %{processor: {:element, processor, [name: name(s.processor)]}, todo: todo}}
+    end
+  end
+
+  # One actor, one process: a processor drawn in several slices under one
+  # title has its code in one of them.
+  defp processor(s, base, namespace, actors) do
+    with {:skip, _} = skip <- module(home(s.processor, namespace, base), "Processor") do
+      found =
+        for title <- Map.get(actors, name(s.processor), []),
+            title != s.name,
+            {:ok, module} <- [module(base(namespace, title), "Processor")],
+            uniq: true,
+            do: module
+
+      case found do
+        [module] -> {:ok, module}
+        _ -> skip
+      end
     end
   end
 
