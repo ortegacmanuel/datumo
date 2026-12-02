@@ -134,6 +134,46 @@ config :my_app, Datumo.Rules, model: MyApp.Model, reference: "path/to/model.json
 slice and event tag by event tag (`Datumo.Model.diff/2`), and so does the
 `:reference_model` rule in `mix test`.
 
+### Scenarios
+
+A slice's scenarios live in its folder and the model links them:
+
+```elixir
+defmodule MyApp.Slices.LendBook.Scenarios do
+  use Datumo.Model.Scenarios, slice: "Lend book"
+
+  alias MyApp.Slices.AddBook.BookAdded
+  alias MyApp.Slices.LendBook.{BookLent, LendBook}
+
+  scenario "A book already lent can't be lent again" do
+    given [%BookAdded{book_id: "b1"}, %BookLent{loan_id: "l1", book_id: "b1"}]
+    decide %LendBook{loan_id: "l2", book_id: "b1"}
+    expect {:error, :book_already_lent}
+  end
+end
+
+# in the model
+state_change "Lend book" do
+  # …
+  scenarios LendBook.Scenarios
+end
+```
+
+The model checks them when it compiles: a view's scenarios `read`, the others
+`decide` the slice's own command, `expect` names only events the slice
+produces, `given` only events some slice produces. One test file runs them all,
+through `Datumo.Scenario` (the production queries read the `given`):
+
+```elixir
+defmodule MyApp.ModelTest do
+  use Datumo.Model.Test, model: MyApp.Model
+end
+```
+
+They're part of the model: `mix datumo.model` prints each scenario's `given`,
+`when`, `then` and `error`, and `diff/2` compares them with the reference's for
+every slice that has scenarios in the code.
+
 ## The rules
 
 One test file runs them all:

@@ -50,7 +50,11 @@ defmodule Datumo.Model do
     * an automation's `todo` names a state view of the model, or is `:none`
       for one the system starts with no to-do list (a seeder that runs when
       the app boots). Leaving `todo` out is an error: `:none` is said, not
-      forgotten.
+      forgotten;
+    * a slice's scenarios (`scenarios Module`, see `Datumo.Model.Scenarios`)
+      fit the slice: a view's `read`, the others `decide` the slice's command,
+      `expect` names events the slice produces, `given` events some slice
+      produces (or `produced_elsewhere`), each name once.
 
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
@@ -107,9 +111,30 @@ defmodule Datumo.Model do
               read_model: nil,
               reads: [],
               processor: nil,
-              todo: nil
+              todo: nil,
+              scenarios: nil,
+              scenarios_module: nil
 
     @type t :: %__MODULE__{}
+  end
+
+  defmodule Scenario do
+    @moduledoc """
+    A slice's scenario, as the model knows it: its name, the events it's
+    `given` (their names; `nil` when not known), the command it decides
+    (`when`, `nil` for a view), the events it expects (`then`, `nil` when it
+    expects no `{:ok, events}`) and the error it expects (`error`, the reason
+    of `{:error, reason}`). See `Datumo.Model.Scenarios`.
+    """
+    defstruct name: nil, given: nil, when: nil, then: nil, error: nil
+
+    @type t :: %__MODULE__{
+            name: String.t(),
+            given: [String.t()] | nil,
+            when: String.t() | nil,
+            then: [String.t()] | nil,
+            error: String.t() | nil
+          }
   end
 
   @kinds [:state_change, :state_view, :automation]
@@ -128,7 +153,14 @@ defmodule Datumo.Model do
     reads: 1,
     processor: 2,
     todo: 1,
-    produced_elsewhere: 1
+    scenarios: 1,
+    produced_elsewhere: 1,
+    # Datumo.Model.Scenarios
+    scenario: 2,
+    given: 1,
+    decide: 1,
+    read: 1,
+    expect: 1
   ]
 
   @doc """
@@ -162,6 +194,7 @@ defmodule Datumo.Model do
           reads: 1,
           processor: 2,
           todo: 1,
+          scenarios: 1,
           produced_elsewhere: 1
         ]
 
@@ -230,6 +263,12 @@ defmodule Datumo.Model do
   the system starts it with no to-do list (it runs when the app boots).
   """
   defmacro todo(name), do: put(:todo, name)
+
+  @doc """
+  The slice's scenarios: a module that `use`s `Datumo.Model.Scenarios`, in
+  the slice's folder.
+  """
+  defmacro scenarios(module), do: put(:scenarios_module, module)
 
   @doc """
   Events views read whose producing slice isn't in the model yet. While an app
@@ -339,7 +378,110 @@ defmodule Datumo.Model do
         processor: processor
     }
 
-    {slice, p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice)}
+    {slice, p7} = resolve_scenarios(slice)
+
+    {slice, p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7}
+  end
+
+  defp resolve_scenarios(%Slice{scenarios_module: nil} = slice), do: {slice, []}
+
+  defp resolve_scenarios(%Slice{scenarios_module: module} = slice) do
+    with {:module, _} <- Code.ensure_compiled(module),
+         true <- function_exported?(module, :__datumo_scenarios__, 0) do
+      %{slice: owner, scenarios: metas} = module.__datumo_scenarios__()
+      {scenarios, problems} = Enum.map_reduce(metas, [], &scenario(&1, &2, slice))
+      names = Enum.map(scenarios, & &1.name)
+
+      problems =
+        if(owner != slice.name,
+          do: ["#{inspect(module)} has the scenarios of #{inspect(owner)}"],
+          else: []
+        ) ++
+          if(scenarios == [], do: ["#{inspect(module)} has no scenarios"], else: []) ++
+          for(
+            name <- Enum.uniq(names -- Enum.uniq(names)),
+            do: "scenario #{inspect(name)} is declared twice"
+          ) ++ problems
+
+      {%{slice | scenarios: scenarios}, problems}
+    else
+      {:error, _} ->
+        {slice, ["#{inspect(module)} doesn't exist"]}
+
+      false ->
+        {slice, ["#{inspect(module)} isn't a scenarios module (use Datumo.Model.Scenarios)"]}
+    end
+  end
+
+  defp scenario(meta, problems, %Slice{} = slice) do
+    say = fn message -> "scenario #{inspect(meta.name)}: #{message}" end
+    expected = if slice.type == :state_view, do: :read, else: :decide
+
+    action =
+      if meta.action == expected,
+        do: [],
+        else: [say.("#{article(slice.type)} #{kind(slice)}'s scenario says `#{expected}`")]
+
+    {command, command_problems} = scenario_command(meta, slice, say)
+    {given, given_problems} = scenario_events(meta.given, say, "given")
+
+    produced = Map.new(slice.produces, &{&1.module, &1.name})
+
+    {then, then_problems} =
+      case meta.then do
+        nil ->
+          {nil, []}
+
+        modules ->
+          {names, found} = scenario_events(modules, say, "expect")
+
+          not_produced =
+            for module <- modules,
+                is_atom(module),
+                not Map.has_key?(produced, module),
+                do: say.("expects #{inspect(module)}, which the slice doesn't produce")
+
+          {names, found ++ not_produced}
+      end
+
+    scenario = %Scenario{
+      name: meta.name,
+      given: given,
+      when: command,
+      then: then,
+      error: meta.error
+    }
+
+    {scenario, problems ++ action ++ command_problems ++ given_problems ++ then_problems}
+  end
+
+  defp scenario_command(%{action: :decide, input: nil}, _slice, say),
+    do: {nil, [say.("decides something that isn't a struct literal")]}
+
+  defp scenario_command(%{action: :decide, input: input}, %Slice{command: %Element{} = c}, say) do
+    if input == c.module,
+      do: {c.name, []},
+      else:
+        {nil,
+         [say.("decides %#{inspect(input)}{}, not the slice's command #{inspect(c.module)}")]}
+  end
+
+  defp scenario_command(_meta, _slice, _say), do: {nil, []}
+
+  defp scenario_events(nil, _say, _what), do: {nil, []}
+
+  defp scenario_events(events, say, what) do
+    Enum.map_reduce(events, [], fn
+      {:unknown, expr}, acc ->
+        {expr, acc ++ [say.("#{what} #{expr}: not an event struct or a %{type: …} map")]}
+
+      type, acc when is_binary(type) ->
+        {type, acc}
+
+      module, acc ->
+        {name, found} = event_name(module, [])
+        {name, acc ++ Enum.map(found, &say.(&1))}
+    end)
   end
 
   defp resolve_element(nil, _kind, _default), do: {nil, []}
@@ -445,7 +587,17 @@ defmodule Datumo.Model do
 
     views = for {_, %Slice{type: :state_view} = s} <- slices, s.read_model, do: s.read_model.name
 
+    unproduced_given =
+      for {chapter, s} <- slices,
+          scenario <- s.scenarios || [],
+          type <- Enum.uniq(scenario.given || []),
+          not MapSet.member?(produced, type),
+          do:
+            "#{chapter} / #{s.name}: scenario #{inspect(scenario.name)} is given #{type}, " <>
+              "which no slice of the model produces (if a slice outside the model does, list it in `produced_elsewhere`)"
+
     Enum.map(duplicated, &"slice #{inspect(&1)} is declared twice") ++
+      unproduced_given ++
       for {chapter, s} <- slices,
           problem <-
             Enum.map(Enum.reject(s.reads, &MapSet.member?(produced, &1)), fn type ->
@@ -507,6 +659,38 @@ defmodule Datumo.Model do
     ]
     |> Enum.reject(&is_nil/1)
     |> Kernel.++(tag_differences(c.produces, r.produces))
+    |> Kernel.++(scenario_differences(c.scenarios, r.scenarios))
+  end
+
+  # Compared only when both sides have scenarios: a slice whose scenarios
+  # aren't in the model yet keeps them as plain tests.
+  defp scenario_differences(nil, _reference), do: []
+  defp scenario_differences(_code, nil), do: []
+
+  defp scenario_differences(code, reference) do
+    code = Map.new(code, &{&1.name, &1})
+    reference = Map.new(reference, &{&1.name, &1})
+
+    missing =
+      for name <- Map.keys(reference) -- Map.keys(code),
+          do: "scenario #{inspect(name)}: in the reference, not in the model"
+
+    invented =
+      for name <- Map.keys(code) -- Map.keys(reference),
+          do: "scenario #{inspect(name)}: in the model, not in the reference"
+
+    differing =
+      for {name, c} <- Enum.sort(code),
+          r = reference[name],
+          r != nil,
+          key <- [:given, :when, :then, :error],
+          Map.get(c, key) != nil and Map.get(r, key) != nil,
+          Map.get(c, key) != Map.get(r, key),
+          do:
+            "scenario #{inspect(name)}: #{key} is #{inspect(Map.get(c, key))} in the model, " <>
+              "#{inspect(Map.get(r, key))} in the reference"
+
+    Enum.sort(missing ++ invented) ++ differing
   end
 
   defp tag_differences(code_events, ref_events) do
@@ -563,7 +747,20 @@ defmodule Datumo.Model do
     |> put_some("reads", s.reads)
     |> put_some("processor", element_to_map(s.processor))
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
+    |> put_some("scenarios_module", module_name(s.scenarios_module))
+    |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
   end
+
+  defp scenario_to_map(%Scenario{} = s) do
+    %{"name" => s.name}
+    |> put_known("given", s.given)
+    |> put_some("when", s.when)
+    |> put_known("then", s.then)
+    |> put_some("error", s.error)
+  end
+
+  defp put_known(map, _key, nil), do: map
+  defp put_known(map, key, value), do: Map.put(map, key, value)
 
   defp put_tags(map, nil), do: map
   defp put_tags(map, tags), do: Map.put(map, "tags", tags)
@@ -612,7 +809,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name type command decider produces read_model reads processor todo),
+      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios),
       "a slice"
     )
 
@@ -631,7 +828,21 @@ defmodule Datumo.Model do
       read_model: element_from_map(map["read_model"]),
       reads: map["reads"] || [],
       processor: element_from_map(map["processor"]),
-      todo: if(map["todo"] == false, do: :none, else: map["todo"])
+      todo: if(map["todo"] == false, do: :none, else: map["todo"]),
+      scenarios_module: module_from_name(map["scenarios_module"]),
+      scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1)
+    }
+  end
+
+  defp scenario_from_map(map) do
+    known!(map, ~w(name given when then error), "a scenario")
+
+    %Scenario{
+      name: map["name"],
+      given: map["given"],
+      when: map["when"],
+      then: map["then"],
+      error: map["error"]
     }
   end
 

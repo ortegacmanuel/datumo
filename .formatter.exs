@@ -13,7 +13,13 @@ locals_without_parens = [
   reads: 1,
   processor: 2,
   todo: 1,
-  produced_elsewhere: 1
+  scenarios: 1,
+  produced_elsewhere: 1,
+  scenario: 2,
+  given: 1,
+  decide: 1,
+  read: 1,
+  expect: 1
 ]
 
 [

@@ -1,0 +1,178 @@
+defmodule Datumo.Model.Scenarios do
+  @moduledoc """
+  A slice's scenarios, in the slice's folder, linked from the model.
+
+      defmodule Library.Slices.LendBook.Scenarios do
+        use Datumo.Model.Scenarios, slice: "Lend book"
+
+        alias Library.Slices.AddBook.BookAdded
+        alias Library.Slices.LendBook.{BookLent, LendBook}
+
+        scenario "A book already lent can't be lent again" do
+          given [
+            %BookAdded{book_id: "b1", title: "The Hobbit", author: "J. R. R. Tolkien"},
+            %BookLent{loan_id: "l1", book_id: "b1", member_id: "m1"}
+          ]
+
+          decide %LendBook{loan_id: "l2", book_id: "b1", member_id: "m2"}
+          expect {:error, :book_already_lent}
+        end
+      end
+
+      # the model
+      state_change "Lend book" do
+        command Slices.LendBook.LendBook
+        decider Slices.LendBook.Decider
+        produces Slices.LendBook.BookLent
+        scenarios Slices.LendBook.Scenarios
+      end
+
+  A scenario is the board's: `given` the events in the store (optional: none),
+  then `decide` a command (a state change or an automation) or `read` a view
+  (with the read model's args, `nil` when it takes none), then `expect` a
+  pattern the result matches. `when` is Elixir's, so the words are
+  `Datumo.Scenario`'s.
+
+  The model checks every scenario when it compiles (`Datumo.Model`): a state
+  view's scenarios `read`, the others `decide` the slice's own command, the
+  events `expect` names are ones the slice produces, the `given` events are
+  produced by some slice of the model, and names are unique. `use
+  Datumo.Model.Test` runs them as tests, through `Datumo.Scenario`: the
+  production queries read the `given`.
+
+  A `given` event is a struct, or the shape FACT appends (`%{type: "…", data:
+  %{…}, tags: ["…"]}`) for an event no struct carries.
+
+  `given` and `expect` are best written literally: the model reads them to
+  know which events a scenario names. A `given` built by a function still
+  runs, but the model can't check it.
+  """
+
+  defmacro __using__(opts) do
+    slice = Keyword.fetch!(opts, :slice)
+
+    quote do
+      import Datumo.Model.Scenarios, only: [scenario: 2]
+      @datumo_scenarios_slice unquote(slice)
+      Module.register_attribute(__MODULE__, :datumo_scenarios, accumulate: true)
+      @before_compile Datumo.Model.Scenarios
+    end
+  end
+
+  defmacro __before_compile__(_env) do
+    quote do
+      @doc false
+      def __datumo_scenarios__,
+        do: %{slice: @datumo_scenarios_slice, scenarios: Enum.reverse(@datumo_scenarios)}
+    end
+  end
+
+  @doc "One scenario: `given`, then `decide` or `read`, then `expect`."
+  defmacro scenario(name, do: block) do
+    unless is_binary(name) do
+      raise CompileError,
+        file: __CALLER__.file,
+        line: __CALLER__.line,
+        description: "a scenario's name is a string: #{Macro.to_string(name)}"
+    end
+
+    parts = parts(block, name, __CALLER__)
+    {action, input} = parts.action
+
+    meta = %{
+      name: name,
+      action: action,
+      given: given_types(parts.given, __CALLER__),
+      input: struct_module(input, __CALLER__),
+      then: then_types(action, parts.expect, __CALLER__),
+      error: error_reason(action, parts.expect)
+    }
+
+    pattern = parts.expect
+    expect = Macro.to_string(pattern)
+
+    quote do
+      @datumo_scenarios unquote(Macro.escape(meta))
+
+      @doc false
+      def __datumo_scenario__(unquote(name)) do
+        %{
+          given: unquote(parts.given),
+          action: unquote(action),
+          input: unquote(input),
+          expect: unquote(expect),
+          matches?: fn value -> match?(unquote(pattern), value) end
+        }
+      end
+    end
+  end
+
+  # given / decide | read / expect, in any order, each once.
+  defp parts(block, name, caller) do
+    exprs =
+      case block do
+        {:__block__, _, exprs} -> exprs
+        expr -> [expr]
+      end
+
+    parts =
+      Enum.reduce(exprs, %{}, fn
+        {word, _, [arg]}, acc when word in [:given, :decide, :read, :expect] ->
+          key = if word in [:decide, :read], do: :action, else: word
+          value = if key == :action, do: {word, arg}, else: arg
+
+          if Map.has_key?(acc, key),
+            do: fail(caller, name, "says `#{word}` twice, or both `decide` and `read`")
+
+          Map.put(acc, key, value)
+
+        other, _acc ->
+          fail(
+            caller,
+            name,
+            "has `#{Macro.to_string(other)}`; a scenario is given / decide | read / expect"
+          )
+      end)
+
+    unless Map.has_key?(parts, :action), do: fail(caller, name, "needs `decide` or `read`")
+    unless Map.has_key?(parts, :expect), do: fail(caller, name, "needs `expect`")
+    Map.put_new(parts, :given, [])
+  end
+
+  defp fail(caller, name, message) do
+    raise CompileError,
+      file: caller.file,
+      line: caller.line,
+      description: "scenario #{inspect(name)} #{message}"
+  end
+
+  # The events a literal `given` names: a struct's module, a FACT map's type.
+  # `nil` when `given` isn't a literal list.
+  defp given_types(list, caller) when is_list(list), do: Enum.map(list, &event_type(&1, caller))
+  defp given_types(_expr, _caller), do: nil
+
+  defp event_type({:%{}, _, pairs} = map, _caller) do
+    case Keyword.get(pairs, :type) do
+      type when is_binary(type) -> type
+      _ -> {:unknown, Macro.to_string(map)}
+    end
+  end
+
+  defp event_type(expr, caller) do
+    struct_module(expr, caller) || {:unknown, Macro.to_string(expr)}
+  end
+
+  defp struct_module({:%, _, [module, _]}, caller), do: Macro.expand(module, caller)
+  defp struct_module(_expr, _caller), do: nil
+
+  # A decision's events, from `{:ok, [%Event{}, …]}`; `nil` otherwise.
+  defp then_types(:decide, {:ok, list}, caller) when is_list(list),
+    do: Enum.map(list, &event_type(&1, caller))
+
+  defp then_types(_action, _pattern, _caller), do: nil
+
+  defp error_reason(:decide, {:error, reason}) when is_atom(reason) and not is_nil(reason),
+    do: to_string(reason)
+
+  defp error_reason(_action, _pattern), do: nil
+end

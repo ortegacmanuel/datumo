@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.1 (2026-12-02)
+
+A slice's scenarios become part of the model. Nothing changes for an app that
+doesn't use them.
+
+### Added
+
+- `Datumo.Model.Scenarios`: a slice's scenarios in its folder (`scenario "…"
+  do given / decide | read / expect end`), and `scenarios Module` in the
+  model's slice. The model checks them when it compiles: the action fits the
+  slice's kind, a decision is the slice's own command, `expect` names events
+  the slice produces, `given` names events some slice of the model produces
+  (or `produced_elsewhere`), names are unique.
+- `Datumo.Model.Test`: `use Datumo.Model.Test, model: MyApp.Model` runs every
+  scenario as a test, one `describe` per slice, through `Datumo.Scenario`.
+- `%Datumo.Model.Scenario{}` (name, given, when, then, error) in
+  `__datumo_model__/0` and in JSON (`"scenarios"`, `"scenarios_module"`);
+  `diff/2` compares a slice's scenarios with the reference's when the code
+  has them.
+- The formatter knows `scenarios`, `scenario`, `given`, `decide`, `read` and
+  `expect` (`import_deps: [:datumo]`).
+
+### Changed
+
+- `:slice_isolation` doesn't look at a slice's `scenarios.ex`: a scenario's
+  `given` holds other slices' events, and the model checks them.
+
 ## 0.7.0 (2026-12-02)
 
 Datumo knows only its own model, not the tool the model is drawn in. What
