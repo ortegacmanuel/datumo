@@ -7,7 +7,8 @@ defmodule Datumo.Rules.SliceIsolation do
   A slice that names another slice's modules couples them: change one and the
   other breaks, and neither can be rebuilt alone from its board slice.
 
-  A slice's `scenarios.ex` is outside the rule: a scenario's `given` holds
+  A slice's `scenarios.ex` (or `<slice>_scenarios.ex`, for a slice that shares
+  its folder) is outside the rule: a scenario's `given` holds
   events other slices produce, and the model checks it names only events of
   the model (`Datumo.Model.Scenarios`).
 
@@ -27,7 +28,7 @@ defmodule Datumo.Rules.SliceIsolation do
   @impl true
   def check(config) do
     for file <- Path.wildcard("#{Rules.slices(config)}/*/*.ex"),
-        Path.basename(file) != "scenarios.ex",
+        not String.ends_with?(Path.basename(file), "scenarios.ex"),
         slice = Rules.slice_of(file),
         ref <- references(File.read!(file), config.namespace),
         not allowed?(ref, Macro.camelize(slice), Path.basename(file), config),

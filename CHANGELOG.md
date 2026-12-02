@@ -7,6 +7,9 @@
 - `Datumo.Model.Test` keeps each test's name within the 255 bytes an atom
   holds: a longer scenario title (accents count two) is cut, with a hash of
   the whole title to keep it unique. The failure prints the full title.
+- `:slice_isolation` also leaves out `<slice>_scenarios.ex`: the scenarios of
+  a slice that shares its folder with another (one read model on two
+  screens).
 
 ## 0.7.1 (2026-12-02)
 
