@@ -166,6 +166,18 @@ defmodule Datumo.Model.GenerateTest do
     assert length(Model.slices(model)) == 3
   end
 
+  test "a board with nothing built gives an empty model that compiles without warnings" do
+    generated = Generate.run(%Model{}, namespace: "Datumo.Gen", events: @events)
+    module = Module.concat(Datumo.Gen, "Empty#{System.unique_integer([:positive])}")
+    source = Generate.source(generated, module, "Datumo.Gen")
+
+    refute source =~ "alias"
+
+    {_, diagnostics} = Code.with_diagnostics(fn -> Code.compile_string(source) end)
+    assert diagnostics == []
+    assert module.__datumo_model__().chapters == []
+  end
+
   defp slice(dir, folder, json) do
     File.mkdir_p!(Path.join(dir, folder))
     File.write!(Path.join([dir, folder, "slice.json"]), Jason.encode!(json))

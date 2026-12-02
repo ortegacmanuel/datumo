@@ -299,6 +299,9 @@ defmodule Datumo.Model.Generate do
           "\n\n# Read by views of the model; produced by slices not in it yet.\nproduced_elsewhere #{list.(ms)}"
       end
 
+    # No slices yet (a new app): no alias, or it'd warn as unused.
+    alias_line = if generated.chapters == [], do: "", else: "\nalias #{slices}\n"
+
     """
     defmodule #{inspect(module)} do
       @moduledoc \"\"\"
@@ -308,9 +311,7 @@ defmodule Datumo.Model.Generate do
       datumo.validate` compares it with the board.
       \"\"\"
       use Datumo.Model, name: #{inspect(name)}
-
-      alias #{slices}
-
+      #{alias_line}
       #{chapters}#{elsewhere}
     end
     """
