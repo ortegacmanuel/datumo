@@ -23,7 +23,15 @@ defmodule Datumo.Model.Generate do
   `Datumo.Model`'s checks; otherwise it's **skipped**, with the reason, and
   belongs in the `:board_model` rule's `pending` list until it's fixed.
   Events a modelled view reads whose producing slice was skipped go in
-  `produced_elsewhere`. An automation whose to-do view was skipped is skipped
+  `produced_elsewhere`.
+
+  An element the board draws as a **copy** (the same read model on another
+  screen, the same command from another page) is found in its original's
+  slice. A view may read an event type no struct carries (a retired slice's
+  events stay in the store; the producing slice isn't built yet) when its
+  read model's code names the type; it's written as the type string and
+  listed in `produced_elsewhere`. Otherwise the board and the code disagree,
+  and the slice is skipped. An automation whose to-do view was skipped is skipped
   too.
   """
 
@@ -112,9 +120,9 @@ defmodule Datumo.Model.Generate do
   ## One slice
 
   defp candidate(%Slice{} = slice, namespace, events) do
-    base = Module.concat([namespace, "Slices", Macro.camelize(folder(slice.name))])
+    base = base(namespace, slice.name)
 
-    with {:ok, raw} <- raw(slice, base, events),
+    with {:ok, raw} <- raw(slice, base, events, namespace),
          [] <- own_problems(raw) do
       {:ok, raw}
     else
@@ -123,9 +131,18 @@ defmodule Datumo.Model.Generate do
     end
   end
 
-  defp raw(%Slice{type: :state_view} = s, base, events) do
-    with {:ok, read_model} <- module(base, "ReadModel"),
-         {:ok, reads} <- events(s.reads, base, events) do
+  defp base(namespace, slice_title),
+    do: Module.concat([namespace, "Slices", Macro.camelize(folder(slice_title))])
+
+  # A copied element lives in its original's slice.
+  defp home(%{copy_of: original}, namespace, _base) when is_binary(original),
+    do: base(namespace, original)
+
+  defp home(_element, _namespace, base), do: base
+
+  defp raw(%Slice{type: :state_view} = s, base, events, namespace) do
+    with {:ok, read_model} <- module(home(s.read_model, namespace, base), "ReadModel"),
+         {:ok, reads} <- events(s.reads, base, events, read_model) do
       {:ok,
        %Slice{
          name: s.name,
@@ -136,13 +153,18 @@ defmodule Datumo.Model.Generate do
     end
   end
 
-  defp raw(%Slice{type: type} = s, base, events) when type in [:state_change, :automation] do
+  defp raw(%Slice{type: type} = s, base, events, namespace)
+       when type in [:state_change, :automation] do
+    # The decider lives with its command: in the original's slice when the
+    # command is a copy.
+    command_home = home(s.command, namespace, base)
+
     with {:ok, command_title} <- present(name(s.command), "no command on the board"),
-         {:ok, command} <- module(base, segment(command_title)),
-         {:ok, decider} <- module(base, "Decider"),
-         {:ok, produces} <- events(Enum.map(s.produces, & &1.name), base, events),
+         {:ok, command} <- module(command_home, segment(command_title)),
+         {:ok, decider} <- module(command_home, "Decider"),
+         {:ok, produces} <- events(Enum.map(s.produces, & &1.name), command_home, events, nil),
          {:ok, _} <- present(produces, "its command produces no event on the board"),
-         {:ok, automation} <- automation(s, base) do
+         {:ok, automation} <- automation(s, base, namespace) do
       {:ok,
        Map.merge(
          %Slice{
@@ -157,10 +179,10 @@ defmodule Datumo.Model.Generate do
     end
   end
 
-  defp automation(%Slice{type: :state_change}, _base), do: {:ok, %{}}
+  defp automation(%Slice{type: :state_change}, _base, _namespace), do: {:ok, %{}}
 
-  defp automation(%Slice{type: :automation} = s, base) do
-    with {:ok, processor} <- module(base, "Processor"),
+  defp automation(%Slice{type: :automation} = s, base, namespace) do
+    with {:ok, processor} <- module(home(s.processor, namespace, base), "Processor"),
          {:ok, todo} <- present(s.todo, "no to-do list on the board") do
       {:ok, %{processor: {:element, processor, [name: name(s.processor)]}, todo: todo}}
     end
@@ -174,17 +196,38 @@ defmodule Datumo.Model.Generate do
       else: {:skip, "#{inspect(module)} doesn't exist"}
   end
 
-  defp events(types, base, events) do
+  # A view (`read_model` given) may read a type no struct carries (a retired
+  # slice's events stay in the store; a producing slice not built yet) when its
+  # code names that type: it goes in as the type string. Produced events
+  # (`read_model` nil) need their struct.
+  defp events(types, base, events, read_model) do
     Enum.reduce_while(types, {:ok, []}, fn type, {:ok, acc} ->
       case Map.get(events, type, []) do
         [] ->
-          {:halt, {:skip, "no event module has the type #{type}"}}
+          if read_model && names_type?(read_model, type),
+            do: {:cont, {:ok, acc ++ [type]}},
+            else: {:halt, {:skip, no_struct(type, read_model)}}
 
         modules ->
           own = Enum.find(modules, &String.starts_with?(inspect(&1), inspect(base) <> "."))
           {:cont, {:ok, acc ++ [own || modules |> Enum.sort() |> hd()]}}
       end
     end)
+  end
+
+  defp no_struct(type, nil), do: "no event module has the type #{type}"
+
+  defp no_struct(type, read_model),
+    do:
+      "reads #{type} on the board: no struct has that type and #{inspect(read_model)} doesn't name it"
+
+  defp names_type?(module, type) do
+    with source when is_list(source) <- module.module_info(:compile)[:source],
+         {:ok, code} <- File.read(List.to_string(source)) do
+      String.contains?(code, ~s("#{type}"))
+    else
+      _ -> false
+    end
   end
 
   defp present(value, _reason) when value not in [nil, []], do: {:ok, value}
@@ -205,7 +248,8 @@ defmodule Datumo.Model.Generate do
 
     problems
     |> Enum.reject(
-      &(&1 =~ "which no slice of the model produces" or &1 =~ "isn't a state view of the model")
+      &(&1 =~ "which no slice of the model produces" or &1 =~ "isn't a state view of the model" or
+          &1 =~ "which has no struct; declare it")
     )
     |> Enum.map(&String.replace_prefix(&1, "check / #{raw.name}: ", ""))
   end

@@ -45,6 +45,7 @@ defmodule Datumo.Model.GenerateTest do
       "chapter" => "Lending",
       "readmodels" => [
         %{
+          "id" => "rm-loans",
           "title" => "Loans of a member",
           "dependencies" => [dep("INBOUND", "Lent", "EVENT"), dep("INBOUND", "Returned", "EVENT")]
         }
@@ -166,6 +167,86 @@ defmodule Datumo.Model.GenerateTest do
     assert length(Model.slices(model)) == 3
   end
 
+  describe "copies and events with no struct" do
+    test "a slice drawn with a copy of another slice's read model uses that slice's code", %{
+      dir: dir
+    } do
+      # The copy carries its original's id and no events of its own.
+      slice(dir, "loans_again", %{
+        "title" => "Loans on the reminder screen",
+        "status" => "Done",
+        "sliceType" => "STATE_VIEW",
+        "chapter" => "Reminders",
+        "readmodels" => [
+          %{
+            "id" => "rm-loans",
+            "title" => "Loans of a member",
+            "elementCopy" => true,
+            "dependencies" => []
+          }
+        ]
+      })
+
+      board = Board.read(dir)
+
+      [{_, copy}] =
+        for {c, s} <- Model.slices(board), s.name == "Loans on the reminder screen", do: {c, s}
+
+      assert copy.read_model.copy_of == "Member's loans"
+      assert copy.reads == ["Lent", "Returned"]
+
+      generated = Generate.run(board, namespace: "Datumo.Gen", events: @events)
+      {_, slices} = List.keyfind(generated.chapters, "Reminders", 0)
+      again = Enum.find(slices, &(&1.name == "Loans on the reminder screen"))
+
+      assert {:element, Slices.MemberSLoans.ReadModel, [name: "Loans of a member"]} =
+               again.read_model
+    end
+
+    test "a view reads a type with no struct when its code names it", %{dir: dir} do
+      add_read(dir, "Archived")
+      generated = Generate.run(Board.read(dir), namespace: "Datumo.Gen", events: @events)
+
+      {_, [_lend, loans]} = List.keyfind(generated.chapters, "Lending", 0)
+      assert "Archived" in loans.reads
+      assert "Archived" in generated.produced_elsewhere
+
+      module = Module.concat(Datumo.Gen, "Hist#{System.unique_integer([:positive])}")
+      Code.compile_string(Generate.source(generated, module, "Datumo.Gen"))
+      assert "Archived" in module.__datumo_model__().produced_elsewhere
+    end
+
+    test "a type with no struct the code doesn't name is a disagreement: skipped", %{dir: dir} do
+      add_read(dir, "Reserved")
+      generated = Generate.run(Board.read(dir), namespace: "Datumo.Gen", events: @events)
+
+      assert {"Member's loans",
+              "reads Reserved on the board: no struct has that type and " <>
+                "Datumo.Gen.Slices.MemberSLoans.ReadModel doesn't name it"} in generated.skipped
+    end
+
+    test "the model refuses a type string not declared in produced_elsewhere" do
+      error =
+        assert_raise CompileError, fn ->
+          Code.compile_string("""
+          defmodule Datumo.Gen.Undeclared#{System.unique_integer([:positive])} do
+            use Datumo.Model, name: "T"
+
+            chapter "C" do
+              state_view "V" do
+                read_model Datumo.Gen.Slices.MemberSLoans.ReadModel
+                reads ["Archived"]
+              end
+            end
+          end
+          """)
+        end
+
+      assert Exception.message(error) =~
+               ~s(C / V: reads the type "Archived", which has no struct; declare it in `produced_elsewhere`)
+    end
+  end
+
   test "a board with nothing built gives an empty model that compiles without warnings" do
     generated = Generate.run(%Model{}, namespace: "Datumo.Gen", events: @events)
     module = Module.concat(Datumo.Gen, "Empty#{System.unique_integer([:positive])}")
@@ -176,6 +257,20 @@ defmodule Datumo.Model.GenerateTest do
     {_, diagnostics} = Code.with_diagnostics(fn -> Code.compile_string(source) end)
     assert diagnostics == []
     assert module.__datumo_model__().chapters == []
+  end
+
+  defp add_read(dir, type) do
+    path = Path.join([dir, "loans", "slice.json"])
+    json = path |> File.read!() |> Jason.decode!()
+
+    json =
+      update_in(
+        json,
+        ["readmodels", Access.at(0), "dependencies"],
+        &(&1 ++ [dep("INBOUND", type, "EVENT")])
+      )
+
+    File.write!(path, Jason.encode!(json))
   end
 
   defp slice(dir, folder, json) do

@@ -73,9 +73,13 @@ defmodule Datumo.Model do
   end
 
   defmodule Element do
-    @moduledoc "A board element bound to code: its board title and its module (nil on the board)."
-    defstruct name: nil, module: nil
-    @type t :: %__MODULE__{name: String.t(), module: module() | nil}
+    @moduledoc """
+    A board element bound to code: its board title and its module (nil on the
+    board). `copy_of` is set on the board when the element is a copy of one
+    drawn in another slice: that slice's title.
+    """
+    defstruct name: nil, module: nil, copy_of: nil
+    @type t :: %__MODULE__{name: String.t(), module: module() | nil, copy_of: String.t() | nil}
   end
 
   defmodule Slice do
@@ -218,6 +222,12 @@ defmodule Datumo.Model do
   Events views read whose producing slice isn't in the model yet. While an app
   moves into the model slice by slice, this list says what's still outside;
   it should only shrink.
+
+  An entry can also be a type string, for an event no struct carries: a
+  retired slice's events stay in the store and a view may keep folding them,
+  or the producing slice isn't built yet. A view reads such a type as the
+  string (`reads [Slices.LendBook.BookLent, "BookReserved"]`), and only once
+  it's declared here.
   """
   defmacro produced_elsewhere(modules) do
     quote do
@@ -263,9 +273,11 @@ defmodule Datumo.Model do
   ## Building and checking
 
   @doc false
-  def build(name, chapters, elsewhere) do
+  def build(name, declared, elsewhere) do
+    undeclared = undeclared_types(declared, elsewhere)
+
     {chapters, problems} =
-      Enum.map_reduce(chapters, [], fn {chapter_name, slices}, problems ->
+      Enum.map_reduce(declared, [], fn {chapter_name, slices}, problems ->
         {slices, more} =
           Enum.map_reduce(slices, [], fn slice, acc ->
             {slice, found} = resolve(slice)
@@ -277,7 +289,23 @@ defmodule Datumo.Model do
 
     {elsewhere, elsewhere_problems} = Enum.map_reduce(elsewhere, [], &event_name/2)
     model = %__MODULE__{name: name, chapters: chapters, produced_elsewhere: elsewhere}
-    {model, problems ++ elsewhere_problems ++ model_problems(model)}
+    {model, problems ++ elsewhere_problems ++ undeclared ++ model_problems(model)}
+  end
+
+  # A view may read a type string only when the model declares it in
+  # `produced_elsewhere`: an event with no struct is said once, on purpose.
+  # Runs on the slices as declared, before modules become names.
+  defp undeclared_types(chapters, elsewhere) do
+    declared = for type <- elsewhere, is_binary(type), into: MapSet.new(), do: type
+
+    for {chapter, slices} <- chapters,
+        slice <- slices,
+        type <- List.wrap(slice.reads),
+        is_binary(type),
+        not MapSet.member?(declared, type),
+        do:
+          "#{chapter} / #{slice.name}: reads the type #{inspect(type)}, which has no struct; " <>
+            "declare it in `produced_elsewhere`"
   end
 
   defp resolve(%Slice{} = slice) do
@@ -339,6 +367,9 @@ defmodule Datumo.Model do
     {name, problems} = event_name(module, problems)
     {%Element{name: name, module: module}, problems}
   end
+
+  # A type string: an event no struct carries. `build/3` checks it's declared.
+  defp event_name(type, problems) when is_binary(type), do: {type, problems}
 
   defp event_name(module, problems) do
     impl = Module.concat(Datumo.Event, module)
@@ -436,8 +467,9 @@ defmodule Datumo.Model do
 
   defp element_to_map(nil), do: nil
 
-  defp element_to_map(%Element{name: name, module: module}),
-    do: %{"name" => name} |> put_some("module", module_name(module))
+  defp element_to_map(%Element{name: name, module: module, copy_of: copy_of}),
+    do:
+      %{"name" => name} |> put_some("module", module_name(module)) |> put_some("copy_of", copy_of)
 
   defp module_name(nil), do: nil
   defp module_name(module), do: inspect(module)
@@ -502,8 +534,8 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module), "an element")
-    %Element{name: map["name"], module: module_from_name(map["module"])}
+    known!(map, ~w(name module copy_of), "an element")
+    %Element{name: map["name"], module: module_from_name(map["module"]), copy_of: map["copy_of"]}
   end
 
   defp module_from_name(nil), do: nil

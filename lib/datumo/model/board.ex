@@ -15,6 +15,10 @@ defmodule Datumo.Model.Board do
     * `AUTOMATION`: the processor, its to-do list (its `INBOUND` read model),
       the command and the events it produces.
 
+  An element drawn as a **copy** of one in another slice (`elementCopy: true`:
+  the same read model shown on another screen, the same command issued from
+  another page) keeps the title of its original's slice in `copy_of`.
+
   Each slice keeps the board's `status`. `diff/2` compares a model in code
   with the board's **built** slices (`Done`, or no status), slice by slice, by
   name: a slice the board still has as `Created` isn't built yet, and an
@@ -26,10 +30,15 @@ defmodule Datumo.Model.Board do
 
   @doc "Read every `slice.json` under `dir` into a model. An empty model when there are none."
   def read(dir) do
-    slices =
+    jsons =
       for file <- Path.wildcard(Path.join(dir, "**/slice.json")),
-          json = file |> File.read!() |> Jason.decode!(),
-          slice = slice(json),
+          do: file |> File.read!() |> Jason.decode!()
+
+    originals = originals(jsons)
+
+    slices =
+      for json <- jsons,
+          slice = slice(json, originals),
           do: {json["chapter"] || json["context"], slice}
 
     chapters =
@@ -43,43 +52,50 @@ defmodule Datumo.Model.Board do
     %Model{name: Path.basename(dir), chapters: chapters}
   end
 
-  defp slice(%{"sliceType" => "STATE_CHANGE"} = json) do
+  defp slice(%{"sliceType" => "STATE_CHANGE"} = json, originals) do
     %Slice{
       name: json["title"],
       status: json["status"],
       type: :state_change,
-      command: json |> commands() |> List.first() |> element(),
-      produces: json |> produced() |> Enum.map(&element/1)
+      command: json |> commands() |> List.first() |> element(originals),
+      produces: json |> produced() |> Enum.map(&element(&1, originals))
     }
   end
 
-  defp slice(%{"sliceType" => "STATE_VIEW"} = json) do
+  defp slice(%{"sliceType" => "STATE_VIEW"} = json, originals) do
     read_model = json["readmodels"] |> List.wrap() |> List.first()
+    reads = inbound(read_model, "EVENT")
+
+    # A copy drawn without its events reads what its original reads.
+    reads =
+      if (reads == [] and read_model) && read_model["elementCopy"] == true,
+        do: originals |> Map.get({:element, read_model["id"]}) |> inbound("EVENT"),
+        else: reads
 
     %Slice{
       name: json["title"],
       status: json["status"],
       type: :state_view,
-      read_model: element(read_model),
-      reads: read_model |> inbound("EVENT") |> Enum.sort()
+      read_model: element(read_model, originals),
+      reads: Enum.sort(reads)
     }
   end
 
-  defp slice(%{"sliceType" => "AUTOMATION"} = json) do
+  defp slice(%{"sliceType" => "AUTOMATION"} = json, originals) do
     processor = json["processors"] |> List.wrap() |> List.first()
 
     %Slice{
       name: json["title"],
       status: json["status"],
       type: :automation,
-      processor: element(processor),
+      processor: element(processor, originals),
       todo: processor |> inbound("READMODEL") |> List.first(),
-      command: json |> commands() |> List.first() |> element(),
-      produces: json |> produced() |> Enum.map(&element/1)
+      command: json |> commands() |> List.first() |> element(originals),
+      produces: json |> produced() |> Enum.map(&element(&1, originals))
     }
   end
 
-  defp slice(_json), do: nil
+  defp slice(_json, _originals), do: nil
 
   defp commands(json), do: List.wrap(json["commands"])
 
@@ -102,8 +118,26 @@ defmodule Datumo.Model.Board do
         do: dep["title"]
   end
 
-  defp element(nil), do: nil
-  defp element(json), do: %Element{name: json["title"]}
+  defp element(nil, _originals), do: nil
+
+  defp element(json, originals) do
+    copy_of = if json["elementCopy"] == true, do: Map.get(originals, json["id"])
+    %Element{name: json["title"], copy_of: copy_of}
+  end
+
+  # Every original element (not a copy), by id: the title of its slice, and
+  # (under `{:element, id}`) the element itself. A copy drawn in another slice
+  # carries its original's `id` (its own node is `linkedId`), so a copy can
+  # name the slice its original lives in, and read what it reads.
+  defp originals(jsons) do
+    for json <- jsons,
+        key <- ~w(commands readmodels processors events),
+        element <- List.wrap(json[key]),
+        element["elementCopy"] != true,
+        pair <- [{element["id"], json["title"]}, {{:element, element["id"]}, element}],
+        into: %{},
+        do: pair
+  end
 
   @doc """
   The differences between a model in code and the board's, as

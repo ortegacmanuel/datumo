@@ -27,7 +27,8 @@ end
 
 defmodule Datumo.Gen.Slices.MemberSLoans.ReadModel do
   @behaviour Datumo.StateView
-  def query(_args), do: Datumo.Query.types(["Lent", "Returned"])
+  # "Archived" has no struct: a retired slice's events, still folded.
+  def query(_args), do: Datumo.Query.types(["Lent", "Returned", "Archived"])
   def initial_state, do: %{}
   def apply_event(state, _event), do: state
 end

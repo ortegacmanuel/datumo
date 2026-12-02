@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.1 (2026-12-02)
+
+### Added
+
+- Copies on the board. An element drawn as a copy of one in another slice
+  (`elementCopy: true`: the same read model on another screen, the same
+  command from another page) keeps its original's slice title in the new
+  `Datumo.Model.Element` field `copy_of`, and `mix datumo.gen.model` finds
+  its code in that slice's folder. A copied read model drawn without its
+  events reads what its original reads.
+- Event types with no struct. A view may read a type no struct carries (the
+  events of a retired slice, still folded; a slice not built yet) as a
+  string, declared once in `produced_elsewhere`. The model refuses a type
+  string not declared there. `mix datumo.gen.model` accepts one when the
+  read model's source names the type, and declares it in
+  `produced_elsewhere`; when the code doesn't name it the slice is skipped
+  with the reason.
+  On NAMU the generated model goes from 117 to 134 of 153 built slices; the
+  19 left are code named differently from the board, and board drift.
+
 ## 0.6.0 (2026-12-02)
 
 ### Added
