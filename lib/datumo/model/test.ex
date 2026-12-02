@@ -25,7 +25,7 @@ defmodule Datumo.Model.Test do
         describe slice.name do
           for scenario <- slice.scenarios do
             @datumo_scenario {slice, scenario.name}
-            test scenario.name do
+            test Datumo.Model.Test.test_name(slice.name, scenario.name) do
               {slice, name} = @datumo_scenario
               Datumo.Model.Test.run(slice, name)
             end
@@ -34,6 +34,30 @@ defmodule Datumo.Model.Test do
       end
     end
   end
+
+  # ExUnit names a test `:"test <describe> <name>"`, and the compiler takes an
+  # atom of 255 bytes at most (an accent is two). A longer one is cut, with a
+  # hash of the whole title to keep it unique; the failure still prints the
+  # full title.
+  @atom_limit 255
+
+  @doc false
+  def test_name(describe, name) do
+    room = @atom_limit - byte_size("test #{describe} ")
+
+    if byte_size(name) <= room do
+      name
+    else
+      hash = :crypto.hash(:sha256, name) |> Base.encode16(case: :lower) |> binary_part(0, 6)
+      suffix = "… [#{hash}]"
+      fit(String.graphemes(name), room - byte_size(suffix), "") <> suffix
+    end
+  end
+
+  defp fit([g | rest], room, acc) when byte_size(acc) + byte_size(g) <= room,
+    do: fit(rest, room, acc <> g)
+
+  defp fit(_graphemes, _room, acc), do: acc
 
   @doc "Runs one scenario of a slice; raises `ExUnit.AssertionError` when it fails."
   def run(%Datumo.Model.Slice{} = slice, name) do
@@ -49,7 +73,8 @@ defmodule Datumo.Model.Test do
     unless scenario.matches?.(run.value) do
       raise ExUnit.AssertionError,
         message:
-          "the result doesn't match `expect`\n" <>
+          "scenario: #{name}\n" <>
+            "the result doesn't match `expect`\n" <>
             "expect: #{scenario.expect}\n" <>
             "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)
     end

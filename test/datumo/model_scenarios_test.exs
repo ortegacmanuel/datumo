@@ -130,6 +130,19 @@ defmodule Datumo.ModelScenariosTest do
              loans.scenarios
   end
 
+  test "a test name stays within an atom's 255 bytes, unique by a hash" do
+    long = String.duplicate("a long scenario title ", 20)
+    name = Model.Test.test_name("Lend book", long)
+
+    assert byte_size("test Lend book " <> name) <= 255
+
+    accented = Model.Test.test_name("Lend book", String.duplicate("acción ", 60))
+    assert byte_size("test Lend book " <> accented) <= 255
+    assert name =~ ~r/… \[[0-9a-f]{6}\]$/
+    assert Model.Test.test_name("Lend book", long <> "!") != name
+    assert Model.Test.test_name("Lend book", "short") == "short"
+  end
+
   test "a scenario that fails says what it expected and what it got" do
     slice = %{
       (Model.slices(Lending.__datumo_model__())
