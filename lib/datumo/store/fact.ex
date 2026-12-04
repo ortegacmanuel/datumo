@@ -130,6 +130,60 @@ defmodule Datumo.Store.Fact do
     end
   end
 
+  # A relay between FACT's catch-up subscription and the subscriber: FACT
+  # sends `{:record, {id, record}}` and `:caught_up`; the subscriber gets
+  # `{:datumo_event, record}`, as from every store. The relay watches the
+  # subscriber and stops with it; the FACT subscription is linked to the relay
+  # and stops with it too. `subscribe/2` returns once FACT has caught up (from
+  # `:end`, so with nothing to replay): from then on, no append is missed.
+  @subscribe_timeout 5_000
+
+  @impl true
+  def subscribe(_db, :none), do: :ok
+
+  def subscribe(db, query) do
+    ensure_data_indexer(query)
+
+    source =
+      case query |> Datumo.Query.items() |> Datumo.Query.join() do
+        :all -> :all
+        items -> {:query, items |> to_fact() |> List.wrap()}
+      end
+
+    subscriber = self()
+    ack = make_ref()
+
+    {:ok, relay} =
+      Task.start(fn ->
+        Process.monitor(subscriber)
+        {:ok, _} = Fact.subscribe(db, source, position: :end, subscriber: self())
+        relay(subscriber, ack)
+      end)
+
+    receive do
+      {^ack, :ok} -> :ok
+    after
+      @subscribe_timeout ->
+        Process.exit(relay, :kill)
+        {:error, :timeout}
+    end
+  end
+
+  defp relay(subscriber, ack) do
+    receive do
+      :caught_up ->
+        send(subscriber, {ack, :ok})
+        relay(subscriber, ack)
+
+      {:record, {_id, record}} ->
+        send(subscriber, {:datumo_event, record})
+        relay(subscriber, ack)
+
+      {:DOWN, _, :process, ^subscriber, _} ->
+        :ok
+    end
+  end
+
   # FACT's `append/3` takes query items or a function, not `:all`/`:none`.
   defp condition(:none, _position), do: nil
   defp condition(:all, position), do: {Fact.QueryItem.to_function(:all), position}

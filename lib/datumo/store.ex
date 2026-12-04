@@ -23,6 +23,13 @@ defmodule Datumo.Store do
     position. It returns the position of the last event written,
     `{:error, :conflict}` when the condition fails, `{:error, :retry}` when the
     store couldn't check it in time and wrote nothing, or another error.
+  * `subscribe/2` (since 0.7.3) makes the calling process hear of every event
+    `query` selects that is appended **after** the call returns: one
+    `{:datumo_event, record}` message per event, in position order, the record
+    as `read/2` gives it. Nothing from before the call is replayed (read for
+    that). The subscription ends when the subscriber does. It is a wake-up
+    signal, not a delivery guarantee: a subscriber that must not miss work
+    also reads on a timer (`Datumo.Processor` does).
   """
 
   @type t :: String.t() | {module(), term()}
@@ -33,6 +40,7 @@ defmodule Datumo.Store do
   @callback read(ref :: term(), Datumo.Query.t()) :: [record()]
   @callback append(ref :: term(), [event()], condition()) ::
               {:ok, pos_integer()} | {:error, :conflict | :retry | term()}
+  @callback subscribe(ref :: term(), Datumo.Query.t()) :: :ok | {:error, term()}
 
   @doc "Reads the records `query` selects, in position order."
   @spec read(t(), Datumo.Query.t()) :: [record()]
@@ -47,6 +55,16 @@ defmodule Datumo.Store do
   def append(store, events, condition) do
     {adapter, ref} = resolve(store)
     adapter.append(ref, events, condition)
+  end
+
+  @doc """
+  Subscribes the calling process to the events `query` selects, from now on.
+  See the moduledoc.
+  """
+  @spec subscribe(t(), Datumo.Query.t()) :: :ok | {:error, term()}
+  def subscribe(store, query) do
+    {adapter, ref} = resolve(store)
+    adapter.subscribe(ref, query)
   end
 
   defp resolve(db) when is_binary(db), do: {Datumo.Store.Fact, db}
