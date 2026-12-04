@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.3 (unreleased)
+## 0.7.3 (2026-12-04)
 
 The runtime from the model, first part: automations. Nothing changes for an
 app that doesn't use it.
