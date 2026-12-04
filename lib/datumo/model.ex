@@ -51,6 +51,10 @@ defmodule Datumo.Model do
       for one the system starts with no to-do list (a seeder that runs when
       the app boots). Leaving `todo` out is an error: `:none` is said, not
       forgotten;
+    * a processor runs one automation: two automations naming the same
+      processor module is an error. A processor that picks which of several
+      commands to send is judging, and judging is a decider's: the remodel is
+      one command whose decider chooses between outcome events;
     * a slice's scenarios (`scenarios Module`, see `Datumo.Model.Scenarios`)
       fit the slice: a view's `read`, the others `decide` the slice's command,
       `expect` names events the slice produces, `given` events some slice
@@ -596,7 +600,22 @@ defmodule Datumo.Model do
             "#{chapter} / #{s.name}: scenario #{inspect(scenario.name)} is given #{type}, " <>
               "which no slice of the model produces (if a slice outside the model does, list it in `produced_elsewhere`)"
 
+    shared_processors =
+      for {_, %Slice{type: :automation, processor: %Element{module: m}} = s} <- slices,
+          m != nil do
+        {m, s.name}
+      end
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.filter(fn {_, names} -> length(names) > 1 end)
+      |> Enum.sort()
+      |> Enum.map(fn {m, names} ->
+        "processor #{inspect(m)} runs #{length(names)} automations " <>
+          "(#{Enum.map_join(names, ", ", &inspect/1)}): a processor runs one automation; " <>
+          "make it one command whose decider chooses between the outcomes"
+      end)
+
     Enum.map(duplicated, &"slice #{inspect(&1)} is declared twice") ++
+      shared_processors ++
       unproduced_given ++
       for {chapter, s} <- slices,
           problem <-

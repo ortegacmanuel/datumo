@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.8 (2026-12-04)
+
+### Changed
+
+- `Datumo.Model`: a processor runs one automation. Two automations naming
+  the same processor module no longer compile. A processor that picks which
+  of several commands to send is judging, and judging is a decider's: make it
+  one command whose decider chooses between the outcome events. `Datumo.App`
+  could not have started such a processor anyway (one process per module).
+
 ## 0.7.7 (2026-12-04)
 
 ### Added

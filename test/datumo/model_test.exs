@@ -110,6 +110,39 @@ defmodule Datumo.ModelTest do
     assert message =~ ~s(slice "Empty" is declared twice)
   end
 
+  test "a processor runs one automation" do
+    error =
+      assert_raise CompileError, fn ->
+        compile("""
+        chapter "C" do
+          state_view "Loans" do
+            read_model Lending.Loans
+            reads Lending.BookLent
+          end
+
+          automation "One" do
+            processor Lending.Reminder, name: "P"
+            todo "Loans"
+            command Lending.LendBook
+            decider Lending.Decider
+            produces Lending.BookLent
+          end
+
+          automation "Two" do
+            processor Lending.Reminder, name: "P"
+            todo "Loans"
+            command Lending.LendBook
+            decider Lending.Decider
+            produces Lending.BookLent
+          end
+        end
+        """)
+      end
+
+    assert Exception.message(error) =~
+             ~s{processor Datumo.Lending.Reminder runs 2 automations ("One", "Two"): a processor runs one automation}
+  end
+
   test "a part a slice kind doesn't have is refused" do
     error =
       assert_raise CompileError, fn ->
