@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.3 (unreleased)
+
+The runtime from the model, first part: automations. Nothing changes for an
+app that doesn't use it.
+
+### Added
+
+- `Datumo.Store.subscribe/2`: the calling process hears of every event a
+  query selects, appended after the call (`{:datumo_event, record}`). On FACT
+  (a catch-up subscription from the end) and on `Datumo.Store.Memory`.
+- `Datumo.Processor`: an automation slice writes `work(row)`, which does the
+  effect and returns the command; Datumo reads the to-do view the model
+  names, wakes on the events that view reads plus a slow sweep, limits the
+  rows in flight, never runs a row twice at once, parks a failed row until
+  the next sweep and logs its failure once, and decides the command with the
+  model's decider. Optional `todo_args/0` and `key/1`.
+  `Datumo.Processor.run_once/2` runs one synchronous pass, for tests.
+- `Datumo.App`: a supervisor that starts a `Datumo.Processor` for every
+  automation of the model whose processor uses it (`model:`, `store:`,
+  per-slice `config:`, `start?:`). Hand-written processors are left alone, so
+  an app moves them over one at a time.
+
 ## 0.7.2 (2026-12-02)
 
 ### Fixed

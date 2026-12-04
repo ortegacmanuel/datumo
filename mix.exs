@@ -58,6 +58,7 @@ defmodule Datumo.MixProject do
           Datumo.Command,
           Datumo.Scenario
         ],
+        Runtime: [Datumo.App, Datumo.Processor],
         Store: [Datumo.Query, Datumo.Store, Datumo.Store.Fact, Datumo.Store.Memory, Datumo.Reader],
         Model: ~r/^Datumo\.Model/,
         Rules: ~r/^Datumo\.Rules/
