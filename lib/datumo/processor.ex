@@ -38,9 +38,13 @@ defmodule Datumo.Processor do
       task, and never the same row twice at the same time. A row is told apart
       by `key/1` (the row itself if the slice doesn't define it).
     * A row that fails (`work/1` or the decider returns `{:error, reason}`, or
-      the task crashes) waits for the next sweep, and its failure is **logged
-      once** until it changes or the row succeeds. The row stays in the to-do
-      view, which is the durable queue: nothing is lost on a restart.
+      the task crashes) is **tried again later, each time later**: after one
+      sweep, then two, four… up to `:max_backoff`. Its failure is **logged
+      once** until it changes or the row succeeds.
+    * After `:max_attempts` failures in a row the processor **gives up** on it:
+      the row is **parked**, logged as an error, and not tried again until
+      `retry/2` or a restart. `parked/1` lists the parked rows. A parked row
+      stays in the to-do view, which is the durable queue: nothing is lost.
     * When a row ends, well or not, the next rows start at once.
 
   ## What every row of a pass shares
@@ -57,6 +61,16 @@ defmodule Datumo.Processor do
 
       def work(plot, others), do: …
 
+  ## When a row can't be done
+
+  Parking is for what nobody expected: a file that isn't there, a service
+  that keeps refusing. It lives in the processor's memory and in the log, not
+  in the store: Datumo writes only the model's events. When a failure is
+  something the business must see and act on, it isn't a failure: put it on
+  the board as a fact, and let the decider write it (a `GeometryIrreparable`
+  next to `GeometryNormalised`). That fact takes the row out of the to-do
+  view, as any outcome does.
+
   `work/1` may be called again for a row whose command was already decided
   (a crash between the effect and the append, a view that is slow to drop
   the row): the decider must refuse the repeat, as `SendReminder` refuses a
@@ -65,8 +79,9 @@ defmodule Datumo.Processor do
   ## Options
 
   From `use Datumo.Processor, …`, overridden by `Datumo.App`'s per-slice
-  config: `:max_in_flight`, `:sweep` (ms), `:start?` (`false` starts nothing:
-  tests call `run_once/2` instead).
+  config: `:max_in_flight`, `:sweep` (ms), `:max_attempts` (default 10;
+  `:infinity` never gives up), `:max_backoff` (ms, default one hour),
+  `:start?` (`false` starts nothing: tests call `run_once/2` instead).
   """
 
   use GenServer
@@ -93,7 +108,13 @@ defmodule Datumo.Processor do
 
   @optional_callbacks todo_args: 0, key: 1, pass: 0, work: 1, work: 2
 
-  @defaults [max_in_flight: 1, sweep: :timer.minutes(1), start?: true]
+  @defaults [
+    max_in_flight: 1,
+    sweep: :timer.minutes(1),
+    max_attempts: 10,
+    max_backoff: :timer.hours(1),
+    start?: true
+  ]
 
   # Events arrive in bursts (one decision appends several); one pass for all.
   @debounce_ms 20
@@ -178,6 +199,18 @@ defmodule Datumo.Processor do
     end
   end
 
+  @doc """
+  The rows `processor` gave up on: `[%{key: key, reason: reason, attempts: n}]`.
+  `processor` is the slice's processor module (the process's name).
+  """
+  def parked(processor), do: GenServer.call(processor, :parked)
+
+  @doc """
+  Tries the row `key` again now, from its first attempt: a parked row, or one
+  waiting for its next try. `:ok` whether or not it had failed.
+  """
+  def retry(processor, key), do: GenServer.call(processor, {:retry, key})
+
   ## The process
 
   def child_spec(opts) do
@@ -209,9 +242,11 @@ defmodule Datumo.Processor do
       store: Keyword.fetch!(opts, :store),
       max_in_flight: Keyword.fetch!(settings, :max_in_flight),
       sweep: Keyword.fetch!(settings, :sweep),
+      max_attempts: Keyword.fetch!(settings, :max_attempts),
+      max_backoff: Keyword.fetch!(settings, :max_backoff),
       tasks: nil,
       in_flight: %{},
-      waiting: MapSet.new(),
+      # key => %{reason, attempts, retry_at}: a monotonic time in ms, or :parked.
       failed: %{},
       pass?: false,
       # What `pass/0` gave, while the processor is busy: `{:ok, value}` or nil.
@@ -244,7 +279,7 @@ defmodule Datumo.Processor do
 
   def handle_info(:sweep, state) do
     Process.send_after(self(), :sweep, state.sweep)
-    {:noreply, pass(%{state | waiting: MapSet.new(), shared: nil})}
+    {:noreply, pass(%{state | shared: nil})}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -265,28 +300,74 @@ defmodule Datumo.Processor do
 
   def handle_info(_other, state), do: {:noreply, state}
 
-  # The row waits for the next sweep; its failure is logged once.
-  defp failed(state, key, reason) do
-    if state.failed[key] != reason do
-      Logger.error(
-        "#{state.automation.name}: the row #{inspect(key)} failed: #{inspect(reason)}; " <>
-          "it waits for the next sweep"
-      )
-    end
+  @impl true
+  def handle_call(:parked, _from, state) do
+    parked =
+      for {key, %{retry_at: :parked} = f} <- state.failed,
+          do: %{key: key, reason: f.reason, attempts: f.attempts}
 
-    %{state | waiting: MapSet.put(state.waiting, key), failed: Map.put(state.failed, key, reason)}
+    {:reply, parked, state}
   end
+
+  def handle_call({:retry, key}, _from, state),
+    do: {:reply, :ok, pass(%{state | failed: Map.delete(state.failed, key)})}
+
+  # Tried again later, each time later; given up on after `:max_attempts`.
+  # A failure is logged once until it changes; giving up, always.
+  defp failed(state, key, reason) do
+    previous = state.failed[key]
+    attempts = if(previous, do: previous.attempts, else: 0) + 1
+    name = state.automation.name
+
+    retry_at =
+      if state.max_attempts != :infinity and attempts >= state.max_attempts do
+        Logger.error(
+          "#{name}: gave up on the row #{inspect(key)} after #{attempts} attempts: " <>
+            "#{inspect(reason)}. It stays in the to-do view; " <>
+            "Datumo.Processor.retry/2 or a restart tries it again"
+        )
+
+        :parked
+      else
+        delay = backoff(state, attempts)
+
+        if previous == nil or previous.reason != reason do
+          Logger.error(
+            "#{name}: the row #{inspect(key)} failed: #{inspect(reason)}; " <>
+              "it is tried again in #{div(delay, 1000)} s"
+          )
+        end
+
+        now() + delay
+      end
+
+    failure = %{reason: reason, attempts: attempts, retry_at: retry_at}
+    %{state | failed: Map.put(state.failed, key, failure)}
+  end
+
+  # One sweep after the first failure, then twice as long each time.
+  defp backoff(state, attempts) do
+    doubled = state.sweep * Integer.pow(2, min(attempts - 1, 30))
+    min(doubled, state.max_backoff)
+  end
+
+  defp ready?(nil, _now), do: true
+  defp ready?(%{retry_at: :parked}, _now), do: false
+  defp ready?(%{retry_at: at}, now), do: now >= at
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   defp pass(state) do
     rows = rows(state.automation, state.store)
     keys = rows |> Enum.map(&key(state.automation, &1)) |> MapSet.new()
     running = state.in_flight |> Map.values() |> MapSet.new()
+    now = now()
 
     to_start =
       rows
       |> Enum.reject(fn row ->
         key = key(state.automation, row)
-        MapSet.member?(running, key) or MapSet.member?(state.waiting, key)
+        MapSet.member?(running, key) or not ready?(state.failed[key], now)
       end)
       |> Enum.take(max(state.max_in_flight - map_size(state.in_flight), 0))
 

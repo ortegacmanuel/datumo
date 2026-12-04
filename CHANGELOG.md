@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.7 (2026-12-04)
+
+### Added
+
+- `Datumo.Processor`: a retry limit. A failed row is tried again after one
+  sweep, then two, four… up to `:max_backoff` (default one hour). After
+  `:max_attempts` failures (default 10; `:infinity` never gives up) the row
+  is parked: logged as an error and not tried again until
+  `Datumo.Processor.retry/2` or a restart. `Datumo.Processor.parked/1` lists
+  the parked rows. A parked row stays in the to-do view, and nothing is
+  written to the store: a failure the business must act on belongs on the
+  board, as a fact the decider writes.
+
+### Changed
+
+- `Datumo.Processor`: a failed row is no longer tried again at every sweep.
+  It waits longer each time, and with the defaults it is parked after ten
+  failures (after about four hours with the default one-minute sweep).
+  Set `max_attempts: :infinity` to keep retrying.
+
 ## 0.7.6 (2026-12-04)
 
 ### Fixed

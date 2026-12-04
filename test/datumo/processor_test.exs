@@ -96,27 +96,100 @@ defmodule Datumo.ProcessorTest do
     refute_receive {:worked, _}, 200
   end
 
-  test "a failed row waits for the sweep and is logged once", %{store: store} do
+  test "a failed row waits, is tried again later, and is logged once", %{store: store} do
     log =
       capture_log(fn ->
         start_supervised!(
-          {Datumo.App, model: Jobs.Model, store: store, config: %{"Do job" => [sweep: 300]}}
+          {Datumo.App, model: Jobs.Model, store: store, config: %{"Do job" => [sweep: 100]}}
         )
 
         request(store, "bad", true)
         assert_receive {:worked, "bad"}, 1_000
 
-        # Other events wake the processor; the failed row isn't retried.
+        # Other events wake the processor; the failed row isn't retried yet.
         request(store, "j1")
         assert_receive {:worked, "j1"}, 1_000
-        refute_receive {:worked, "bad"}, 150
+        refute_receive {:worked, "bad"}, 50
 
-        # The sweep retries it, and it fails the same way: not logged again.
+        # A sweep later it's tried again, and it fails the same way: not logged again.
         assert_receive {:worked, "bad"}, 1_000
         assert_receive {:worked, "bad"}, 1_000
       end)
 
     assert length(Regex.scan(~r/the row "bad" failed: :boom/, log)) == 1
+  end
+
+  describe "giving up" do
+    defp start(store, settings),
+      do:
+        start_supervised!(
+          {Datumo.App, model: Jobs.Model, store: store, config: %{"Do job" => settings}}
+        )
+
+    defp times(n, timeout) do
+      for _ <- 1..n do
+        assert_receive {:worked, "bad"}, timeout
+        System.monotonic_time(:millisecond)
+      end
+    end
+
+    test "each try waits twice as long as the last", %{store: store} do
+      capture_log(fn ->
+        start(store, sweep: 50, max_attempts: :infinity)
+        request(store, "bad", true)
+        [t0, t1, t2, t3] = times(4, 2_000)
+
+        # Ready after 50, 100 and 200 ms; started at the first pass after that.
+        assert t1 - t0 >= 50
+        assert t2 - t1 >= 100
+        assert t3 - t2 >= 200
+      end)
+    end
+
+    test "never longer than :max_backoff", %{store: store} do
+      capture_log(fn ->
+        start(store, sweep: 20, max_backoff: 40, max_attempts: :infinity)
+        request(store, "bad", true)
+        [t0 | _] = ts = times(8, 1_000)
+        assert List.last(ts) - t0 < 7 * 40 + 7 * 20 + 200
+      end)
+    end
+
+    test "after :max_attempts the row is parked, logged, and not tried again", %{store: store} do
+      log =
+        capture_log(fn ->
+          start(store, sweep: 20, max_attempts: 3)
+          request(store, "bad", true)
+          times(3, 1_000)
+          refute_receive {:worked, "bad"}, 300
+
+          assert Processor.parked(Jobs.Worker) == [%{key: "bad", reason: :boom, attempts: 3}]
+          # Still in the to-do view: nothing is lost.
+          assert [%{job_id: "bad"}] = to_do(store)
+
+          # The other rows go on.
+          request(store, "j1")
+          assert_receive {:worked, "j1"}, 1_000
+        end)
+
+      assert log =~ ~s(gave up on the row "bad" after 3 attempts: :boom)
+    end
+
+    test "retry/2 tries a parked row again, from its first attempt", %{store: store} do
+      capture_log(fn ->
+        start(store, sweep: 20, max_attempts: 2)
+        request(store, "bad", true)
+        times(2, 1_000)
+        refute_receive {:worked, "bad"}, 200
+        assert [%{attempts: 2}] = Processor.parked(Jobs.Worker)
+
+        assert Processor.retry(Jobs.Worker, "bad") == :ok
+        assert Processor.parked(Jobs.Worker) == []
+        times(2, 1_000)
+        refute_receive {:worked, "bad"}, 200
+        assert [%{attempts: 2}] = Processor.parked(Jobs.Worker)
+      end)
+    end
   end
 
   test "on FACT: wakes on an append and decides the row" do
