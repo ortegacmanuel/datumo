@@ -43,6 +43,19 @@ defmodule Datumo.Processor do
       view, which is the durable queue: nothing is lost on a restart.
     * When a row ends, well or not, the next rows start at once.
 
+  ## What every row of a pass shares
+
+  A processor that needs the same costly input for every row (a whole view
+  to compare each row against, say) defines `pass/0` and `work/2` instead of
+  `work/1`: Datumo calls `pass/0` once per pass, only when there are rows to
+  start, and hands its value to `work(row, pass)` for each of them.
+
+      def pass, do: Registry.all()
+
+      def work(plot, others), do: …
+
+  The value is as fresh as the pass: rows started together see the same one.
+
   `work/1` may be called again for a row whose command was already decided
   (a crash between the effect and the append, a view that is slow to drop
   the row): the decider must refuse the repeat, as `SendReminder` refuses a
@@ -65,13 +78,19 @@ defmodule Datumo.Processor do
   @doc "The effect for one row of the to-do view, and the command it leads to."
   @callback work(row :: term()) :: {:ok, struct()} | {:error, term()}
 
+  @doc "`work/1`, with the value `pass/0` gave for this pass."
+  @callback work(row :: term(), pass :: term()) :: {:ok, struct()} | {:error, term()}
+
+  @doc "What every row of a pass shares, read once per pass. With `work/2`."
+  @callback pass() :: term()
+
   @doc "The to-do view's arguments, read on every pass. Default: `nil`."
   @callback todo_args() :: term()
 
   @doc "What tells one row from another. Default: the row."
   @callback key(row :: term()) :: term()
 
-  @optional_callbacks todo_args: 0, key: 1
+  @optional_callbacks todo_args: 0, key: 1, pass: 0, work: 1, work: 2
 
   @defaults [max_in_flight: 1, sweep: :timer.minutes(1), start?: true]
 
@@ -81,9 +100,32 @@ defmodule Datumo.Processor do
   defmacro __using__(opts) do
     quote do
       @behaviour Datumo.Processor
+      @before_compile Datumo.Processor
 
       @doc false
       def __datumo_processor__, do: unquote(opts)
+    end
+  end
+
+  defmacro __before_compile__(env) do
+    work1? = Module.defines?(env.module, {:work, 1}, :def)
+    work2? = Module.defines?(env.module, {:work, 2}, :def)
+    pass? = Module.defines?(env.module, {:pass, 0}, :def)
+
+    problem =
+      cond do
+        work1? and work2? -> "defines both work/1 and work/2: one or the other"
+        not work1? and not work2? -> "needs work/1 (or pass/0 and work/2)"
+        work2? and not pass? -> "defines work/2 but not pass/0, which gives its second argument"
+        pass? and not work2? -> "defines pass/0, but only work/2 receives it"
+        true -> nil
+      end
+
+    if problem do
+      raise CompileError,
+        file: env.file,
+        line: env.line,
+        description: "#{inspect(env.module)} (Datumo.Processor) #{problem}"
     end
   end
 
@@ -125,8 +167,14 @@ defmodule Datumo.Processor do
   def run_once(automation, store) do
     store = resolve_store(store)
 
-    for row <- rows(automation, store),
-        do: {key(automation, row), work(automation, store, row)}
+    case rows(automation, store) do
+      [] ->
+        []
+
+      rows ->
+        shared = shared(automation)
+        for row <- rows, do: {key(automation, row), work(automation, store, row, shared)}
+    end
   end
 
   ## The process
@@ -231,18 +279,25 @@ defmodule Datumo.Processor do
     keys = rows |> Enum.map(&key(state.automation, &1)) |> MapSet.new()
     running = state.in_flight |> Map.values() |> MapSet.new()
 
-    in_flight =
+    to_start =
       rows
       |> Enum.reject(fn row ->
         key = key(state.automation, row)
         MapSet.member?(running, key) or MapSet.member?(state.waiting, key)
       end)
       |> Enum.take(max(state.max_in_flight - map_size(state.in_flight), 0))
-      |> Enum.reduce(state.in_flight, fn row, in_flight ->
+
+    # `pass/0` only when something starts: it may be costly.
+    shared = if to_start == [], do: nil, else: shared(state.automation)
+
+    in_flight =
+      Enum.reduce(to_start, state.in_flight, fn row, in_flight ->
         %{automation: automation, store: store} = state
 
         task =
-          Task.Supervisor.async_nolink(state.tasks, fn -> work(automation, store, row) end)
+          Task.Supervisor.async_nolink(state.tasks, fn ->
+            work(automation, store, row, shared)
+          end)
 
         Map.put(in_flight, task.ref, key(automation, row))
       end)
@@ -252,7 +307,7 @@ defmodule Datumo.Processor do
   rescue
     e ->
       Logger.warning(
-        "#{state.automation.name}: could not read its to-do list: #{Exception.message(e)}"
+        "#{state.automation.name}: could not prepare its pass: #{Exception.message(e)}"
       )
 
       state
@@ -275,8 +330,22 @@ defmodule Datumo.Processor do
       else: row
   end
 
-  defp work(automation, store, row) do
-    with {:ok, command} <- automation.processor.work(row),
+  # What every row of this pass shares; `nil` without `pass/0`.
+  defp shared(automation) do
+    if function_exported?(automation.processor, :pass, 0),
+      do: automation.processor.pass(),
+      else: nil
+  end
+
+  defp work(automation, store, row, shared) do
+    processor = automation.processor
+
+    result =
+      if function_exported?(processor, :work, 2),
+        do: processor.work(row, shared),
+        else: processor.work(row)
+
+    with {:ok, command} <- result,
          {:ok, _events} <- Datumo.Decide.execute(store, automation.decider, command) do
       :ok
     else

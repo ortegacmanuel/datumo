@@ -137,3 +137,57 @@ defmodule Datumo.Jobs.Model do
     end
   end
 end
+
+defmodule Datumo.Jobs.Batcher do
+  # `pass/0` and `work/2`: counts its passes in `:persistent_term`
+  # ({Datumo.Jobs.Batcher, :passes}) and tells the test process which pass
+  # value every row got.
+  use Datumo.Processor, max_in_flight: 10
+
+  @impl true
+  def key(job), do: job.job_id
+
+  @impl true
+  def pass do
+    n = :persistent_term.get({__MODULE__, :passes}, 0) + 1
+    :persistent_term.put({__MODULE__, :passes}, n)
+    {:pass, n}
+  end
+
+  @impl true
+  def work(job, shared) do
+    case :persistent_term.get({Datumo.Jobs.Worker, :test}, nil) do
+      nil -> :ok
+      pid -> send(pid, {:worked, job.job_id, shared})
+    end
+
+    Datumo.Jobs.MarkDone.new(%{job_id: job.job_id})
+  end
+end
+
+defmodule Datumo.Jobs.BatchModel do
+  use Datumo.Model, name: "Jobs in batches"
+
+  alias Datumo.Jobs
+
+  chapter "Jobs" do
+    state_change "Request job" do
+      command Jobs.RequestJob
+      decider Jobs.RequestDecider
+      produces Jobs.JobRequested
+    end
+
+    state_view "Jobs to do" do
+      read_model Jobs.JobsToDo
+      reads [Jobs.JobRequested, Jobs.JobDone]
+    end
+
+    automation "Do jobs in batches" do
+      processor Jobs.Batcher, name: "Batcher"
+      todo "Jobs to do"
+      command Jobs.MarkDone
+      decider Jobs.DoneDecider
+      produces Jobs.JobDone
+    end
+  end
+end

@@ -130,6 +130,58 @@ defmodule Datumo.ProcessorTest do
     wait_until(fn -> to_do(db) == [] end)
   end
 
+  describe "pass/0 and work/2" do
+    setup do
+      :persistent_term.put({Jobs.Batcher, :passes}, 0)
+      on_exit(fn -> :persistent_term.erase({Jobs.Batcher, :passes}) end)
+      [automation] = Datumo.App.automations(Jobs.BatchModel)
+      %{automation: automation}
+    end
+
+    test "run_once/2: pass/0 once, its value to every row", %{store: store, automation: a} do
+      for id <- ~w(j1 j2 j3), do: request(store, id)
+
+      assert Processor.run_once(a, store) == [{"j1", :ok}, {"j2", :ok}, {"j3", :ok}]
+      assert :persistent_term.get({Jobs.Batcher, :passes}) == 1
+
+      for id <- ~w(j1 j2 j3), do: assert_received({:worked, ^id, {:pass, 1}})
+      assert to_do(store) == []
+    end
+
+    test "nothing to do, no pass/0", %{store: store, automation: a} do
+      assert Processor.run_once(a, store) == []
+      assert :persistent_term.get({Jobs.Batcher, :passes}) == 0
+    end
+
+    test "the rows a pass starts share one value", %{store: store, automation: a} do
+      for id <- ~w(j1 j2 j3), do: request(store, id)
+      start_supervised!({Processor, automation: a, store: store, sweep: :timer.hours(1)})
+
+      for id <- ~w(j1 j2 j3), do: assert_receive({:worked, ^id, {:pass, 1}}, 1_000)
+      assert :persistent_term.get({Jobs.Batcher, :passes}) == 1
+    end
+
+    test "a processor must say work/1, or pass/0 with work/2" do
+      for {body, message} <- [
+            {"def work(_row), do: :ok\n def work(_row, _pass), do: :ok",
+             "both work/1 and work/2"},
+            {"", "needs work/1"},
+            {"def work(_row, _pass), do: :ok", "but not pass/0"},
+            {"def pass, do: :x\n def work(_row), do: :ok", "only work/2 receives it"}
+          ] do
+        code = """
+        defmodule Datumo.ProcessorTest.Bad#{System.unique_integer([:positive])} do
+          use Datumo.Processor
+          #{body}
+        end
+        """
+
+        error = assert_raise CompileError, fn -> Code.compile_string(code) end
+        assert Exception.message(error) =~ message
+      end
+    end
+  end
+
   test "start?: false starts nothing", %{store: store} do
     start_supervised!({Datumo.App, model: Jobs.Model, store: store, start?: false})
     request(store, "j1")

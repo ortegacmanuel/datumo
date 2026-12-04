@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.5 (2026-12-04)
+
+### Added
+
+- `Datumo.Processor`: what every row of a pass shares. A processor may
+  define `pass/0` and `work/2` instead of `work/1`; Datumo calls `pass/0`
+  once per pass, only when there are rows to start, and hands its value to
+  `work(row, pass)` for each of them (and once per `run_once/2`). For a
+  costly input every row needs, such as a whole view to compare each row
+  against. A processor that defines `work/1` and `work/2`, neither, or one of
+  `pass/0` and `work/2` without the other no longer compiles.
+
 ## 0.7.4 (2026-12-04)
 
 ### Changed
