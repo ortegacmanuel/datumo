@@ -15,11 +15,32 @@ defmodule Mix.Tasks.Datumo.InstallTest do
     installed()
     |> assert_has_patch("lib/test/application.ex", """
     + |      {Fact.Supervisor, [databases: [Application.get_env(:test, :fact_path, "data/fact_db")]]},
-    + |      {Task.Supervisor, [name: Test.TaskSupervisor]},
+    + |      {Datumo.App,
+    + |       [
+    + |         model: Test.Model,
+    + |         store: &Test.Application.fact_db/0,
+    + |         config: Application.get_env(:test, Datumo.App, [])
+    + |       ]},
     """)
     |> assert_has_patch("lib/test/application.ex", """
     + |  def fact_db, do: Datumo.Store.Fact.database_id!("fact_db")
     """)
+  end
+
+  test "an empty model, and its automations idle in tests" do
+    installed()
+    |> assert_creates("lib/test/model.ex")
+    |> assert_has_patch("config/test.exs", """
+    + |config :test, Datumo.App, start?: false
+    """)
+  end
+
+  test "an existing model is left alone" do
+    phx_test_project()
+    |> Igniter.create_new_file("lib/test/model.ex", "defmodule Test.Model do\nend\n")
+    |> apply_igniter!()
+    |> Igniter.compose_task("datumo.install", [])
+    |> refute_creates("lib/test/model.ex")
   end
 
   test "the store path per environment" do

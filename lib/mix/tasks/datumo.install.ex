@@ -16,9 +16,11 @@ defmodule Mix.Tasks.Datumo.Install.Docs do
 
       * Adds `{:fact, "~> 0.4.2"}`: the app starts FACT itself.
       * In the app's `Application`: `Fact.Supervisor` with the store at
-        `:fact_path`, a `TaskSupervisor` for slice work that must not block
-        the caller, and `fact_db/0`, the id every slice's `Context` passes to
-        Datumo.
+        `:fact_path`, `Datumo.App` (it runs every automation of the model;
+        idle in tests), and `fact_db/0`, the id every slice's `Context`
+        passes to Datumo.
+      * `lib/<app>/model.ex`, the event model (`Datumo.Model`), empty until
+        the first slice is declared in it.
       * Sets `:fact_path`: `data/fact_db` in dev, `data/test/fact_db` in test,
         `FACT_PATH` (or `/opt/<app>/data/fact_db`) in production.
       * The aliases: `datumo.setup` in `setup`, `test` and `phx.server`, so the
@@ -51,6 +53,7 @@ if Code.ensure_loaded?(Igniter) do
       igniter
       |> Igniter.Project.Deps.add_dep({:fact, "~> 0.4.2"}, on_exists: :skip)
       |> fact_path(app)
+      |> model(app, prefix)
       |> children(app, prefix)
       |> fact_db(prefix)
       |> aliases()
@@ -87,13 +90,39 @@ if Code.ensure_loaded?(Igniter) do
             ~s|[databases: [Application.get_env(#{inspect(app)}, :fact_path, "data/fact_db")]]|
           )}}
 
+      datumo_app =
+        {Datumo.App,
+         {:code,
+          Sourceror.parse_string!(
+            "[model: #{inspect(Module.concat(prefix, Model))}, " <>
+              "store: &#{inspect(Module.concat(prefix, Application))}.fact_db/0, " <>
+              "config: Application.get_env(#{inspect(app)}, Datumo.App, [])]"
+          )}}
+
       # Before the Endpoint, so nothing serves a request against a store that
       # isn't up. Igniter puts a new child first unless told otherwise.
       igniter
       |> Igniter.Project.Application.add_new_child(fact)
-      |> Igniter.Project.Application.add_new_child(
-        {Task.Supervisor, [name: Module.concat(prefix, TaskSupervisor)]},
-        after: [Fact.Supervisor]
+      |> Igniter.Project.Application.add_new_child(datumo_app, after: [Fact.Supervisor])
+      # The processors make real calls: idle during the suite.
+      |> Igniter.Project.Config.configure_new("test.exs", app, [Datumo.App, :start?], false)
+    end
+
+    defp model(igniter, app, prefix) do
+      Igniter.create_new_file(
+        igniter,
+        "lib/#{app}/model.ex",
+        """
+        defmodule #{inspect(Module.concat(prefix, Model))} do
+          @moduledoc \"""
+          The event model: every slice, declared in the board's words
+          (`Datumo.Model`), checked when it compiles. `Datumo.App` runs its
+          automations.
+          \"""
+          use Datumo.Model, name: #{inspect(to_string(app))}
+        end
+        """,
+        on_exists: :skip
       )
     end
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.4 (2026-12-04)
+
+### Changed
+
+- `mix datumo.install` sets an app up for `Datumo.App`: it creates an empty
+  `lib/<app>/model.ex` (unless there is one), adds `Datumo.App` after
+  `Fact.Supervisor` with that model and `fact_db/0`, and keeps it idle in
+  tests (`config :<app>, Datumo.App, start?: false`). It no longer adds a
+  `TaskSupervisor`: automations run as `Datumo.Processor`s. An app that has
+  one keeps it.
+
 ## 0.7.3 (2026-12-04)
 
 The runtime from the model, first part: automations. Nothing changes for an
