@@ -153,12 +153,28 @@ defmodule Datumo.ProcessorTest do
       assert :persistent_term.get({Jobs.Batcher, :passes}) == 0
     end
 
-    test "the rows a pass starts share one value", %{store: store, automation: a} do
+    test "one row at a time, one value for the whole queue", %{store: store, automation: a} do
       for id <- ~w(j1 j2 j3), do: request(store, id)
-      start_supervised!({Processor, automation: a, store: store, sweep: :timer.hours(1)})
+
+      start_supervised!(
+        {Processor, automation: a, store: store, max_in_flight: 1, sweep: :timer.hours(1)}
+      )
 
       for id <- ~w(j1 j2 j3), do: assert_receive({:worked, ^id, {:pass, 1}}, 1_000)
       assert :persistent_term.get({Jobs.Batcher, :passes}) == 1
+    end
+
+    test "idle again, the next row gets a new value", %{store: store, automation: a} do
+      request(store, "j1")
+
+      start_supervised!(
+        {Processor, automation: a, store: store, max_in_flight: 1, sweep: :timer.hours(1)}
+      )
+
+      assert_receive {:worked, "j1", {:pass, 1}}, 1_000
+      Process.sleep(50)
+      request(store, "j2")
+      assert_receive {:worked, "j2", {:pass, 2}}, 1_000
     end
 
     test "a processor must say work/1, or pass/0 with work/2" do

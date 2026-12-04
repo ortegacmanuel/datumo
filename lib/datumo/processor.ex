@@ -47,14 +47,15 @@ defmodule Datumo.Processor do
 
   A processor that needs the same costly input for every row (a whole view
   to compare each row against, say) defines `pass/0` and `work/2` instead of
-  `work/1`: Datumo calls `pass/0` once per pass, only when there are rows to
-  start, and hands its value to `work(row, pass)` for each of them.
+  `work/1`. Datumo calls `pass/0` when it starts rows and has no value at
+  hand, and hands that value to `work(row, pass)` for every row it starts
+  while it is busy. The value is dropped when nothing is in flight any more,
+  and at every sweep: a long queue is worked with one value, never older
+  than a sweep. `run_once/2` calls `pass/0` once.
 
       def pass, do: Registry.all()
 
       def work(plot, others), do: …
-
-  The value is as fresh as the pass: rows started together see the same one.
 
   `work/1` may be called again for a row whose command was already decided
   (a crash between the effect and the append, a view that is slow to drop
@@ -81,7 +82,7 @@ defmodule Datumo.Processor do
   @doc "`work/1`, with the value `pass/0` gave for this pass."
   @callback work(row :: term(), pass :: term()) :: {:ok, struct()} | {:error, term()}
 
-  @doc "What every row of a pass shares, read once per pass. With `work/2`."
+  @doc "What every row shares while the processor is busy. With `work/2`."
   @callback pass() :: term()
 
   @doc "The to-do view's arguments, read on every pass. Default: `nil`."
@@ -212,7 +213,9 @@ defmodule Datumo.Processor do
       in_flight: %{},
       waiting: MapSet.new(),
       failed: %{},
-      pass?: false
+      pass?: false,
+      # What `pass/0` gave, while the processor is busy: `{:ok, value}` or nil.
+      shared: nil
     }
 
     if Keyword.fetch!(settings, :start?),
@@ -241,7 +244,7 @@ defmodule Datumo.Processor do
 
   def handle_info(:sweep, state) do
     Process.send_after(self(), :sweep, state.sweep)
-    {:noreply, pass(%{state | waiting: MapSet.new()})}
+    {:noreply, pass(%{state | waiting: MapSet.new(), shared: nil})}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -287,8 +290,14 @@ defmodule Datumo.Processor do
       end)
       |> Enum.take(max(state.max_in_flight - map_size(state.in_flight), 0))
 
-    # `pass/0` only when something starts: it may be costly.
-    shared = if to_start == [], do: nil, else: shared(state.automation)
+    # `pass/0` only when something starts and there is no value at hand: it
+    # may be costly. The value lasts while the processor is busy.
+    state =
+      if to_start != [] and state.shared == nil,
+        do: %{state | shared: {:ok, shared(state.automation)}},
+        else: state
+
+    shared = with {:ok, value} <- state.shared, do: value
 
     in_flight =
       Enum.reduce(to_start, state.in_flight, fn row, in_flight ->
@@ -302,8 +311,14 @@ defmodule Datumo.Processor do
         Map.put(in_flight, task.ref, key(automation, row))
       end)
 
-    # Rows that left the view leave the failure log too.
-    %{state | in_flight: in_flight, failed: Map.take(state.failed, MapSet.to_list(keys))}
+    # Rows that left the view leave the failure log too. Nothing in flight:
+    # the busy spell is over, and so is its `pass/0` value.
+    %{
+      state
+      | in_flight: in_flight,
+        failed: Map.take(state.failed, MapSet.to_list(keys)),
+        shared: if(in_flight == %{}, do: nil, else: state.shared)
+    }
   rescue
     e ->
       Logger.warning(

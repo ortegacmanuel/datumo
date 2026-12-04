@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.6 (2026-12-04)
+
+### Fixed
+
+- `Datumo.Processor`: the `pass/0` value lasts while the processor is busy.
+  In 0.7.5 it was computed again every time a row ended and the next one
+  started, so with `max_in_flight: 1` it ran once per row. Now it is
+  computed when rows start and there is no value at hand, given to every
+  row started while there is work in flight, and dropped when nothing is in
+  flight and at every sweep.
+
 ## 0.7.5 (2026-12-04)
 
 ### Added
