@@ -46,7 +46,12 @@ defmodule Datumo.WebTest do
              index["commands"]
 
     assert Map.keys(fields) == ["book_id"]
-    assert Enum.map(index["views"], & &1["slug"]) == ["my-loans", "shelfs-books"]
+
+    assert Enum.map(index["views"], & &1["slug"]) == [
+             "my-loans",
+             "my-loans-by-id",
+             "shelfs-books"
+           ]
   end
 
   test "a command: the actor from the request, the events back" do
@@ -110,7 +115,12 @@ defmodule Datumo.WebTest do
     assert spec["servers"] == [%{"url" => "/api"}]
 
     assert Map.keys(spec["paths"]) ==
-             ["/commands/borrow-book", "/views/my-loans", "/views/shelfs-books"]
+             [
+               "/commands/borrow-book",
+               "/views/my-loans",
+               "/views/my-loans-by-id",
+               "/views/shelfs-books"
+             ]
 
     borrow = spec["paths"]["/commands/borrow-book"]["post"]
     schema = borrow["requestBody"]["content"]["application/json"]["schema"]

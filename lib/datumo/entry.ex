@@ -15,7 +15,8 @@ defmodule Datumo.Entry do
     3. for a state change, the command is built from `params` **without** the
        fields it declares `generated:`, which come from its `generated(actor)`
        instead (see `Datumo.Command`); for a view, the read model's
-       `scope(actor)`, when it has one, overrides `args`;
+       `scope(actor)`, when it has one, overrides `args` (merged over a map
+       of args, replacing any other);
     4. the decider decides (`Datumo.Decide`), and every event it writes carries
        in its metadata the actor (`audit/1`), the slice and a correlation id;
        or the view is read (`Datumo.StateView`).
@@ -60,12 +61,18 @@ defmodule Datumo.Entry do
 
       args =
         if Datumo.Exported.exported?(read_model, :scope, 1),
-          do: Map.merge(args || %{}, read_model.scope(actor)),
+          do: scoped(args, read_model.scope(actor)),
           else: args
 
       with_store(name, fn -> Datumo.StateView.read(store, read_model, args) end)
     end
   end
+
+  # A map of args takes the scope's keys over the caller's; anything else
+  # (a single id, nil) is replaced by the scope.
+  defp scoped(args, scope) when is_map(args) and is_map(scope), do: Map.merge(args, scope)
+  defp scoped(nil, scope) when is_map(scope), do: scope
+  defp scoped(_args, scope), do: scope
 
   @doc """
   Builds `module`'s command from untrusted `params` for `actor`: the fields

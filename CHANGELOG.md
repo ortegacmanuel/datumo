@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.14 (2026-12-06)
+
+- A read model's `scope(actor)` works with args that aren't a map: merged
+  over a map of args as before, it replaces anything else (a read model keyed
+  by one id returns that id). Before, a scope on such a read model crashed.
+- `access` is exported to the formatter (`import_deps: [:datumo]`), so the
+  model writes `access :exportador` without parentheses.
+
 ## 0.7.13 (2026-12-06)
 
 - **Fix (since 0.7.9): a view's `scope/1` could be skipped on its first

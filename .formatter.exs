@@ -15,6 +15,7 @@ locals_without_parens = [
   todo: 1,
   scenarios: 1,
   produced_elsewhere: 1,
+  access: 1,
   scenario: 2,
   given: 1,
   decide: 1,

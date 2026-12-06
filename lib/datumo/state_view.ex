@@ -14,8 +14,9 @@ defmodule Datumo.StateView do
     * `initial_state/0`, `apply_event/2` — the fold.
     * `project/2` (optional) — the read model, from the folded state and the
       call's arguments. Without it, the state is the read model.
-    * `scope/1` (optional) — the arguments the actor's identity imposes,
-      merged over the caller's (`Datumo.Entry`).
+    * `scope/1` (optional) — the arguments the actor's identity imposes:
+      merged over the caller's when both are maps, replacing them otherwise
+      (a read model keyed by one id returns that id) (`Datumo.Entry`).
     * `args/1` (optional) — a web request's query params (string keys) as
       this read model's arguments (`Datumo.Web`).
   """
@@ -26,7 +27,7 @@ defmodule Datumo.StateView do
   @callback apply_event(state :: term(), event :: map()) :: term()
   @callback project(state :: term(), args :: term()) :: term()
 
-  @callback scope(actor :: term()) :: map()
+  @callback scope(actor :: term()) :: term()
   @callback args(params :: map()) :: term()
 
   @optional_callbacks next_query: 1, project: 2, scope: 1, args: 1

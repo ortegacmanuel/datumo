@@ -77,6 +77,9 @@ defmodule Datumo.EntryTest do
 
     assert [%{"book_id" => "b1"}] = Model.read("My loans", %{member_id: "bea"}, @ana)
     assert Model.read("My loans", %{}, %{}) == {:error, :forbidden}
+
+    assert [%{"book_id" => "b1"}] = Model.read("My loans, by id", "bea", @ana)
+    assert [%{"book_id" => "b1"}] = Model.read("My loans, by id", nil, @ana)
   end
 
   test "unknown slices, and a view asked for as a state change" do
@@ -93,6 +96,7 @@ defmodule Datumo.EntryTest do
              "Borrow book" => :member,
              "Borrow book, undeclared" => nil,
              "My loans" => :member,
+             "My loans, by id" => :member,
              "Shelf's books" => :public
            }
 
