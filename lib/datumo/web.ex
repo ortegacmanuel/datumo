@@ -51,7 +51,7 @@ if Code.ensure_loaded?(Plug) do
     | 200 | `{"events": [{"type", "data"}]}`, or the view |
     | 401 | no actor, and the slice isn't public |
     | 403 | the actor may not call the slice |
-    | 404 | no slice with that slug, or not of that kind |
+    | 404 | no slice with that slug, or not of that kind; or a view that reads `nil` (missing, or not the actor's) |
     | 409 | the decider said no: `{"error": "<reason>"}` |
     | 422 | the params don't make a command: `{"errors": {"<field>": ["…"]}}` |
     | 503 | the store can't be reached |
@@ -147,6 +147,9 @@ if Code.ensure_loaded?(Plug) do
         case opts.model.read(slice.name, args(slice, conn.query_params), actor) do
           {:error, reason} when reason in [:forbidden, :unknown_slice, :store_unavailable] ->
             error(conn, reason, actor)
+
+          nil ->
+            json(conn, 404, %{error: "not_found"})
 
           view ->
             json(conn, 200, view)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.15 (2026-12-06)
+
+- A read model can declare `visible?(view, actor)`: for a view of one record
+  read by its id (a lot from the URL), whether the actor may see it. When
+  false, the model's `read/3` returns `nil`, as for a record that doesn't
+  exist, so nothing about it is revealed; `:system` sees everything.
+  `Datumo.Web` answers 404 for a view that reads `nil`. The
+  `:slice_contract` rule allows `visible?`.
+
 ## 0.7.14 (2026-12-06)
 
 - A read model's `scope(actor)` works with args that aren't a map: merged

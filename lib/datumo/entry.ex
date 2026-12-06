@@ -16,7 +16,9 @@ defmodule Datumo.Entry do
        fields it declares `generated:`, which come from its `generated(actor)`
        instead (see `Datumo.Command`); for a view, the read model's
        `scope(actor)`, when it has one, overrides `args` (merged over a map
-       of args, replacing any other);
+       of args, replacing any other); after the read, the read model's
+       `visible?(view, actor)`, when it has one, turns a view the actor may
+       not see into `nil`, as if it didn't exist;
     4. the decider decides (`Datumo.Decide`), and every event it writes carries
        in its metadata the actor (`audit/1`), the slice and a correlation id;
        or the view is read (`Datumo.StateView`).
@@ -64,8 +66,23 @@ defmodule Datumo.Entry do
           do: scoped(args, read_model.scope(actor)),
           else: args
 
-      with_store(name, fn -> Datumo.StateView.read(store, read_model, args) end)
+      name
+      |> with_store(fn -> Datumo.StateView.read(store, read_model, args) end)
+      |> visible(read_model, actor)
     end
+  end
+
+  # A view of one record the actor may not see reads as one that doesn't
+  # exist: `nil`, so nothing about it is revealed. `:system` sees everything.
+  defp visible({:error, _} = error, _read_model, _actor), do: error
+  defp visible(nil, _read_model, _actor), do: nil
+  defp visible(view, _read_model, :system), do: view
+
+  defp visible(view, read_model, actor) do
+    if Datumo.Exported.exported?(read_model, :visible?, 2) and
+         not read_model.visible?(view, actor),
+       do: nil,
+       else: view
   end
 
   # A map of args takes the scope's keys over the caller's; anything else

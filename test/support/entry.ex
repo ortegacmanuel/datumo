@@ -107,6 +107,28 @@ defmodule Datumo.EntryTest.MyLoansById do
   def scope(%{member_id: member}), do: member
 end
 
+defmodule Datumo.EntryTest.Loan do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_loan), do: Datumo.Query.types(["BookLent"])
+
+  @impl true
+  def initial_state, do: []
+
+  @impl true
+  def apply_event(loans, %{"event_data" => d}), do: loans ++ [d]
+
+  @impl true
+  def project(loans, loan), do: Enum.find(loans, &(&1["loan_id"] == loan))
+
+  @impl true
+  def args(params), do: params["loan_id"]
+
+  @impl true
+  def visible?(%{"member_id" => member}, actor), do: member == actor[:member_id]
+end
+
 defmodule Datumo.EntryTest.Identity do
   @behaviour Datumo.Identity
 
@@ -160,6 +182,12 @@ defmodule Datumo.EntryTest.Model do
 
     state_view "My loans, by id" do
       read_model EntryTest.MyLoansById
+      reads [Lending.BookLent]
+      access(:member)
+    end
+
+    state_view "Loan" do
+      read_model EntryTest.Loan
       reads [Lending.BookLent]
       access(:member)
     end

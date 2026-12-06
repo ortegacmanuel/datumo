@@ -17,6 +17,10 @@ defmodule Datumo.StateView do
     * `scope/1` (optional) — the arguments the actor's identity imposes:
       merged over the caller's when both are maps, replacing them otherwise
       (a read model keyed by one id returns that id) (`Datumo.Entry`).
+    * `visible?/2` (optional) — for a view of one record read by its id
+      (a lot from the URL): whether `actor` may see it. When false, the
+      model's `read/3` returns `nil`, as for a record that doesn't exist
+      (`Datumo.Entry`). Ownership of a view's rows is `scope/1`'s.
     * `args/1` (optional) — a web request's query params (string keys) as
       this read model's arguments (`Datumo.Web`).
   """
@@ -29,8 +33,9 @@ defmodule Datumo.StateView do
 
   @callback scope(actor :: term()) :: term()
   @callback args(params :: map()) :: term()
+  @callback visible?(view :: term(), actor :: term()) :: boolean()
 
-  @optional_callbacks next_query: 1, project: 2, scope: 1, args: 1
+  @optional_callbacks next_query: 1, project: 2, scope: 1, args: 1, visible?: 2
 
   def read(db, read_model, args) do
     {view, _items} = view(read_model, args, &Datumo.Store.read(db, &1))

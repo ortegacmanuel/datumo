@@ -97,6 +97,7 @@ defmodule Datumo.EntryTest do
              "Borrow book, undeclared" => nil,
              "My loans" => :member,
              "My loans, by id" => :member,
+             "Loan" => :member,
              "Shelf's books" => :public
            }
 
@@ -147,5 +148,14 @@ defmodule Datumo.EntryTest do
 
       assert Model.read("My loans", %{}, @ana) == {:error, :store_unavailable}
     end)
+  end
+
+  test "a view of one record the actor may not see reads as missing" do
+    {:ok, [%{loan_id: loan}]} = Model.execute("Borrow book", %{"book_id" => "b1"}, @ana)
+
+    assert %{"loan_id" => ^loan} = Model.read("Loan", loan, @ana)
+    assert Model.read("Loan", loan, @bea) == nil
+    assert Model.read("Loan", "nope", @ana) == nil
+    assert %{"loan_id" => ^loan} = Model.read("Loan", loan, :system)
   end
 end

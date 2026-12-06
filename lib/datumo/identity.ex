@@ -39,6 +39,8 @@ defmodule Datumo.Identity do
       `Datumo.Command`), never the request.
     * **Which rows a view shows** — the read model's `scope(actor)`: the
       arguments it returns override the caller's.
+    * **Whether a view of one record shows at all** — the read model's
+      `visible?(view, actor)`: when false, the record reads as missing.
 
   The actor `:system` is Datumo's own: automations act as it, and it passes
   every access check. Only code inside the app can name it; a transport never

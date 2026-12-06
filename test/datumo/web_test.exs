@@ -48,6 +48,7 @@ defmodule Datumo.WebTest do
     assert Map.keys(fields) == ["book_id"]
 
     assert Enum.map(index["views"], & &1["slug"]) == [
+             "loan",
              "my-loans",
              "my-loans-by-id",
              "shelfs-books"
@@ -117,6 +118,7 @@ defmodule Datumo.WebTest do
     assert Map.keys(spec["paths"]) ==
              [
                "/commands/borrow-book",
+               "/views/loan",
                "/views/my-loans",
                "/views/my-loans-by-id",
                "/views/shelfs-books"
@@ -165,5 +167,18 @@ defmodule Datumo.WebTest do
     assert conn.resp_body =~ ~s("telemetry":false)
     assert conn.resp_body =~ ~s(integrity="sha384-)
     assert conn.resp_body =~ "<title>Entry · API</title>"
+  end
+
+  test "a view of one record: 404 for one the actor may not see, as for a missing one" do
+    conn = post_json("/commands/borrow-book", %{book_id: "b1"}, "ana")
+    [%{"data" => %{"loan_id" => loan}}] = body(conn)["events"]
+
+    get = fn member, id ->
+      conn(:get, "/views/loan?loan_id=#{id}") |> put_req_header("x-member", member) |> call()
+    end
+
+    assert get.("ana", loan).status == 200
+    assert get.("bea", loan).status == 404
+    assert get.("ana", "nope").status == 404
   end
 end
