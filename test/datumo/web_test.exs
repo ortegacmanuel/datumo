@@ -88,4 +88,56 @@ defmodule Datumo.WebTest do
     assert conn.status == 200
     assert body(conn) == ["b1"]
   end
+
+  test "the OpenAPI: bodies without the server's fields, the scenarios' errors, the security" do
+    opts =
+      Datumo.Web.init(
+        model: Datumo.EntryTest.Model,
+        openapi: [
+          version: "1",
+          security_schemes: %{
+            "member" => %{"type" => "apiKey", "in" => "header", "name" => "x-member"}
+          }
+        ]
+      )
+
+    conn = Datumo.Web.call(%{conn(:get, "/openapi.json") | script_name: ["api"]}, opts)
+    assert conn.status == 200
+    spec = body(conn)
+
+    assert spec["openapi"] == "3.1.0"
+    assert spec["info"] == %{"title" => "Entry", "version" => "1"}
+    assert spec["servers"] == [%{"url" => "/api"}]
+
+    assert Map.keys(spec["paths"]) ==
+             ["/commands/borrow-book", "/views/my-loans", "/views/shelfs-books"]
+
+    borrow = spec["paths"]["/commands/borrow-book"]["post"]
+    schema = borrow["requestBody"]["content"]["application/json"]["schema"]
+    assert schema["properties"] == %{"book_id" => %{"type" => "string"}}
+    assert schema["required"] == ["book_id"]
+    assert borrow["security"] == [%{"member" => []}]
+    assert borrow["x-datumo-access"] == "member"
+
+    events = borrow["responses"]["200"]["content"]["application/json"]["schema"]
+
+    assert events["properties"]["events"]["items"]["properties"]["type"] == %{
+             "const" => "BookLent"
+           }
+
+    shelf = spec["paths"]["/views/shelfs-books"]["get"]
+    refute Map.has_key?(shelf, "security")
+    refute Map.has_key?(shelf["responses"], "401")
+  end
+
+  test "the OpenAPI of a model with scenarios lists their errors" do
+    spec = Datumo.Web.OpenAPI.spec(Datumo.EntryTest.Model)
+    assert get_in(spec, ["components", "securitySchemes"]) == nil
+    assert spec["servers"] == [%{"url" => "/"}]
+
+    conflict = spec["paths"]["/commands/borrow-book"]["post"]["responses"]["409"]
+
+    assert conflict["content"]["application/json"]["schema"]["properties"]["error"]["enum"] ==
+             ["unknown_book"]
+  end
 end

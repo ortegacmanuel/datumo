@@ -20,6 +20,10 @@ if Code.ensure_loaded?(Plug) do
         `access`.
       * `POST /commands/<slug>` — a JSON body of params →
         `Model.execute/3`.
+      * `GET /openapi.json` — the OpenAPI 3.1 description of these routes
+        (`Datumo.Web.OpenAPI`). Its options go in `openapi:`, e.g.
+        `openapi: [version: "1", security_schemes: %{"bearer" => %{"type" =>
+        "http", "scheme" => "bearer"}}]`.
       * `GET /views/<slug>?…` — query params → `Model.read/3`. The read model
         turns them into its args with `args/1` when it has one; otherwise its
         args are the params (string keys), or `nil` when there are none.
@@ -80,7 +84,12 @@ if Code.ensure_loaded?(Plug) do
           Map.put(acc, slug, slice)
         end)
 
-      %{model: model, identity: model.__datumo_identity__(), slices: by_slug}
+      %{
+        model: model,
+        identity: model.__datumo_identity__(),
+        slices: by_slug,
+        openapi: Keyword.get(opts, :openapi, [])
+      }
     end
 
     @impl true
@@ -89,6 +98,7 @@ if Code.ensure_loaded?(Plug) do
 
       case {conn.method, conn.path_info} do
         {"GET", []} -> json(conn, 200, index(opts))
+        {"GET", ["openapi.json"]} -> json(conn, 200, openapi(conn, opts))
         {"POST", ["commands", slug]} -> command(conn, opts, slug)
         {"GET", ["views", slug]} -> view(conn, opts, slug)
         _ -> json(conn, 404, %{error: "not_found"})
@@ -136,6 +146,11 @@ if Code.ensure_loaded?(Plug) do
       else
         :error -> json(conn, 404, %{error: "unknown_slice"})
       end
+    end
+
+    defp openapi(conn, opts) do
+      server = "/" <> Enum.join(conn.script_name, "/")
+      Datumo.Web.OpenAPI.spec(opts.model, Keyword.put_new(opts.openapi, :server, server))
     end
 
     defp slice(opts, slug, type) do

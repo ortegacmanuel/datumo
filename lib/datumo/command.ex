@@ -63,6 +63,9 @@ defmodule Datumo.Command do
       @doc false
       def __datumo_generated__, do: unquote(generated)
 
+      @doc false
+      def __datumo_optional__, do: unquote(optional)
+
       defoverridable changeset: 2
     end
   end

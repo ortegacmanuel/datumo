@@ -77,6 +77,17 @@ defmodule Datumo.EntryTest.Shelf do
   def args(params), do: params |> Map.get("limit", "10") |> String.to_integer()
 end
 
+defmodule Datumo.EntryTest.BorrowScenarios do
+  use Datumo.Model.Scenarios, slice: "Borrow book"
+
+  alias Datumo.EntryTest.Borrow
+
+  scenario "A book never added can't be borrowed" do
+    decide %Borrow{loan_id: "l1", book_id: "b9", member_id: "m1"}
+    expect {:error, :unknown_book}
+  end
+end
+
 defmodule Datumo.EntryTest.Identity do
   @behaviour Datumo.Identity
 
@@ -112,6 +123,7 @@ defmodule Datumo.EntryTest.Model do
       command EntryTest.Borrow
       decider EntryTest.Decider
       produces Lending.BookLent
+      scenarios EntryTest.BorrowScenarios
       access(:member)
     end
 

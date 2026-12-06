@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.12 (2026-12-06)
+
+- `Datumo.Web.OpenAPI`: the OpenAPI 3.1 description of a model's routes,
+  built from the model, served by `Datumo.Web` at `GET /openapi.json`. A
+  command's body is its fields with their Ecto types, required unless
+  `optional:`, without the fields the server fills; its 200 lists the events
+  its slice produces; its 409 lists the reasons its scenarios expect. Each
+  operation says its `access` (`x-datumo-access`); `openapi:
+  [security_schemes: …]` on `Datumo.Web` puts the schemes on every
+  non-public operation. A view's query and answer are free-form.
+- `Datumo.Command` exports its `optional:` fields (`__datumo_optional__/0`).
+
 ## 0.7.11 (2026-12-06)
 
 - `Datumo.Web`: the model over HTTP, as JSON. A Plug, forwarded to from a
