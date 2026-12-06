@@ -22,8 +22,10 @@ defmodule Datumo.Entry do
 
   Results: `{:ok, events}` / the view; `{:error, :unknown_slice}`,
   `{:error, :forbidden}`, `{:error, %Ecto.Changeset{}}` for params that don't
-  make a command, or the decider's `{:error, reason}`. A view's errors are
-  `{:error, :unknown_slice}` and `{:error, :forbidden}`; otherwise `read/6`
+  make a command, `{:error, :store_unavailable}` when the store can't be
+  reached (logged), or the decider's `{:error, reason}`. A view's errors are
+  `{:error, :unknown_slice}`, `{:error, :forbidden}` and
+  `{:error, :store_unavailable}`; otherwise `read/6`
   returns the view itself, as `Datumo.StateView.read/3` does.
 
   `:store` is a store, an MFA that returns one (`{Library.Application,
@@ -39,17 +41,21 @@ defmodule Datumo.Entry do
   def execute(%Datumo.Model{} = model, store, identity, name, params, actor) do
     with {:ok, slice} <- find(model, name, :state_change),
          :ok <- authorize(identity, slice, actor),
-         {:ok, command} <- command(slice.command.module, params, actor) do
-      Datumo.Decide.execute(resolve_store(store), slice.decider, command,
-        metadata: metadata(identity, slice, actor)
-      )
+         {:ok, command} <- command(slice.command.module, params, actor),
+         {:ok, store} <- resolve_store(store) do
+      with_store(name, fn ->
+        Datumo.Decide.execute(store, slice.decider, command,
+          metadata: metadata(identity, slice, actor)
+        )
+      end)
     end
   end
 
   @doc "Reads the state view named `name`. See the moduledoc."
   def read(%Datumo.Model{} = model, store, identity, name, args, actor) do
     with {:ok, slice} <- find(model, name, :state_view),
-         :ok <- authorize(identity, slice, actor) do
+         :ok <- authorize(identity, slice, actor),
+         {:ok, store} <- resolve_store(store) do
       read_model = slice.read_model.module
 
       args =
@@ -57,7 +63,7 @@ defmodule Datumo.Entry do
           do: Map.merge(args || %{}, read_model.scope(actor)),
           else: args
 
-      Datumo.StateView.read(resolve_store(store), read_model, args)
+      with_store(name, fn -> Datumo.StateView.read(store, read_model, args) end)
     end
   end
 
@@ -125,10 +131,33 @@ defmodule Datumo.Entry do
       else: nil
   end
 
-  defp resolve_store({module, function, args}) when is_atom(module) and is_atom(function),
-    do: apply(module, function, args)
-
-  defp resolve_store(store) when is_function(store, 0), do: store.()
   defp resolve_store(nil), do: raise(ArgumentError, "the model names no `store:`")
-  defp resolve_store(store), do: store
+
+  defp resolve_store(store) do
+    case store do
+      {module, function, args} when is_atom(module) and is_atom(function) ->
+        {:ok, apply(module, function, args)}
+
+      fun when is_function(fun, 0) ->
+        {:ok, fun.()}
+
+      store ->
+        {:ok, store}
+    end
+  rescue
+    e in RuntimeError ->
+      Logger.error("the store isn't reachable: #{Exception.message(e)}")
+      {:error, :store_unavailable}
+  end
+
+  # A store process that is down (the ledger restarting, the disk gone) exits
+  # the caller; the caller gets an error instead. A decider or a read model
+  # that raises still raises: that's a bug, not the store.
+  defp with_store(name, fun) do
+    fun.()
+  catch
+    :exit, reason ->
+      Logger.error("#{inspect(name)}: the store isn't reachable: #{inspect(reason)}")
+      {:error, :store_unavailable}
+  end
 end

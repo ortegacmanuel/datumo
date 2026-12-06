@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.10 (2026-12-06)
+
+- `Model.execute/3` and `Model.read/3` return `{:error, :store_unavailable}`
+  (and log why) when the store can't be reached: the model's `store:` raises
+  while resolving it (FACT still booting), or the store's process exits
+  during the call. Before, the caller crashed. A decider or read model that
+  raises still raises.
+
 ## 0.7.9 (2026-12-06)
 
 ### Added

@@ -100,6 +100,37 @@ defmodule Datumo.EntryTest.Model do
   end
 end
 
+defmodule Datumo.EntryTest.Boom do
+  def store, do: raise("the FACT database \"x\" did not start in time")
+end
+
+defmodule Datumo.EntryTest.BootingModel do
+  use Datumo.Model,
+    name: "Entry, booting",
+    store: {Datumo.EntryTest.Boom, :store, []},
+    identity: Datumo.EntryTest.Identity
+
+  alias Datumo.EntryTest
+  alias Datumo.Lending
+
+  produced_elsewhere [Lending.BookAdded]
+
+  chapter "Lending" do
+    state_change "Borrow book" do
+      command EntryTest.Borrow
+      decider EntryTest.Decider
+      produces Lending.BookLent
+      access(:member)
+    end
+
+    state_view "My loans" do
+      read_model EntryTest.MyLoans
+      reads [Lending.BookLent]
+      access(:member)
+    end
+  end
+end
+
 defmodule Datumo.EntryTest do
   use ExUnit.Case, async: true
 
@@ -224,5 +255,25 @@ defmodule Datumo.EntryTest do
 
     assert [{"My loans", message}] = Datumo.Model.diff(model, reference)
     assert message =~ "access is :member in the model, :admin in the reference"
+  end
+
+  test "a store that isn't up is an error, not a crash" do
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert Datumo.EntryTest.BootingModel.execute("Borrow book", %{"book_id" => "b1"}, @ana) ==
+               {:error, :store_unavailable}
+
+      assert Datumo.EntryTest.BootingModel.read("My loans", %{}, @ana) ==
+               {:error, :store_unavailable}
+
+      dead = spawn(fn -> :ok end)
+      ref = Process.monitor(dead)
+      assert_receive {:DOWN, ^ref, _, _, _}
+      Process.put(:entry_store, {Datumo.Store.Memory, dead})
+
+      assert Model.execute("Borrow book", %{"book_id" => "b1"}, @ana) ==
+               {:error, :store_unavailable}
+
+      assert Model.read("My loans", %{}, @ana) == {:error, :store_unavailable}
+    end)
   end
 end
