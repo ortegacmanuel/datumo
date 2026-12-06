@@ -2,8 +2,8 @@ defmodule Datumo.Rules.SliceContract do
   @moduledoc """
   A slice's `decider.ex` or `read_model.ex` defines only the contract's
   functions: `query`, `append_condition`, `initial_state`, `apply_event`,
-  `execute`, `next_query`, `project`, and a read model's `scope` (see
-  `Datumo.Identity`). Anything else is logic that
+  `execute`, `next_query`, `project`, a read model's `scope` (see
+  `Datumo.Identity`) and `args` (see `Datumo.Web`). Anything else is logic that
   `Datumo.Decide` and `Datumo.StateView` don't see and the board doesn't
   describe; it belongs in the event, the command or a domain module.
 
@@ -13,7 +13,7 @@ defmodule Datumo.Rules.SliceContract do
 
   alias Datumo.Rules
 
-  @contract ~w(query append_condition initial_state apply_event execute next_query project scope)
+  @contract ~w(query append_condition initial_state apply_event execute next_query project scope args)
 
   @impl true
   def name, do: :slice_contract

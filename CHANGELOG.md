@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.11 (2026-12-06)
+
+- `Datumo.Web`: the model over HTTP, as JSON. A Plug, forwarded to from a
+  Phoenix router (`forward "/api", Datumo.Web, model: MyApp.Model`) or served
+  by Bandit (`{Datumo.Web, model: MyApp.Model, port: 4001}`). `GET /` lists
+  the callable slices, each command with the fields a caller may send;
+  `POST /commands/<slug>` and `GET /views/<slug>` go through the model's
+  entry point, so a request is checked as a screen is. Slices without
+  `access` aren't exposed. `plug` and `bandit` are optional dependencies:
+  without `plug` the module isn't compiled.
+- `Datumo.Identity` gains the optional `identify(conn)`: the actor from a
+  request, or `nil` (only `:public` slices answer). A request is never
+  `:system`.
+- `Datumo.StateView` declares the optional `scope/1` and `args/1` (a request's
+  query params as the read model's args); the `:slice_contract` rule allows
+  `args`. A read model that defines `scope/1` with other `@impl true`
+  callbacks now wants `@impl true` on it too.
+
 ## 0.7.10 (2026-12-06)
 
 - `Model.execute/3` and `Model.read/3` return `{:error, :store_unavailable}`

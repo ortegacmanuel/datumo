@@ -358,6 +358,9 @@ defmodule Datumo.Model do
       @doc "The model as data."
       def __datumo_model__, do: unquote(Macro.escape(model))
 
+      @doc false
+      def __datumo_identity__, do: unquote(identity)
+
       @doc """
       Decides the state change `slice` with `params`, on behalf of `actor`.
       See `Datumo.Entry.execute/6`.

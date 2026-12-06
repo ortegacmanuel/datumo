@@ -58,5 +58,13 @@ defmodule Datumo.Identity do
   """
   @callback audit(actor()) :: map()
 
-  @optional_callbacks audit: 1
+  @doc """
+  Who a web request is (`Datumo.Web`): the actor, or `nil` when the request
+  says no one (only `:public` slices answer it). Check the session, the
+  token, the signature here: Datumo doesn't. Never return `:system`.
+  Optional; without it, every request is anonymous.
+  """
+  @callback identify(conn :: term()) :: actor() | nil
+
+  @optional_callbacks audit: 1, identify: 1
 end

@@ -1,0 +1,91 @@
+defmodule Datumo.WebTest do
+  use ExUnit.Case, async: true
+
+  import Plug.Test
+  import Plug.Conn
+
+  alias Datumo.Lending.BookAdded
+
+  @opts Datumo.Web.init(model: Datumo.EntryTest.Model)
+
+  setup do
+    {:ok, store} = Datumo.Store.Memory.start_link()
+    Process.put(:entry_store, store)
+
+    for book <- ["b1", "b2"] do
+      {:ok, _} =
+        Datumo.Store.append(store, [Datumo.Event.to_event(%BookAdded{book_id: book})], {:none, 0})
+    end
+
+    :ok
+  end
+
+  defp call(conn), do: Datumo.Web.call(conn, @opts)
+  defp body(conn), do: Jason.decode!(conn.resp_body)
+
+  defp post_json(path, params, member) do
+    conn(:post, path, Jason.encode!(params))
+    |> put_req_header("content-type", "application/json")
+    |> then(&if(member, do: put_req_header(&1, "x-member", member), else: &1))
+    |> call()
+  end
+
+  test "slugs: lower case, ASCII, apostrophes dropped" do
+    assert Datumo.Web.slug("Member's loans") == "members-loans"
+
+    assert Datumo.Web.slug("Añadir un productor a mi cartera") ==
+             "anadir-un-productor-a-mi-cartera"
+  end
+
+  test "the index lists what can be called, without the fields the server fills" do
+    conn = call(conn(:get, "/"))
+    assert conn.status == 200
+    index = body(conn)
+
+    assert [%{"slug" => "borrow-book", "access" => "member", "fields" => fields}] =
+             index["commands"]
+
+    assert Map.keys(fields) == ["book_id"]
+    assert Enum.map(index["views"], & &1["slug"]) == ["my-loans", "shelfs-books"]
+  end
+
+  test "a command: the actor from the request, the events back" do
+    conn = post_json("/commands/borrow-book", %{book_id: "b1", member_id: "forged"}, "ana")
+
+    assert conn.status == 200
+    assert [%{"type" => "BookLent", "data" => %{"member_id" => "ana"}}] = body(conn)["events"]
+  end
+
+  test "status codes" do
+    assert post_json("/commands/borrow-book", %{book_id: "b1"}, nil).status == 401
+    assert post_json("/commands/nope", %{}, "ana").status == 404
+    assert post_json("/commands/my-loans", %{}, "ana").status == 404
+    assert post_json("/commands/borrow-book-undeclared", %{}, "ana").status == 404
+
+    conn = post_json("/commands/borrow-book", %{}, "ana")
+    assert conn.status == 422
+    assert body(conn)["errors"]["book_id"] == ["can't be blank"]
+
+    assert post_json("/commands/borrow-book", %{book_id: "b1"}, "ana").status == 200
+    conn = post_json("/commands/borrow-book", %{book_id: "b1"}, "bea")
+    assert conn.status == 409
+    assert body(conn) == %{"error" => "book_already_lent"}
+  end
+
+  test "a view: scoped by the actor; args from the query string" do
+    post_json("/commands/borrow-book", %{book_id: "b1"}, "ana")
+    post_json("/commands/borrow-book", %{book_id: "b2"}, "bea")
+
+    conn =
+      conn(:get, "/views/my-loans?member_id=bea") |> put_req_header("x-member", "ana") |> call()
+
+    assert conn.status == 200
+    assert [%{"book_id" => "b1"}] = body(conn)
+
+    assert call(conn(:get, "/views/my-loans")).status == 401
+
+    conn = call(conn(:get, "/views/shelfs-books?limit=1"))
+    assert conn.status == 200
+    assert body(conn) == ["b1"]
+  end
+end
