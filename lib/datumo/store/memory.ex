@@ -73,7 +73,7 @@ defmodule Datumo.Store.Memory do
       "event_type" => event.type,
       "event_tags" => Map.get(event, :tags, []),
       "event_data" => event |> Map.get(:data, %{}) |> Jason.encode!() |> Jason.decode!(),
-      "event_metadata" => %{},
+      "event_metadata" => event |> Map.get(:metadata, %{}) |> Jason.encode!() |> Jason.decode!(),
       "store_position" => position,
       "store_timestamp" => System.os_time(:microsecond)
     }

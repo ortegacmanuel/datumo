@@ -60,6 +60,23 @@ defmodule Datumo.Model do
       `expect` names events the slice produces, `given` events some slice
       produces (or `produced_elsewhere`), each name once.
 
+  ## The entry point
+
+  Declared with a store and an identity, the model is how the app runs its
+  slices from outside them:
+
+      use Datumo.Model,
+        name: "Lending library",
+        store: {Library.Application, :fact_db, []},
+        identity: Library.Identity
+
+      Library.Model.execute("Lend book", params, member)
+      Library.Model.read("Catalogue", args, member)
+
+  Each slice says who may call it with `access` (`access :member`,
+  `access :public`); a slice without `access` can't be called this way. See
+  `Datumo.Entry` and `Datumo.Identity`.
+
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
 
@@ -117,7 +134,8 @@ defmodule Datumo.Model do
               processor: nil,
               todo: nil,
               scenarios: nil,
-              scenarios_module: nil
+              scenarios_module: nil,
+              access: nil
 
     @type t :: %__MODULE__{}
   end
@@ -158,6 +176,7 @@ defmodule Datumo.Model do
     processor: 2,
     todo: 1,
     scenarios: 1,
+    access: 1,
     produced_elsewhere: 1,
     # Datumo.Model.Scenarios
     scenario: 2,
@@ -199,10 +218,13 @@ defmodule Datumo.Model do
           processor: 2,
           todo: 1,
           scenarios: 1,
+          access: 1,
           produced_elsewhere: 1
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
+      @datumo_store Keyword.get(unquote(opts), :store)
+      @datumo_identity Keyword.get(unquote(opts), :identity)
       Module.register_attribute(__MODULE__, :datumo_chapters, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
       @datumo_chapter nil
@@ -275,6 +297,15 @@ defmodule Datumo.Model do
   defmacro scenarios(module), do: put(:scenarios_module, module)
 
   @doc """
+  Who may call the slice through the model's entry point (`execute/3`,
+  `read/3`): `:public`, or a name the app's identity module knows
+  (`access :member`), checked with its `allowed?/2`. A slice without `access`
+  can't be called that way. An automation has none: it acts as `:system`.
+  See `Datumo.Identity`.
+  """
+  defmacro access(name), do: put(:access, name)
+
+  @doc """
   Events views read whose producing slice isn't in the model yet. While an app
   moves into the model slice by slice, this list says what's still outside;
   it should only shrink.
@@ -320,9 +351,42 @@ defmodule Datumo.Model do
             Enum.map_join(problems, "\n", &("  * " <> &1))
     end
 
+    store = Module.get_attribute(env.module, :datumo_store)
+    identity = Module.get_attribute(env.module, :datumo_identity)
+
     quote do
       @doc "The model as data."
       def __datumo_model__, do: unquote(Macro.escape(model))
+
+      @doc """
+      Decides the state change `slice` with `params`, on behalf of `actor`.
+      See `Datumo.Entry.execute/6`.
+      """
+      def execute(slice, params, actor),
+        do:
+          Datumo.Entry.execute(
+            __datumo_model__(),
+            unquote(Macro.escape(store)),
+            unquote(identity),
+            slice,
+            params,
+            actor
+          )
+
+      @doc """
+      Reads the state view `view` with `args`, on behalf of `actor`.
+      See `Datumo.Entry.read/6`.
+      """
+      def read(view, args, actor),
+        do:
+          Datumo.Entry.read(
+            __datumo_model__(),
+            unquote(Macro.escape(store)),
+            unquote(identity),
+            view,
+            args,
+            actor
+          )
     end
   end
 
@@ -554,18 +618,23 @@ defmodule Datumo.Model do
 
   defp shape_problems(%Slice{type: :state_change} = s) do
     missing(s, [:command, :decider, :produces]) ++
-      extra(s, [:read_model, :reads, :processor, :todo])
+      extra(s, [:read_model, :reads, :processor, :todo]) ++ access_problems(s)
   end
 
   defp shape_problems(%Slice{type: :state_view} = s) do
     missing(s, [:read_model, :reads]) ++
-      extra(s, [:command, :decider, :produces, :processor, :todo])
+      extra(s, [:command, :decider, :produces, :processor, :todo]) ++ access_problems(s)
   end
 
   defp shape_problems(%Slice{type: :automation} = s) do
     missing(s, [:processor, :todo, :command, :decider, :produces]) ++
-      extra(s, [:read_model, :reads])
+      extra(s, [:read_model, :reads, :access])
   end
+
+  defp access_problems(%Slice{access: access}) when is_nil(access) or is_atom(access), do: []
+
+  defp access_problems(%Slice{access: access}),
+    do: ["`access` is a name (an atom), not #{inspect(access)}"]
 
   defp missing(slice, keys) do
     for key <- keys,
@@ -674,7 +743,8 @@ defmodule Datumo.Model do
       same("read model", name(c.read_model), name(r.read_model)),
       same("reads", Enum.sort(c.reads), Enum.sort(r.reads)),
       same("processor", name(c.processor), name(r.processor)),
-      same("todo", c.todo, r.todo)
+      same("todo", c.todo, r.todo),
+      if(r.access, do: same("access", c.access, r.access))
     ]
     |> Enum.reject(&is_nil/1)
     |> Kernel.++(tag_differences(c.produces, r.produces))
@@ -767,6 +837,7 @@ defmodule Datumo.Model do
     |> put_some("processor", element_to_map(s.processor))
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
     |> put_some("scenarios_module", module_name(s.scenarios_module))
+    |> put_some("access", s.access && to_string(s.access))
     |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
   end
 
@@ -828,7 +899,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios),
+      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios access),
       "a slice"
     )
 
@@ -849,7 +920,8 @@ defmodule Datumo.Model do
       processor: element_from_map(map["processor"]),
       todo: if(map["todo"] == false, do: :none, else: map["todo"]),
       scenarios_module: module_from_name(map["scenarios_module"]),
-      scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1)
+      scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1),
+      access: map["access"] && String.to_atom(map["access"])
     }
   end
 

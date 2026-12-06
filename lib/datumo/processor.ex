@@ -442,7 +442,10 @@ defmodule Datumo.Processor do
         else: processor.work(row)
 
     with {:ok, command} <- result,
-         {:ok, _events} <- Datumo.Decide.execute(store, automation.decider, command) do
+         {:ok, _events} <-
+           Datumo.Decide.execute(store, automation.decider, command,
+             metadata: %{"actor" => "system", "slice" => automation.name}
+           ) do
       :ok
     else
       {:error, reason} -> {:error, reason}

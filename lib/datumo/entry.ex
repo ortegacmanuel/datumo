@@ -1,0 +1,134 @@
+defmodule Datumo.Entry do
+  @moduledoc """
+  The model's entry point: how anything outside a slice — a screen, a
+  transport, a script — runs one. A model declared with `store:` and
+  `identity:` gets `execute/3` and `read/3`, which call this module:
+
+      Library.Model.execute("Lend book", %{"book_id" => id}, member)
+      Library.Model.read("Catalogue", %{}, member)
+
+  Every caller goes through the same steps, so a screen and a web request
+  are checked alike:
+
+    1. the slice is found by its name (the board's title);
+    2. its `access` is checked against the actor (see `Datumo.Identity`);
+    3. for a state change, the command is built from `params` **without** the
+       fields it declares `generated:`, which come from its `generated(actor)`
+       instead (see `Datumo.Command`); for a view, the read model's
+       `scope(actor)`, when it has one, overrides `args`;
+    4. the decider decides (`Datumo.Decide`), and every event it writes carries
+       in its metadata the actor (`audit/1`), the slice and a correlation id;
+       or the view is read (`Datumo.StateView`).
+
+  Results: `{:ok, events}` / the view; `{:error, :unknown_slice}`,
+  `{:error, :forbidden}`, `{:error, %Ecto.Changeset{}}` for params that don't
+  make a command, or the decider's `{:error, reason}`. A view's errors are
+  `{:error, :unknown_slice}` and `{:error, :forbidden}`; otherwise `read/6`
+  returns the view itself, as `Datumo.StateView.read/3` does.
+
+  `:store` is a store, an MFA that returns one (`{Library.Application,
+  :fact_db, []}`: the store may still be booting when the model compiles), or
+  a function of arity 0.
+  """
+
+  require Logger
+
+  alias Datumo.Model.Slice
+
+  @doc "Decides the state change named `name`. See the moduledoc."
+  def execute(%Datumo.Model{} = model, store, identity, name, params, actor) do
+    with {:ok, slice} <- find(model, name, :state_change),
+         :ok <- authorize(identity, slice, actor),
+         {:ok, command} <- command(slice.command.module, params, actor) do
+      Datumo.Decide.execute(resolve_store(store), slice.decider, command,
+        metadata: metadata(identity, slice, actor)
+      )
+    end
+  end
+
+  @doc "Reads the state view named `name`. See the moduledoc."
+  def read(%Datumo.Model{} = model, store, identity, name, args, actor) do
+    with {:ok, slice} <- find(model, name, :state_view),
+         :ok <- authorize(identity, slice, actor) do
+      read_model = slice.read_model.module
+
+      args =
+        if function_exported?(read_model, :scope, 1),
+          do: Map.merge(args || %{}, read_model.scope(actor)),
+          else: args
+
+      Datumo.StateView.read(resolve_store(store), read_model, args)
+    end
+  end
+
+  @doc """
+  Builds `module`'s command from untrusted `params` for `actor`: the fields
+  the command declares `generated:` are dropped from `params` and come from
+  `module.generated(actor)`.
+  """
+  def command(module, params, actor) do
+    Code.ensure_loaded!(module)
+
+    generated_fields =
+      if function_exported?(module, :__datumo_generated__, 0),
+        do: module.__datumo_generated__(),
+        else: []
+
+    params = Map.drop(params || %{}, generated_fields ++ Enum.map(generated_fields, &to_string/1))
+
+    generated =
+      if function_exported?(module, :generated, 1),
+        do: module.generated(actor),
+        else: %{}
+
+    module.new(params, generated)
+  end
+
+  defp find(model, name, type) do
+    case Enum.find(Datumo.Model.slices(model), fn {_, s} -> s.name == name end) do
+      {_chapter, %Slice{type: ^type} = slice} -> {:ok, slice}
+      _ -> {:error, :unknown_slice}
+    end
+  end
+
+  defp authorize(_identity, _slice, :system), do: :ok
+  defp authorize(_identity, %Slice{access: :public}, _actor), do: :ok
+
+  defp authorize(_identity, %Slice{access: nil, name: name}, _actor) do
+    Logger.warning("#{inspect(name)} declares no `access`: it can't be called from outside")
+    {:error, :forbidden}
+  end
+
+  defp authorize(nil, %Slice{name: name}, _actor) do
+    Logger.warning("#{inspect(name)}: the model names no `identity:` to check its access")
+    {:error, :forbidden}
+  end
+
+  defp authorize(identity, %Slice{access: access}, actor) do
+    if identity.allowed?(actor, access), do: :ok, else: {:error, :forbidden}
+  end
+
+  @doc false
+  def metadata(identity, %Slice{name: name}, actor) do
+    %{
+      "actor" => audit(identity, actor),
+      "slice" => name,
+      "correlation_id" => Ecto.UUID.generate()
+    }
+  end
+
+  defp audit(_identity, :system), do: "system"
+
+  defp audit(identity, actor) do
+    if identity && function_exported?(identity, :audit, 1),
+      do: identity.audit(actor),
+      else: nil
+  end
+
+  defp resolve_store({module, function, args}) when is_atom(module) and is_atom(function),
+    do: apply(module, function, args)
+
+  defp resolve_store(store) when is_function(store, 0), do: store.()
+  defp resolve_store(nil), do: raise(ArgumentError, "the model names no `store:`")
+  defp resolve_store(store), do: store
+end

@@ -18,7 +18,8 @@ defmodule Datumo.Store do
     (string keys, as JSON gives them back), `"event_metadata"` and
     `"store_position"`. It sees every event whose append has returned.
   * `append/3` writes the events (`%{type:, data:, tags:}`, what
-    `Datumo.Event.to_event/1` gives) all or nothing, **only if** no event
+    `Datumo.Event.to_event/1` gives, plus an optional `metadata:` map that
+    comes back as `"event_metadata"`) all or nothing, **only if** no event
     selected by the condition's query was written after the condition's
     position. It returns the position of the last event written,
     `{:error, :conflict}` when the condition fails, `{:error, :retry}` when the
@@ -34,7 +35,12 @@ defmodule Datumo.Store do
 
   @type t :: String.t() | {module(), term()}
   @type record :: %{required(String.t()) => term()}
-  @type event :: %{type: String.t(), data: map(), tags: [String.t()]}
+  @type event :: %{
+          required(:type) => String.t(),
+          required(:data) => map(),
+          required(:tags) => [String.t()],
+          optional(:metadata) => map()
+        }
   @type condition :: {Datumo.Query.t(), non_neg_integer()}
 
   @callback read(ref :: term(), Datumo.Query.t()) :: [record()]

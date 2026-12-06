@@ -50,14 +50,23 @@ defmodule Datumo.Decide do
 
   @max_retries 3
 
+  @doc """
+  Decides `cmd` with `decider` and appends the events. Options:
+
+    * `:metadata` — a JSON-able map stored with each event written
+      (`"event_metadata"` when read back). `Datumo.Entry` puts who caused
+      them there; `Datumo.Processor` puts the automation.
+    * `:extra_tags`, `:retries`.
+  """
   def execute(db, decider, cmd, opts \\ []) do
     extra_tags = Keyword.get(opts, :extra_tags, [])
     retries = Keyword.get(opts, :retries, @max_retries)
+    metadata = Keyword.get(opts, :metadata)
 
-    do_execute(db, decider, cmd, extra_tags, retries)
+    do_execute(db, decider, cmd, {extra_tags, metadata}, retries)
   end
 
-  defp do_execute(db, decider, cmd, extra_tags, retries) do
+  defp do_execute(db, decider, cmd, {extra_tags, metadata} = extra, retries) do
     {state, last_position, follow_ups} = read_and_fold(db, decider, cmd)
 
     case decider.execute(cmd, state) do
@@ -66,6 +75,7 @@ defmodule Datumo.Decide do
           events
           |> Enum.map(&Datumo.Event.to_event/1)
           |> append_extra_tags(extra_tags)
+          |> with_metadata(metadata)
 
         condition =
           {Datumo.Query.join(List.wrap(decider.append_condition(cmd)) ++ follow_ups),
@@ -77,14 +87,14 @@ defmodule Datumo.Decide do
 
           {:error, :conflict} when retries > 0 ->
             Logger.debug("concurrency conflict, retrying (#{retries} left)")
-            do_execute(db, decider, cmd, extra_tags, retries - 1)
+            do_execute(db, decider, cmd, extra, retries - 1)
 
           {:error, :retry} when retries > 0 ->
             Logger.warning(
               "the store couldn't check the condition in time, retrying (#{retries} left)"
             )
 
-            do_execute(db, decider, cmd, extra_tags, retries - 1)
+            do_execute(db, decider, cmd, extra, retries - 1)
 
           {:error, reason} ->
             {:error, reason}
@@ -145,6 +155,9 @@ defmodule Datumo.Decide do
         follow(read_fun, decider, events, MapSet.union(read, MapSet.new(items)))
     end
   end
+
+  defp with_metadata(events, nil), do: events
+  defp with_metadata(events, metadata), do: Enum.map(events, &Map.put(&1, :metadata, metadata))
 
   defp append_extra_tags(events, []), do: events
 

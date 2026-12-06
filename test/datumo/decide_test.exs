@@ -56,6 +56,25 @@ defmodule Datumo.DecideTest do
                  Datumo.Decide.execute(store, Decider, lend(book, "l2"))
       end
 
+      test "keeps the metadata it's given on each event", %{store: store} do
+        book = "b#{System.unique_integer([:positive])}"
+        add_book(store, book)
+
+        {:ok, _} =
+          Datumo.Decide.execute(store, Decider, lend(book, "l1"),
+            metadata: %{"actor" => %{"member_id" => "m1"}, "slice" => "Lend book"}
+          )
+
+        [lent] =
+          Datumo.Store.read(
+            store,
+            Datumo.Query.types(["BookLent"]) |> Datumo.Query.tags(["book:#{book}"])
+          )
+
+        assert %{"actor" => %{"member_id" => "m1"}, "slice" => "Lend book"} =
+                 lent["event_metadata"]
+      end
+
       test "ten concurrent loans of one book: exactly one wins", %{store: store} do
         book = "b#{System.unique_integer([:positive])}"
         add_book(store, book)

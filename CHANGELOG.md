@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.9 (2026-12-06)
+
+### Added
+
+- The model is the app's entry point. `use Datumo.Model, store: …,
+  identity: …` gives the model `execute(slice, params, actor)` and
+  `read(view, args, actor)` (`Datumo.Entry`): find the slice by its board
+  title, check its access, build the command, decide or read. A screen calls
+  the model the way a transport will, and both are checked alike.
+- `access` in the model: who may call a slice through the entry point
+  (`access :member`, `access :public`). A slice without it can't be called
+  that way. `mix datumo.validate` compares it with the reference when the
+  reference has it. Automations act as `:system`, which passes every check.
+- `Datumo.Identity`: the app's answer to "may this actor call this?"
+  (`allowed?/2`) and "what do the events say about who caused them?"
+  (`audit/1`). Datumo still doesn't authenticate.
+- `use Datumo.Command, generated: [...]` and the command's
+  `generated(actor)`: fields the server fills (ids, instants, the caller's
+  own id). Through the entry point they're never taken from the params.
+- A read model's `scope(actor)`: arguments that come from the caller and
+  override the request's. `:slice_contract` allows it.
+- `Datumo.Decide.execute/4` takes `metadata:`, stored with each event
+  (`"event_metadata"`). The entry point writes the actor (`audit/1`), the
+  slice and a correlation id; `Datumo.Processor` writes `"system"` and its
+  automation. `Datumo.Store.Memory` keeps metadata as FACT does.
+
+Nothing to change in an app: without `access`, `store:` or `identity:`
+everything works as before.
+
 ## 0.7.8 (2026-12-04)
 
 ### Changed
