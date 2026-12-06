@@ -458,7 +458,7 @@ defmodule Datumo.Model do
 
   defp resolve_scenarios(%Slice{scenarios_module: module} = slice) do
     with {:module, _} <- Code.ensure_compiled(module),
-         true <- function_exported?(module, :__datumo_scenarios__, 0) do
+         true <- Datumo.Exported.exported?(module, :__datumo_scenarios__, 0) do
       %{slice: owner, scenarios: metas} = module.__datumo_scenarios__()
       {scenarios, problems} = Enum.map_reduce(metas, [], &scenario(&1, &2, slice))
       names = Enum.map(scenarios, & &1.name)
@@ -575,7 +575,7 @@ defmodule Datumo.Model do
   defp kind_problems(_module, :module), do: []
 
   defp kind_problems(module, :struct) do
-    if function_exported?(module, :__struct__, 0),
+    if Datumo.Exported.exported?(module, :__struct__, 0),
       do: [],
       else: ["#{inspect(module)} isn't a struct"]
   end
@@ -597,7 +597,7 @@ defmodule Datumo.Model do
   defp event_tags(module) when is_atom(module) do
     impl = Module.concat(Datumo.Event, module)
 
-    if Code.ensure_loaded?(impl) and function_exported?(impl, :spec, 0),
+    if Code.ensure_loaded?(impl) and Datumo.Exported.exported?(impl, :spec, 0),
       do: impl.spec().tags |> Enum.map(&to_string/1) |> Enum.uniq() |> Enum.sort()
   end
 
@@ -611,7 +611,7 @@ defmodule Datumo.Model do
 
     with {:module, _} <- Code.ensure_compiled(module),
          {:module, _} <- Code.ensure_compiled(impl),
-         true <- function_exported?(impl, :spec, 0) do
+         true <- Datumo.Exported.exported?(impl, :spec, 0) do
       {impl.spec().type, problems}
     else
       _ ->

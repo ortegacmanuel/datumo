@@ -137,7 +137,7 @@ defmodule Datumo.Decide do
       end)
 
     new =
-      if function_exported?(decider, :next_query, 1),
+      if Datumo.Exported.exported?(decider, :next_query, 1),
         do:
           state |> decider.next_query() |> List.wrap() |> Enum.reject(&MapSet.member?(read, &1)),
         else: []

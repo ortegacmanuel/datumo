@@ -24,6 +24,12 @@ if Code.ensure_loaded?(Plug) do
         (`Datumo.Web.OpenAPI`). Its options go in `openapi:`, e.g.
         `openapi: [version: "1", security_schemes: %{"bearer" => %{"type" =>
         "http", "scheme" => "bearer"}}]`.
+      * `GET /docs` — only with `docs: true`: a page (Scalar) to read the
+        OpenAPI and send requests to the running system, through these same
+        routes and checks. It loads Scalar from jsDelivr, pinned and checked
+        with its SRI hash; requests go straight to this API (no Scalar proxy,
+        telemetry, cloud buttons or AI agent). Meant for development: turn it on where you want it
+        (`docs: Mix.env() == :dev`, or from config).
       * `GET /views/<slug>?…` — query params → `Model.read/3`. The read model
         turns them into its args with `args/1` when it has one; otherwise its
         args are the params (string keys), or `nil` when there are none.
@@ -88,7 +94,8 @@ if Code.ensure_loaded?(Plug) do
         model: model,
         identity: model.__datumo_identity__(),
         slices: by_slug,
-        openapi: Keyword.get(opts, :openapi, [])
+        openapi: Keyword.get(opts, :openapi, []),
+        docs: Keyword.get(opts, :docs, false)
       }
     end
 
@@ -99,6 +106,7 @@ if Code.ensure_loaded?(Plug) do
       case {conn.method, conn.path_info} do
         {"GET", []} -> json(conn, 200, index(opts))
         {"GET", ["openapi.json"]} -> json(conn, 200, openapi(conn, opts))
+        {"GET", ["docs"]} when opts.docs -> docs(conn, opts)
         {"POST", ["commands", slug]} -> command(conn, opts, slug)
         {"GET", ["views", slug]} -> view(conn, opts, slug)
         _ -> json(conn, 404, %{error: "not_found"})
@@ -153,6 +161,50 @@ if Code.ensure_loaded?(Plug) do
       Datumo.Web.OpenAPI.spec(opts.model, Keyword.put_new(opts.openapi, :server, server))
     end
 
+    # Scalar, pinned and checked (SRI): the page loads it from jsDelivr.
+    @scalar_version "1.87.0"
+    @scalar_src "https://cdn.jsdelivr.net/npm/@scalar/api-reference@#{@scalar_version}/dist/browser/standalone.js"
+    @scalar_sri "sha384-+sgZYb2eSTs2GLw3iFI0qYbCoogQntMNTpDj7r+JdL53zyrzVGjlh2zhF9SPmc7M"
+
+    defp docs(conn, opts) do
+      title = opts.model.__datumo_model__().name |> Plug.HTML.html_escape()
+      spec = "/" <> Enum.join(conn.script_name ++ ["openapi.json"], "/")
+
+      # Requests go straight from the page to this API: no proxy, no telemetry,
+      # none of Scalar's cloud buttons, AI agent or MCP, so a token typed in the
+      # page reaches only this server.
+      config =
+        Jason.encode!(%{
+          url: spec,
+          proxyUrl: "",
+          telemetry: false,
+          showDeveloperTools: "never",
+          agent: %{disabled: true},
+          mcp: %{disabled: true}
+        })
+
+      html = """
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>#{title} · API</title>
+      </head>
+      <body>
+        <div id="app"></div>
+        <script src="#{@scalar_src}" integrity="#{@scalar_sri}" crossorigin="anonymous"></script>
+        <script>Scalar.createApiReference("#app", #{config})</script>
+      </body>
+      </html>
+      """
+
+      conn
+      |> put_resp_content_type("text/html")
+      |> send_resp(200, html)
+      |> halt()
+    end
+
     defp slice(opts, slug, type) do
       case opts.slices[slug] do
         %Slice{type: ^type, access: access} = slice when not is_nil(access) -> {:ok, slice}
@@ -162,7 +214,7 @@ if Code.ensure_loaded?(Plug) do
 
     defp actor(conn, %{identity: identity}) do
       actor =
-        if identity && function_exported?(identity, :identify, 1),
+        if identity && Datumo.Exported.exported?(identity, :identify, 1),
           do: identity.identify(conn),
           else: nil
 
@@ -173,7 +225,7 @@ if Code.ensure_loaded?(Plug) do
       Code.ensure_loaded!(read_model)
 
       cond do
-        function_exported?(read_model, :args, 1) -> read_model.args(params)
+        Datumo.Exported.exported?(read_model, :args, 1) -> read_model.args(params)
         params == %{} -> nil
         true -> params
       end
@@ -204,7 +256,7 @@ if Code.ensure_loaded?(Plug) do
       Code.ensure_loaded!(module)
 
       generated =
-        if function_exported?(module, :__datumo_generated__, 0),
+        if Datumo.Exported.exported?(module, :__datumo_generated__, 0),
           do: module.__datumo_generated__(),
           else: []
 

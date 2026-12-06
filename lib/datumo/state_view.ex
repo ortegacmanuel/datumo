@@ -48,7 +48,7 @@ defmodule Datumo.StateView do
     {state, items} = follow(read, read_model, read.(first), MapSet.new(first))
 
     view =
-      if function_exported?(read_model, :project, 2),
+      if Datumo.Exported.exported?(read_model, :project, 2),
         do: read_model.project(state, args),
         else: state
 
@@ -59,7 +59,7 @@ defmodule Datumo.StateView do
     state = Enum.reduce(events, read_model.initial_state(), &read_model.apply_event(&2, &1))
 
     new =
-      if function_exported?(read_model, :next_query, 1),
+      if Datumo.Exported.exported?(read_model, :next_query, 1),
         do:
           state
           |> read_model.next_query()

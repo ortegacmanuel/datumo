@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.13 (2026-12-06)
+
+- **Fix (since 0.7.9): a view's `scope/1` could be skipped on its first
+  read.** Optional callbacks were checked with `function_exported?/3`, which
+  doesn't load the module; in an app started interactively (dev, test) the
+  first read of a view whose read model wasn't loaded yet used the caller's
+  args unscoped. The same check could miss `identify/1`, `audit/1`, a
+  command's `generated/1` or `generated:` fields, `args/1`, and processor
+  callbacks. Every optional callback is now checked after loading its module.
+  Releases preload every module, so they were less exposed; upgrade anyway.
+- `Datumo.Web` serves `GET /docs` with `docs: true`: a page (Scalar, pinned
+  and checked with its SRI hash, loaded from jsDelivr) to read the OpenAPI and
+  send requests to the running system. Off by default. Requests go straight
+  to the API: Scalar's proxy, telemetry, cloud toolbar, AI agent and MCP are
+  off, so a token typed in the page reaches only this server.
+
 ## 0.7.12 (2026-12-06)
 
 - `Datumo.Web.OpenAPI`: the OpenAPI 3.1 description of a model's routes,

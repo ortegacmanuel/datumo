@@ -140,4 +140,20 @@ defmodule Datumo.WebTest do
     assert conflict["content"]["application/json"]["schema"]["properties"]["error"]["enum"] ==
              ["unknown_book"]
   end
+
+  test "/docs: only when asked for; the page reads the spec where the API is mounted" do
+    assert call(conn(:get, "/docs")).status == 404
+
+    opts = Datumo.Web.init(model: Datumo.EntryTest.Model, docs: true)
+    conn = Datumo.Web.call(%{conn(:get, "/docs") | script_name: ["api"]}, opts)
+
+    assert conn.status == 200
+    assert [content_type] = get_resp_header(conn, "content-type")
+    assert content_type =~ "text/html"
+    assert conn.resp_body =~ ~s("url":"/api/openapi.json")
+    assert conn.resp_body =~ ~s("proxyUrl":"")
+    assert conn.resp_body =~ ~s("telemetry":false)
+    assert conn.resp_body =~ ~s(integrity="sha384-)
+    assert conn.resp_body =~ "<title>Entry · API</title>"
+  end
 end

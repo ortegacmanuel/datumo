@@ -163,7 +163,8 @@ if Code.ensure_loaded?(Plug) do
     end
 
     defp event_data(module) do
-      if module && Code.ensure_loaded?(module) && function_exported?(module, :__struct__, 0) do
+      if module && Code.ensure_loaded?(module) &&
+           Datumo.Exported.exported?(module, :__struct__, 0) do
         fields = module.__struct__() |> Map.from_struct() |> Map.keys()
         %{"type" => "object", "properties" => Map.new(fields, &{to_string(&1), %{}})}
       else
@@ -203,7 +204,7 @@ if Code.ensure_loaded?(Plug) do
       }
 
     defp exported(module, fun),
-      do: if(function_exported?(module, fun, 0), do: apply(module, fun, []), else: [])
+      do: if(Datumo.Exported.exported?(module, fun, 0), do: apply(module, fun, []), else: [])
 
     defp operation_id(slice),
       do:

@@ -31,7 +31,7 @@ defmodule Datumo.Rules.AutomationQueue do
         module = Module.concat([queue]),
         # Not built yet: the automation was built first, against the name.
         Code.ensure_loaded?(module),
-        not function_exported?(module, fun, 0),
+        not Datumo.Exported.exported?(module, fun, 0),
         do:
           {Rules.slice_of(file), "#{Rules.relative(config, file)}: #{queue}.#{fun}/0 is missing"}
   end

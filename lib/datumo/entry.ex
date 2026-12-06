@@ -59,7 +59,7 @@ defmodule Datumo.Entry do
       read_model = slice.read_model.module
 
       args =
-        if function_exported?(read_model, :scope, 1),
+        if Datumo.Exported.exported?(read_model, :scope, 1),
           do: Map.merge(args || %{}, read_model.scope(actor)),
           else: args
 
@@ -76,14 +76,14 @@ defmodule Datumo.Entry do
     Code.ensure_loaded!(module)
 
     generated_fields =
-      if function_exported?(module, :__datumo_generated__, 0),
+      if Datumo.Exported.exported?(module, :__datumo_generated__, 0),
         do: module.__datumo_generated__(),
         else: []
 
     params = Map.drop(params || %{}, generated_fields ++ Enum.map(generated_fields, &to_string/1))
 
     generated =
-      if function_exported?(module, :generated, 1),
+      if Datumo.Exported.exported?(module, :generated, 1),
         do: module.generated(actor),
         else: %{}
 
@@ -126,7 +126,7 @@ defmodule Datumo.Entry do
   defp audit(_identity, :system), do: "system"
 
   defp audit(identity, actor) do
-    if identity && function_exported?(identity, :audit, 1),
+    if identity && Datumo.Exported.exported?(identity, :audit, 1),
       do: identity.audit(actor),
       else: nil
   end

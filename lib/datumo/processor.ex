@@ -179,7 +179,7 @@ defmodule Datumo.Processor do
 
   @doc "Whether `module` uses `Datumo.Processor`."
   def processor?(module) do
-    Code.ensure_loaded?(module) and function_exported?(module, :__datumo_processor__, 0)
+    Code.ensure_loaded?(module) and Datumo.Exported.exported?(module, :__datumo_processor__, 0)
   end
 
   @doc """
@@ -415,20 +415,20 @@ defmodule Datumo.Processor do
     processor = automation.processor
 
     args =
-      if function_exported?(processor, :todo_args, 0), do: processor.todo_args(), else: nil
+      if Datumo.Exported.exported?(processor, :todo_args, 0), do: processor.todo_args(), else: nil
 
     store |> Datumo.StateView.read(automation.read_model, args) |> List.wrap()
   end
 
   defp key(automation, row) do
-    if function_exported?(automation.processor, :key, 1),
+    if Datumo.Exported.exported?(automation.processor, :key, 1),
       do: automation.processor.key(row),
       else: row
   end
 
   # What every row of this pass shares; `nil` without `pass/0`.
   defp shared(automation) do
-    if function_exported?(automation.processor, :pass, 0),
+    if Datumo.Exported.exported?(automation.processor, :pass, 0),
       do: automation.processor.pass(),
       else: nil
   end
@@ -437,7 +437,7 @@ defmodule Datumo.Processor do
     processor = automation.processor
 
     result =
-      if function_exported?(processor, :work, 2),
+      if Datumo.Exported.exported?(processor, :work, 2),
         do: processor.work(row, shared),
         else: processor.work(row)
 
