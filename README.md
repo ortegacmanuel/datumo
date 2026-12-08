@@ -196,6 +196,29 @@ against a running node, and reads its views through the model as an actor.
 
 The pictures only show the model: it stays in code, the one source of truth.
 
+### Checking the code against the model
+
+```sh
+mix datumo.verify          # every scenario, the slices without any, the architecture rules
+mix datumo.verify --json   # the same, for CI and agents
+mix datumo.ide             # all of it in the browser, live
+```
+
+`mix datumo.verify` (`Datumo.Verify`) runs every slice's scenarios in
+memory, through the slice's production queries, lists the slices the model
+says nothing checkable about yet, and runs the architecture rules
+(`Datumo.Rules`); it fails when a scenario fails or a rule is broken. Comparing
+with a modelling tool's board stays optional: that's the `:reference_model`
+rule, which compares only when the app configures a reference (and `mix
+datumo.validate`, which does only that).
+
+`mix datumo.ide` is the IDE that ships with Datumo (`Datumo.IDE`): a tool to
+view, verify and inspect the model, never to edit it. It serves the model's
+page with the verification on top, each slice green, red or grey and each
+failing scenario with why, on `127.0.0.1` with a one-time token, without
+starting the app. Keep it open while you work: it recompiles and reloads when
+the model or the verification change. It needs `:plug` and `:bandit`.
+
 ## Ways in
 
 Everything goes through the model: `MyApp.Model.execute(slice, params,

@@ -1,0 +1,101 @@
+if Code.ensure_loaded?(Plug) do
+  defmodule Datumo.IDE do
+    @moduledoc """
+    The model, seen and verified, in the browser: `mix datumo.ide`.
+
+    It's a tool to **view, verify and inspect** the model; it never edits
+    it. The model stays in code, the one source of truth. The page is the
+    model's (`Datumo.Model.Diagram.html/2`) with the code checked against it
+    on top (`Datumo.Verify`): each slice green, red or grey, each scenario
+    passing or failing with why, the architecture rules, and the slices
+    without scenarios.
+
+    It serves only the machine it runs on: it listens on `127.0.0.1`, answers
+    only requests addressed to `localhost`/`127.0.0.1` (against DNS
+    rebinding), and only with the token `mix datumo.ide` prints (the first
+    visit puts it in a cookie). It doesn't start the app: the scenarios run
+    in memory, as `mix test` runs them.
+
+    While it's open, the page asks every couple of seconds whether anything
+    changed; asking recompiles the project (only what changed), and when the
+    model or the verification differ the page reloads. A compile error shows
+    on the page until it's fixed.
+
+    Routes, behind the token: `/` the page, `/model.json` the model
+    (`Datumo.Model.to_map/1`), `/verify.json` the verification
+    (`Datumo.Verify.to_map/1`), `/stamp` what the page polls.
+    """
+
+    @behaviour Plug
+
+    import Plug.Conn
+
+    @cookie "datumo_ide"
+
+    @impl true
+    def init(opts), do: Keyword.fetch!(opts, :token)
+
+    @impl true
+    def call(conn, token) do
+      conn = conn |> fetch_query_params() |> fetch_cookies()
+
+      cond do
+        conn.host not in ["127.0.0.1", "localhost"] ->
+          send_text(conn, 403, "Datumo IDE serves only localhost")
+
+        given?(conn.query_params["token"], token) ->
+          conn
+          |> put_resp_cookie(@cookie, token, http_only: true, same_site: "Strict")
+          |> put_resp_header("location", "/")
+          |> send_resp(303, "")
+
+        given?(conn.cookies[@cookie], token) ->
+          route(conn)
+
+        true ->
+          send_text(conn, 401, "Open the URL `mix datumo.ide` printed: it carries the token.")
+      end
+    end
+
+    defp given?(value, token) when is_binary(value), do: Plug.Crypto.secure_compare(value, token)
+    defp given?(_, _), do: false
+
+    defp route(%{method: "GET", path_info: []} = conn) do
+      %{html: html} = Datumo.IDE.State.current()
+
+      conn
+      |> put_resp_content_type("text/html")
+      |> put_resp_header("cache-control", "no-store")
+      |> send_resp(200, html)
+    end
+
+    defp route(%{method: "GET", path_info: ["stamp"]} = conn),
+      do: send_text(conn, 200, Datumo.IDE.State.current().stamp)
+
+    defp route(%{method: "GET", path_info: ["model.json"]} = conn),
+      do: send_json(conn, Datumo.Model.to_map(Datumo.IDE.State.current().model))
+
+    defp route(%{method: "GET", path_info: ["verify.json"]} = conn) do
+      case Datumo.IDE.State.current().report do
+        nil -> send_json(conn, %{"error" => "the project doesn't compile"})
+        report -> send_json(conn, Datumo.Verify.to_map(report))
+      end
+    end
+
+    defp route(conn), do: send_text(conn, 404, "not found")
+
+    defp send_text(conn, status, text) do
+      conn
+      |> put_resp_content_type("text/plain")
+      |> put_resp_header("cache-control", "no-store")
+      |> send_resp(status, text)
+    end
+
+    defp send_json(conn, data) do
+      conn
+      |> put_resp_content_type("application/json")
+      |> put_resp_header("cache-control", "no-store")
+      |> send_resp(200, Jason.encode!(data))
+    end
+  end
+end

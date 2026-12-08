@@ -1,0 +1,56 @@
+defmodule Mix.Tasks.Datumo.Verify do
+  @shortdoc "Checks the code against the app's event model"
+  @moduledoc """
+  Checks the code against the model, the source of truth
+  (`Datumo.Verify`): runs every slice's scenarios, lists the slices without
+  scenarios, and runs the architecture rules the app holds
+  (`config :my_app, Datumo.Rules`).
+
+      mix datumo.verify
+      mix datumo.verify --json     # the whole report, for CI and agents
+
+  The `:reference_model` rule, one of them, compares the model with a
+  reference only when the app configures one (`mix datumo.validate` does
+  only that comparison).
+
+  Fails (exit status 1) when a scenario fails or a rule is broken. Slices
+  without scenarios are listed but don't fail it.
+  """
+  use Mix.Task
+
+  @impl true
+  def run(args) do
+    {opts, _} = OptionParser.parse!(args, strict: [json: :boolean])
+    config = Mix.Tasks.Datumo.Validate.config()
+    model = Mix.Tasks.Datumo.Validate.code_model(config)
+    report = Datumo.Verify.run(model, rules: config)
+
+    if opts[:json] do
+      IO.puts(report |> Datumo.Verify.to_map() |> Jason.encode!(pretty: true))
+    else
+      print(report)
+    end
+
+    unless Datumo.Verify.ok?(report), do: exit({:shutdown, 1})
+  end
+
+  defp print(report) do
+    for {slice, outcomes} <- Enum.sort(report.scenarios),
+        {_name, {:fail, message}} <- outcomes do
+      Mix.shell().error("✗ #{slice}\n" <> indent(message))
+    end
+
+    for {name, _description, messages} <- report.rules || [], message <- messages do
+      Mix.shell().error("✗ rule #{inspect(name)}: #{message}")
+    end
+
+    s = Datumo.Verify.summary(report)
+
+    Mix.shell().info(
+      "#{s.slices} slice(s): #{s.passed} scenario(s) pass, #{s.failed} fail; " <>
+        "#{s.without_scenarios} slice(s) without scenarios; #{s.breaches} rule breach(es)"
+    )
+  end
+
+  defp indent(text), do: text |> String.split("\n") |> Enum.map_join("\n", &("    " <> &1))
+end

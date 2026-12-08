@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.19 (2026-12-08)
+
+- **`Datumo.Verify`: the code checked against the model**, the source of
+  truth. Runs every slice's scenarios in memory through the production
+  queries (each passes or fails with why), lists the slices without
+  scenarios, and runs the architecture rules when given their
+  configuration. `summary/1`, `ok?/1`, `to_map/1` for JSON.
+- `mix datumo.verify [--json]`: fails when a scenario fails or a rule is
+  broken; slices without scenarios are listed, not failed. Comparing with a
+  reference model stays optional (`:reference_model`, `mix datumo.validate`).
+- **`mix datumo.ide`: the IDE that ships with Datumo** (`Datumo.IDE`, a
+  Plug): views, verifies and inspects the model, never edits it. The model's
+  page with the verification on top (slices green, red or grey; failing
+  scenarios with why; a verification page with the rules and the slices
+  without scenarios), served on `127.0.0.1` with a one-time token (a cookie
+  after the first visit) and only to requests addressed to localhost. It
+  doesn't start the app. The page polls; polling recompiles what changed,
+  and the page reloads when the model or the verification differ. A compile
+  error shows until it's fixed. `/model.json` and `/verify.json` for tools.
+- `Datumo.Model.Diagram.html/2` takes `verification:` (a `Datumo.Verify`
+  report) and `head:`; a link to a slice's card opens its chapter.
+- `Datumo.Model.Test.check/2`: one scenario's outcome without raising.
+
 ## 0.7.18 (2026-12-08)
 
 - **The model as pictures** (`Datumo.Model.Diagram`), computed from the

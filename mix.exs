@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.18"
+  @version "0.7.19"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -74,6 +74,7 @@ defmodule Datumo.MixProject do
           Datumo.CLI
         ],
         Model: ~r/^Datumo\.Model/,
+        IDE: [Datumo.Verify, Datumo.IDE],
         Rules: ~r/^Datumo\.Rules/
       ]
     ]

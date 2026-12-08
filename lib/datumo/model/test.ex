@@ -61,6 +61,18 @@ defmodule Datumo.Model.Test do
 
   @doc "Runs one scenario of a slice; raises `ExUnit.AssertionError` when it fails."
   def run(%Datumo.Model.Slice{} = slice, name) do
+    case check(slice, name) do
+      {:ok, value} -> value
+      {:error, message} -> raise ExUnit.AssertionError, message: message
+    end
+  end
+
+  @doc """
+  Runs one scenario of a slice: `{:ok, result}` when the result matches
+  `expect`, `{:error, message}` when it doesn't (with the `given` events the
+  slice never read) or when the slice raised.
+  """
+  def check(%Datumo.Model.Slice{} = slice, name) do
     scenario = slice.scenarios_module.__datumo_scenario__(name)
     given = Datumo.Scenario.given(scenario.given)
 
@@ -70,15 +82,18 @@ defmodule Datumo.Model.Test do
         :read -> Datumo.Scenario.read(given, slice.read_model.module, scenario.input)
       end
 
-    unless scenario.matches?.(run.value) do
-      raise ExUnit.AssertionError,
-        message:
-          "scenario: #{name}\n" <>
-            "the result doesn't match `expect`\n" <>
-            "expect: #{scenario.expect}\n" <>
-            "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)
+    if scenario.matches?.(run.value) do
+      {:ok, run.value}
+    else
+      {:error,
+       "scenario: #{name}\n" <>
+         "the result doesn't match `expect`\n" <>
+         "expect: #{scenario.expect}\n" <>
+         "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)}
     end
-
-    run.value
+  rescue
+    error ->
+      {:error,
+       "scenario: #{name}\nthe slice raised:\n" <> Exception.format(:error, error, __STACKTRACE__)}
   end
 end

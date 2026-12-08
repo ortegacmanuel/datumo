@@ -42,6 +42,7 @@ defmodule Datumo.Model.Diagram do
   def html(%Model{} = model, opts \\ []) do
     chapters = chapters(model, opts)
     producers = producers(model)
+    v = Keyword.get(opts, :verification)
 
     IO.iodata_to_binary([
       "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
@@ -50,11 +51,14 @@ defmodule Datumo.Model.Diagram do
       esc(model.name || "Event model"),
       "</title>\n<style>",
       css(),
-      "</style>\n</head>\n<body>\n",
-      header(model, chapters),
+      "</style>\n",
+      Keyword.get(opts, :head, ""),
+      "</head>\n<body>\n",
+      header(model, chapters, v),
       "<main>\n",
-      index(chapters),
-      Enum.map(chapters, &chapter_page(&1, producers)),
+      index(chapters, v),
+      verification_page(chapters, v),
+      Enum.map(chapters, &chapter_page(&1, producers, v)),
       "</main>\n</body>\n</html>\n"
     ])
   end
@@ -239,7 +243,7 @@ defmodule Datumo.Model.Diagram do
 
   ## HTML: header and index
 
-  defp header(model, chapters) do
+  defp header(model, chapters, v) do
     slices = for {_, _, ss} <- chapters, s <- ss, do: s
     scenarios = slices |> Enum.map(&length(&1.scenarios || [])) |> Enum.sum()
 
@@ -248,11 +252,13 @@ defmodule Datumo.Model.Diagram do
       esc(model.name || "Event model"),
       "</a><span class=\"meta\">",
       "#{length(chapters)} chapter(s) · #{length(slices)} slice(s) · #{scenarios} scenario(s)",
-      "</span></header>\n"
+      "</span>",
+      verification_chip(v),
+      "</header>\n"
     ]
   end
 
-  defp index(chapters) do
+  defp index(chapters, v) do
     rows =
       for {n, chapter, slices} <- chapters do
         counts = Enum.frequencies_by(slices, & &1.type)
@@ -266,7 +272,9 @@ defmodule Datumo.Model.Diagram do
           "<td class=\"n\">#{Map.get(counts, :state_view, 0)}</td>",
           "<td class=\"n\">#{Map.get(counts, :automation, 0)}</td>",
           "<td class=\"n\">#{scenarios}</td>",
-          "<td class=\"n#{if without > 0, do: " warn", else: ""}\">#{without}</td></tr>\n"
+          "<td class=\"n#{if without > 0, do: " warn", else: ""}\">#{without}</td>",
+          if(v, do: failing_cell(v, slices), else: ""),
+          "</tr>\n"
         ]
       end
 
@@ -274,9 +282,114 @@ defmodule Datumo.Model.Diagram do
       "<section class=\"page\" id=\"index\"><h1>Chapters</h1>\n",
       "<table class=\"index\"><thead><tr><th></th><th>Chapter</th>",
       "<th>State changes</th><th>State views</th><th>Automations</th>",
-      "<th>Scenarios</th><th>Slices without scenarios</th></tr></thead><tbody>\n",
+      "<th>Scenarios</th><th>Slices without scenarios</th>",
+      if(v, do: "<th>Failing scenarios</th>", else: ""),
+      "</tr></thead><tbody>\n",
       rows,
       "</tbody></table></section>\n"
+    ]
+  end
+
+  ## HTML: the verification (`Datumo.Verify`), when given
+
+  defp verification_chip(nil), do: ""
+
+  defp verification_chip(v) do
+    s = Datumo.Verify.summary(v)
+    class = if Datumo.Verify.ok?(v), do: "ok", else: "bad"
+
+    [
+      "<a class=\"chip #{class}\" href=\"#verify\">",
+      "#{s.passed} passing · #{s.failed} failing",
+      if(v.rules, do: " · #{s.breaches} rule breach(es)", else: ""),
+      "</a>"
+    ]
+  end
+
+  defp failing_cell(v, slices) do
+    failing =
+      for s <- slices, {_, {:fail, _}} <- Map.get(v.scenarios, s.name, []), reduce: 0 do
+        acc -> acc + 1
+      end
+
+    "<td class=\"n#{if failing > 0, do: " warn", else: ""}\">#{failing}</td>"
+  end
+
+  defp verification_page(_chapters, nil), do: ""
+
+  defp verification_page(chapters, v) do
+    s = Datumo.Verify.summary(v)
+
+    located =
+      for {n, chapter, slices} <- chapters,
+          {slice, i} <- Enum.with_index(slices, 1),
+          do: {n, i, chapter, slice}
+
+    failing =
+      for {n, i, _chapter, slice} <- located,
+          {name, {:fail, message}} <- Map.get(v.scenarios, slice.name, []) do
+        [
+          "<li><a href=\"#c#{n}-s#{i}\">",
+          esc(slice.name),
+          "</a>: ",
+          esc(name),
+          "<details><summary>why it fails</summary><pre>",
+          esc(message),
+          "</pre></details></li>\n"
+        ]
+      end
+
+    without =
+      for {n, i, _chapter, slice} <- located,
+          Datumo.Verify.slice_status(v, slice.name) == :none do
+        ["<li><a href=\"#c#{n}-s#{i}\">", esc(slice.name), "</a></li>\n"]
+      end
+
+    rules =
+      case v.rules do
+        nil ->
+          "<p class=\"muted\">The architecture rules didn't run (no configuration).</p>\n"
+
+        rules ->
+          [
+            "<table class=\"rules\"><thead><tr><th>Rule</th><th>What it holds</th><th>Breaches</th>",
+            "</tr></thead><tbody>\n",
+            for {name, description, messages} <- rules do
+              [
+                "<tr class=\"#{if messages == [], do: "pass", else: "fail"}\"><td><code>",
+                esc(inspect(name)),
+                "</code></td><td>",
+                esc(description),
+                "</td><td>",
+                if(messages == [],
+                  do: "none",
+                  else: ["<ul>", Enum.map(messages, &["<li>", esc(&1), "</li>"]), "</ul>"]
+                ),
+                "</td></tr>\n"
+              ]
+            end,
+            "</tbody></table>\n"
+          ]
+      end
+
+    [
+      "<section class=\"page\" id=\"verify\"><h1>Verification</h1>\n",
+      "<p>The model is the source of truth: this is the code checked against it. ",
+      "#{s.passed} scenario(s) pass, #{s.failed} fail; ",
+      "#{s.without_scenarios} slice(s) have no scenarios.</p>\n",
+      "<h2>Failing scenarios</h2>\n",
+      if(failing == [],
+        do: "<p class=\"muted\">None.</p>\n",
+        else: ["<ul class=\"failing\">", failing, "</ul>\n"]
+      ),
+      "<h2>Architecture rules</h2>\n",
+      rules,
+      "<h2>Slices without scenarios</h2>\n",
+      if(without == [],
+        do: "<p class=\"muted\">None.</p>\n",
+        else: ["<ul class=\"cols\">", without, "</ul>\n"]
+      ),
+      "</section>\n"
     ]
   end
 
@@ -289,20 +402,20 @@ defmodule Datumo.Model.Diagram do
   @gap 10
   @lane_label 26
 
-  defp chapter_page({n, chapter, slices}, producers) do
+  defp chapter_page({n, chapter, slices}, producers, v) do
     [
       "<section class=\"page\" id=\"c#{n}\">\n<h1>",
       esc(chapter.name),
       "</h1>\n<div class=\"canvas\">",
-      svg(n, slices),
+      svg(n, slices, v),
       "</div>\n<div class=\"cards\">\n",
       Enum.with_index(slices, 1)
-      |> Enum.map(fn {s, i} -> card(n, i, s, chapter.name, producers) end),
+      |> Enum.map(fn {s, i} -> card(n, i, s, chapter.name, producers, v) end),
       "</div>\n</section>\n"
     ]
   end
 
-  defp svg(n, slices) do
+  defp svg(n, slices, v) do
     columns = slices |> Enum.with_index() |> Enum.map(fn {s, i} -> column(s, i) end)
 
     who_h = lane_height(columns, :who)
@@ -328,7 +441,7 @@ defmodule Datumo.Model.Diagram do
       lane(0, y_who, width, who_h + 2 * @gap, "who"),
       lane(1, y_flow, width, flow_h + 2 * @gap, "flow"),
       lane(2, y_events, width, events_h + 2 * @gap, "events"),
-      Enum.map(placed, &slice_head(&1, n)),
+      Enum.map(placed, &slice_head(&1, n, v)),
       Enum.map(edges, &edge(&1, n)),
       Enum.map(placed, &boxes/1),
       "</svg>"
@@ -405,8 +518,15 @@ defmodule Datumo.Model.Diagram do
     |> Map.put(:x, x)
   end
 
-  defp slice_head(%{slice: s, i: i, x: x}, n) do
+  defp slice_head(%{slice: s, i: i, x: x}, n, v) do
     [
+      if(v,
+        do: [
+          "<circle class=\"dot #{Datumo.Verify.slice_status(v, s.name)}\" cx=\"#{x + 4}\" cy=\"14\" r=\"4\">",
+          "<title>#{Datumo.Verify.slice_status(v, s.name)}</title></circle>"
+        ],
+        else: []
+      ),
       "<a href=\"#c#{n}-s#{i + 1}\"><text class=\"slice-name\" x=\"#{x + div(@box, 2)}\" y=\"18\" ",
       "text-anchor=\"middle\">",
       esc(truncate(s.name, 30)),
@@ -523,9 +643,11 @@ defmodule Datumo.Model.Diagram do
 
   ## HTML: a slice's card
 
-  defp card(n, i, %Slice{} = s, chapter, producers) do
+  defp card(n, i, %Slice{} = s, chapter, producers, v) do
+    status = if v, do: " status-#{Datumo.Verify.slice_status(v, s.name)}", else: ""
+
     [
-      "<article class=\"card #{s.type}\" id=\"c#{n}-s#{i}\">\n<h2><span class=\"kind\">",
+      "<article class=\"card #{s.type}#{status}\" id=\"c#{n}-s#{i}\">\n<h2><span class=\"kind\">",
       kind(s.type),
       "</span> ",
       esc(s.name),
@@ -534,7 +656,7 @@ defmodule Datumo.Model.Diagram do
       parts(s),
       reads(s, chapter, producers),
       "</dl>\n",
-      scenarios(s),
+      scenarios(s, v),
       "</article>\n"
     ]
   end
@@ -601,14 +723,22 @@ defmodule Datumo.Model.Diagram do
 
   defp dd(term, value), do: ["<dt>", term, "</dt><dd>", value, "</dd>"]
 
-  defp scenarios(%Slice{scenarios: nil}), do: ""
-  defp scenarios(%Slice{scenarios: []}), do: "<p class=\"none\">No scenarios.</p>\n"
+  defp scenarios(%Slice{scenarios: nil}, _), do: ""
+  defp scenarios(%Slice{scenarios: []}, _), do: "<p class=\"none\">No scenarios.</p>\n"
 
-  defp scenarios(%Slice{scenarios: scenarios}) do
+  defp scenarios(%Slice{scenarios: scenarios} = slice, v) do
     rows =
       for %Scenario{} = sc <- scenarios do
+        result = v && Datumo.Verify.outcome(v, slice.name, sc.name)
+
         [
-          "<tr><td>",
+          "<tr",
+          case result do
+            nil -> ""
+            :pass -> " class=\"pass\""
+            {:fail, _} -> " class=\"fail\""
+          end,
+          "><td>",
           esc(sc.name),
           "</td><td>",
           names(sc.given, "no events"),
@@ -616,7 +746,18 @@ defmodule Datumo.Model.Diagram do
           if(sc.when, do: ["<span class=\"cmd\">", esc(sc.when), "</span>"], else: "read"),
           "</td><td>",
           outcome(sc),
-          "</td></tr>\n"
+          "</td></tr>\n",
+          case result do
+            {:fail, message} ->
+              [
+                "<tr class=\"fail why\"><td colspan=\"4\"><details><summary>why it fails</summary><pre>",
+                esc(message),
+                "</pre></details></td></tr>\n"
+              ]
+
+            _ ->
+              ""
+          end
         ]
       end
 
@@ -662,7 +803,7 @@ defmodule Datumo.Model.Diagram do
     header .meta{color:var(--muted)}
     main{padding:0 20px 40px}
     .page{display:none;scroll-margin-top:48px}
-    .page:target,main:not(:has(.page:target)) #index{display:block}
+    .page:target,.page:has(:target),main:not(:has(:target)) #index{display:block}
     h1{font-size:20px;margin:20px 0 12px}
     h2{font-size:15px;margin:0 0 8px}
     a{color:#1565c0}
@@ -690,7 +831,7 @@ defmodule Datumo.Model.Diagram do
     .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:12px;margin-top:14px}
     .card{background:#fff;border:1px solid var(--line);border-left:5px solid var(--cmd-b);border-radius:6px;padding:12px 14px}
     .card.state_view{border-left-color:var(--view-b)}.card.automation{border-left-color:var(--proc-b)}
-    .card:target{outline:2px solid #1565c0}
+    .card{scroll-margin-top:56px}.card:target{outline:2px solid #1565c0}
     .kind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
     dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:0 0 10px}
     dt{color:var(--muted)}dd{margin:0}
@@ -701,6 +842,18 @@ defmodule Datumo.Model.Diagram do
     .tags,.from,.unknown{color:var(--muted);font-size:12px}
     .scenarios{width:100%;font-size:13px}
     .none{color:#b3261e;margin:0}
+    .chip{margin-left:auto;padding:2px 10px;border-radius:12px;text-decoration:none;font-size:13px}
+    .chip.ok{background:#d6f3df;color:#14532d}.chip.bad{background:#fde2e1;color:#8c1d18}
+    .dot.pass{fill:#2f9e55}.dot.fail{fill:#d93025}.dot.none{fill:#c3c9cf}
+    .card.status-fail{box-shadow:0 0 0 1px #d93025}
+    tr.pass td:first-child{box-shadow:inset 3px 0 #2f9e55}
+    tr.fail td:first-child{box-shadow:inset 3px 0 #d93025}
+    tr.fail{background:#fff6f5}tr.why td{border-top:0;padding-top:0}
+    details summary{cursor:pointer;color:#8c1d18;font-size:12px}
+    pre{white-space:pre-wrap;font-size:12px;background:#f6f8fa;padding:8px;border-radius:4px;max-height:320px;overflow:auto}
+    .muted{color:var(--muted)}
+    ul.cols{columns:3}
+    .rules td ul{margin:0;padding-left:18px}
     """
   end
 end
