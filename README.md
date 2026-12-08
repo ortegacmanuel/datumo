@@ -119,7 +119,7 @@ end
 A decider that isn't a `Datumo.StateChange`, an event a view reads that no
 slice produces, an automation whose to-do list isn't a view of the model:
 each is a `CompileError` naming its chapter and slice. `mix datumo.model`
-prints it as JSON.
+prints it as JSON (or draws it: see below).
 
 Datumo knows only its own model, not the tool you model in. A **reference
 model** (the same JSON) is what a translator writes from your modelling tool's
@@ -173,6 +173,28 @@ end
 They're part of the model: `mix datumo.model` prints each scenario's `given`,
 `when`, `then` and `error`, and `diff/2` compares them with the reference's for
 every slice that has scenarios in the code.
+
+### Seeing the model
+
+The model is data, so Datumo draws it; nobody draws it by hand:
+
+```sh
+mix datumo.model --format html --output model.html   # one page, no server, no JavaScript
+mix datumo.model --format mermaid --chapter 3        # a flowchart, for docs
+```
+
+The page has an index of the chapters, with their slices and scenarios
+counted, and a page per chapter laid out as an event model: a column per
+slice over three lanes (who may call it or the automation's processor; the
+command or read model; the events), with arrows from a command to its events,
+from an event to the views that read it, and from a view to the automation
+that works its to-do list. Under it, each slice's modules, where its events
+come from and its scenarios as given → when → then (`Datumo.Model.Diagram`).
+
+[`notebooks/model.livemd`](https://github.com/ortegacmanuel/datumo/blob/main/notebooks/model.livemd) does the same in Livebook
+against a running node, and reads its views through the model as an actor.
+
+The pictures only show the model: it stays in code, the one source of truth.
 
 ## Ways in
 

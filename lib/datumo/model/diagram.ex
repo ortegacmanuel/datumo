@@ -1,0 +1,706 @@
+defmodule Datumo.Model.Diagram do
+  @moduledoc """
+  The model as pictures: a self-contained HTML page and Mermaid, computed
+  from the model itself (`%Datumo.Model{}`), never drawn by hand.
+
+      Datumo.Model.Diagram.html(Library.Model.__datumo_model__())
+      Datumo.Model.Diagram.mermaid(Library.Model.__datumo_model__())
+
+  Or `mix datumo.model --format html --output model.html`.
+
+  The **HTML** page needs no server and no JavaScript. Its first page is the
+  index: every chapter with its slices and scenarios counted. Each chapter is
+  a page of its own, laid out as an event model: one column per slice, in
+  the model's order, over three lanes,
+
+    * **who**: an automation's processor, or who may call the slice (its
+      `access`; *internal* when it has none);
+    * **information flow**: a state change's or automation's command, a state
+      view's read model;
+    * **events**: the events a slice produces;
+
+  with arrows from a command to its events, from an event to the views in
+  the chapter that read it, from a view to the automation whose to-do list it
+  is, and from a processor to its command. Under the picture, each slice's
+  card: its modules, what it reads and from which chapter, and its
+  scenarios as given → when → then.
+
+  **Mermaid** is a `flowchart` with a subgraph per slice (and per chapter),
+  for READMEs, docs and Livebook (`Kino.Mermaid`).
+
+  Both take `chapter:` to draw one chapter (its name or its position, from
+  1).
+
+  The picture only shows the model; it doesn't edit it. The model stays in
+  code.
+  """
+
+  alias Datumo.Model
+  alias Datumo.Model.{Element, Scenario, Slice}
+
+  @doc "The model as one self-contained HTML page."
+  def html(%Model{} = model, opts \\ []) do
+    chapters = chapters(model, opts)
+    producers = producers(model)
+
+    IO.iodata_to_binary([
+      "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
+      "<title>",
+      esc(model.name || "Event model"),
+      "</title>\n<style>",
+      css(),
+      "</style>\n</head>\n<body>\n",
+      header(model, chapters),
+      "<main>\n",
+      index(chapters),
+      Enum.map(chapters, &chapter_page(&1, producers)),
+      "</main>\n</body>\n</html>\n"
+    ])
+  end
+
+  @doc "The model as a Mermaid `flowchart`."
+  def mermaid(%Model{} = model, opts \\ []) do
+    chapters = chapters(model, opts)
+    producers = producers(model)
+    ids = ids(model)
+
+    produced_here =
+      for {_, _, slices} <- chapters, s <- slices, e <- s.produces, into: MapSet.new(), do: e.name
+
+    views_here =
+      for {_, _, slices} <- chapters,
+          s <- slices,
+          s.type == :state_view,
+          into: MapSet.new(),
+          do: view_name(s)
+
+    body =
+      for {n, chapter, slices} <- chapters do
+        [
+          "  subgraph c#{n}[\"",
+          label(chapter.name),
+          "\"]\n    direction LR\n",
+          Enum.map(slices, &mermaid_slice(&1, ids)),
+          "  end\n"
+        ]
+      end
+
+    # Events read here but produced in other chapters (or elsewhere).
+    outside =
+      for {_, _, slices} <- chapters,
+          s <- slices,
+          event <- s.reads,
+          event not in produced_here,
+          uniq: true do
+        where = producers |> Map.get(event, []) |> Enum.map(&elem(&1, 0))
+        note = if where == [], do: "produced elsewhere", else: Enum.join(where, ", ")
+
+        [
+          "  ",
+          ids.event.(event),
+          "[\"",
+          label(event),
+          "<br/><small>",
+          label(note),
+          "</small>\"]:::outside\n"
+        ]
+      end
+
+    edges =
+      for {_, _, slices} <- chapters, s <- slices do
+        own =
+          case s.type do
+            :state_change ->
+              for e <- s.produces, do: [ids.command.(s), " --> ", ids.event.(e.name)]
+
+            :automation ->
+              [[ids.processor.(s), " --> ", ids.command.(s)]] ++
+                for(e <- s.produces, do: [ids.command.(s), " --> ", ids.event.(e.name)]) ++
+                if(is_binary(s.todo) and s.todo in views_here,
+                  do: [[ids.view.(s.todo), " -.-> ", ids.processor.(s)]],
+                  else: []
+                )
+
+            :state_view ->
+              for e <- s.reads, do: [ids.event.(e), " --> ", ids.view.(view_name(s))]
+          end
+
+        Enum.map(own, &["  ", &1, "\n"])
+      end
+
+    IO.iodata_to_binary([
+      "flowchart LR\n",
+      body,
+      outside,
+      edges,
+      "  classDef command fill:#bfe9f7,stroke:#1593b8,color:#0b3a4a\n",
+      "  classDef event fill:#ffd9b8,stroke:#e07a1f,color:#4a2508\n",
+      "  classDef view fill:#c9f0d4,stroke:#2f9e55,color:#0f3a1e\n",
+      "  classDef processor fill:#f6dcfa,stroke:#a650b8,color:#3d1446\n",
+      "  classDef outside fill:#fff,stroke:#e07a1f,stroke-dasharray:4 3,color:#4a2508\n"
+    ])
+  end
+
+  defp mermaid_slice(%Slice{} = s, ids) do
+    nodes =
+      case s.type do
+        :state_change ->
+          [node(ids.command.(s), s.command.name, "command") | events(s, ids)]
+
+        :automation ->
+          [
+            node(ids.processor.(s), s.processor.name, "processor"),
+            node(ids.command.(s), s.command.name, "command") | events(s, ids)
+          ]
+
+        :state_view ->
+          [node(ids.view.(view_name(s)), view_name(s), "view")]
+      end
+
+    ["    subgraph ", ids.slice.(s), "[\"", label(s.name), "\"]\n", nodes, "    end\n"]
+  end
+
+  # An event produced by several slices is drawn once, in the first.
+  defp events(s, ids),
+    do:
+      for(
+        e <- s.produces,
+        ids.first.(e.name) == s.name,
+        do: node(ids.event.(e.name), e.name, "event")
+      )
+
+  defp node(id, name, class), do: ["      ", id, "[\"", label(name), "\"]:::", class, "\n"]
+
+  # Mermaid ids: short and stable within one picture, never a name.
+  defp ids(model) do
+    slices = Model.slices(model) |> Enum.map(&elem(&1, 1))
+    slice_ix = slices |> Enum.with_index(1) |> Map.new(fn {s, i} -> {s.name, i} end)
+
+    events =
+      (Enum.flat_map(slices, fn s -> Enum.map(s.produces, & &1.name) ++ s.reads end) ++
+         model.produced_elsewhere)
+      |> Enum.uniq()
+      |> Enum.with_index(1)
+      |> Map.new()
+
+    views =
+      slices
+      |> Enum.filter(&(&1.type == :state_view))
+      |> Enum.with_index(1)
+      |> Map.new(fn {s, i} -> {view_name(s), i} end)
+
+    first =
+      for s <- Enum.reverse(slices), e <- s.produces, into: %{}, do: {e.name, s.name}
+
+    %{
+      first: fn event -> first[event] end,
+      slice: fn s -> "s#{slice_ix[s.name]}" end,
+      command: fn s -> "k#{slice_ix[s.name]}" end,
+      processor: fn s -> "p#{slice_ix[s.name]}" end,
+      event: fn name -> "e#{Map.fetch!(events, name)}" end,
+      view: fn name -> if i = views[name], do: "v#{i}", else: "v_" <> slug(name) end
+    }
+  end
+
+  defp label(text), do: text |> to_string() |> String.replace("\"", "#quot;")
+
+  defp slug(text), do: text |> String.replace(~r/[^A-Za-z0-9]+/u, "_")
+
+  ## Which chapters, and who produces what
+
+  defp chapters(%Model{chapters: chapters}, opts) do
+    numbered = chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
+
+    case Keyword.get(opts, :chapter) do
+      nil ->
+        numbered
+
+      n when is_integer(n) ->
+        Enum.filter(numbered, &(elem(&1, 0) == n)) |> found!(n)
+
+      name ->
+        Enum.filter(numbered, &(elem(&1, 1).name == name)) |> found!(name)
+    end
+  end
+
+  defp found!([], wanted), do: raise(ArgumentError, "no chapter #{inspect(wanted)} in the model")
+  defp found!(chapters, _), do: chapters
+
+  # event name → [{chapter name, slice name}] of the slices that produce it
+  defp producers(model) do
+    for {chapter, s} <- Model.slices(model), e <- s.produces, reduce: %{} do
+      acc -> Map.update(acc, e.name, [{chapter, s.name}], &(&1 ++ [{chapter, s.name}]))
+    end
+  end
+
+  defp view_name(%Slice{read_model: %Element{name: name}}) when is_binary(name), do: name
+  defp view_name(%Slice{name: name}), do: name
+
+  ## HTML: header and index
+
+  defp header(model, chapters) do
+    slices = for {_, _, ss} <- chapters, s <- ss, do: s
+    scenarios = slices |> Enum.map(&length(&1.scenarios || [])) |> Enum.sum()
+
+    [
+      "<header><a class=\"home\" href=\"#index\">",
+      esc(model.name || "Event model"),
+      "</a><span class=\"meta\">",
+      "#{length(chapters)} chapter(s) · #{length(slices)} slice(s) · #{scenarios} scenario(s)",
+      "</span></header>\n"
+    ]
+  end
+
+  defp index(chapters) do
+    rows =
+      for {n, chapter, slices} <- chapters do
+        counts = Enum.frequencies_by(slices, & &1.type)
+        scenarios = slices |> Enum.map(&length(&1.scenarios || [])) |> Enum.sum()
+        without = Enum.count(slices, &((&1.scenarios || []) == []))
+
+        [
+          "<tr><td class=\"n\">#{n}</td><td><a href=\"#c#{n}\">",
+          esc(chapter.name),
+          "</a></td><td class=\"n\">#{Map.get(counts, :state_change, 0)}</td>",
+          "<td class=\"n\">#{Map.get(counts, :state_view, 0)}</td>",
+          "<td class=\"n\">#{Map.get(counts, :automation, 0)}</td>",
+          "<td class=\"n\">#{scenarios}</td>",
+          "<td class=\"n#{if without > 0, do: " warn", else: ""}\">#{without}</td></tr>\n"
+        ]
+      end
+
+    [
+      "<section class=\"page\" id=\"index\"><h1>Chapters</h1>\n",
+      "<table class=\"index\"><thead><tr><th></th><th>Chapter</th>",
+      "<th>State changes</th><th>State views</th><th>Automations</th>",
+      "<th>Scenarios</th><th>Slices without scenarios</th></tr></thead><tbody>\n",
+      rows,
+      "</tbody></table></section>\n"
+    ]
+  end
+
+  ## HTML: a chapter
+
+  @col 196
+  @box 172
+  @line 14
+  @pad 8
+  @gap 10
+  @lane_label 26
+
+  defp chapter_page({n, chapter, slices}, producers) do
+    [
+      "<section class=\"page\" id=\"c#{n}\">\n<h1>",
+      esc(chapter.name),
+      "</h1>\n<div class=\"canvas\">",
+      svg(n, slices),
+      "</div>\n<div class=\"cards\">\n",
+      Enum.with_index(slices, 1)
+      |> Enum.map(fn {s, i} -> card(n, i, s, chapter.name, producers) end),
+      "</div>\n</section>\n"
+    ]
+  end
+
+  defp svg(n, slices) do
+    columns = slices |> Enum.with_index() |> Enum.map(fn {s, i} -> column(s, i) end)
+
+    who_h = lane_height(columns, :who)
+    flow_h = lane_height(columns, :flow)
+    events_h = lane_height(columns, :events)
+
+    top = 30
+    y_who = top
+    y_flow = y_who + who_h + 2 * @gap
+    y_events = y_flow + flow_h + 2 * @gap
+    height = y_events + events_h + 2 * @gap
+    width = @lane_label + length(slices) * @col + @gap
+
+    placed = Enum.map(columns, &place(&1, y_who + @gap, y_flow + @gap, y_events + @gap))
+    edges = edges(placed)
+
+    [
+      "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{width}\" height=\"#{height}\" ",
+      "viewBox=\"0 0 #{width} #{height}\" role=\"img\">\n",
+      "<defs><marker id=\"a#{n}\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" ",
+      "markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" ",
+      "class=\"head\"/></marker></defs>\n",
+      lane(0, y_who, width, who_h + 2 * @gap, "who"),
+      lane(1, y_flow, width, flow_h + 2 * @gap, "flow"),
+      lane(2, y_events, width, events_h + 2 * @gap, "events"),
+      Enum.map(placed, &slice_head(&1, n)),
+      Enum.map(edges, &edge(&1, n)),
+      Enum.map(placed, &boxes/1),
+      "</svg>"
+    ]
+  end
+
+  defp lane(i, y, width, h, name) do
+    [
+      "<rect class=\"lane l#{i}\" x=\"0\" y=\"#{y}\" width=\"#{width}\" height=\"#{h}\"/>",
+      "<text class=\"lane-name\" transform=\"translate(16 #{y + div(h, 2)}) rotate(-90)\" ",
+      "text-anchor=\"middle\">",
+      name,
+      "</text>\n"
+    ]
+  end
+
+  # A slice's boxes before they're placed: {kind, name, lines}
+  defp column(%Slice{} = s, i) do
+    who =
+      case s.type do
+        :automation -> [{:processor, s.processor.name}]
+        _ -> [{:access, if(s.access, do: to_string(s.access), else: "internal")}]
+      end
+
+    flow =
+      case s.type do
+        :state_view -> [{:view, view_name(s)}]
+        _ -> [{:command, s.command.name}]
+      end
+
+    events = for e <- s.produces, do: {:event, e.name}
+
+    wrap = fn items -> Enum.map(items, fn {k, name} -> {k, name, wrap(name)} end) end
+    %{slice: s, i: i, who: wrap.(who), flow: wrap.(flow), events: wrap.(events)}
+  end
+
+  defp lane_height(columns, lane) do
+    columns
+    |> Enum.map(fn c -> stack_height(Map.fetch!(c, lane)) end)
+    |> Enum.max(fn -> 0 end)
+    |> max(box_height(1))
+  end
+
+  defp stack_height(items),
+    do:
+      items
+      |> Enum.map(fn {_, _, lines} -> box_height(length(lines)) + @gap end)
+      |> Enum.sum()
+      |> Kernel.-(@gap)
+      |> max(0)
+
+  defp box_height(lines), do: lines * @line + 2 * @pad
+
+  # Gives each box its rectangle: {kind, name, lines, x, y, h}
+  defp place(c, y_who, y_flow, y_events) do
+    x = @lane_label + c.i * @col + div(@col - @box, 2)
+
+    stack = fn items, y0 ->
+      {placed, _} =
+        Enum.map_reduce(items, y0, fn {k, name, lines}, y ->
+          h = box_height(length(lines))
+          {%{kind: k, name: name, lines: lines, x: x, y: y, h: h}, y + h + @gap}
+        end)
+
+      placed
+    end
+
+    %{
+      c
+      | who: stack.(c.who, y_who),
+        flow: stack.(c.flow, y_flow),
+        events: stack.(c.events, y_events)
+    }
+    |> Map.put(:x, x)
+  end
+
+  defp slice_head(%{slice: s, i: i, x: x}, n) do
+    [
+      "<a href=\"#c#{n}-s#{i + 1}\"><text class=\"slice-name\" x=\"#{x + div(@box, 2)}\" y=\"18\" ",
+      "text-anchor=\"middle\">",
+      esc(truncate(s.name, 30)),
+      "<title>",
+      esc(s.name),
+      "</title></text></a>\n"
+    ]
+  end
+
+  defp boxes(%{who: who, flow: flow, events: events}) do
+    for b <- who ++ flow ++ events do
+      ty = b.y + @pad + @line - 3
+
+      [
+        "<g class=\"box #{b.kind}\"><title>",
+        esc(b.name),
+        "</title><rect x=\"#{b.x}\" y=\"#{b.y}\" width=\"#{@box}\" height=\"#{b.h}\" rx=\"4\"/>",
+        for {line, j} <- Enum.with_index(b.lines) do
+          [
+            "<text x=\"#{b.x + div(@box, 2)}\" y=\"#{ty + j * @line}\" text-anchor=\"middle\">",
+            esc(line),
+            "</text>"
+          ]
+        end,
+        "</g>\n"
+      ]
+    end
+  end
+
+  # {from box, to box, style}
+  defp edges(placed) do
+    events = for c <- placed, b <- c.events, into: %{}, do: {b.name, b}
+    views = for c <- placed, b <- c.flow, b.kind == :view, into: %{}, do: {b.name, b}
+
+    Enum.flat_map(placed, fn c ->
+      s = c.slice
+
+      case s.type do
+        :state_change ->
+          [cmd] = c.flow
+          for e <- c.events, do: {cmd, e, :down}
+
+        :automation ->
+          [proc] = c.who
+          [cmd] = c.flow
+          todo = if is_binary(s.todo), do: views[s.todo]
+
+          [{proc, cmd, :down}] ++
+            for(e <- c.events, do: {cmd, e, :down}) ++
+            if(todo, do: [{todo, proc, :up}], else: [])
+
+        :state_view ->
+          [view] = c.flow
+          for name <- s.reads, e <- List.wrap(events[name]), do: {e, view, :up}
+      end
+    end)
+  end
+
+  defp edge({from, to, dir}, n) do
+    {x1, y1, x2, y2} =
+      case dir do
+        :down -> {from.x + div(@box, 2), from.y + from.h, to.x + div(@box, 2), to.y}
+        :up -> {from.x + div(@box, 2), from.y, to.x + div(@box, 2), to.y + to.h}
+      end
+
+    path =
+      if x1 == x2 do
+        "M#{x1},#{y1} L#{x2},#{y2}"
+      else
+        mid = div(y1 + y2, 2)
+        "M#{x1},#{y1} C#{x1},#{mid} #{x2},#{mid} #{x2},#{y2}"
+      end
+
+    class = if from.kind == :view, do: "edge todo", else: "edge"
+    ["<path class=\"#{class}\" d=\"", path, "\" marker-end=\"url(#a#{n})\"/>\n"]
+  end
+
+  defp wrap(text, width \\ 24, max_lines \\ 4) do
+    lines =
+      text
+      |> String.split(~r/\s+/u, trim: true)
+      |> Enum.reduce([], fn
+        word, [] ->
+          [word]
+
+        word, [line | rest] ->
+          if String.length(line) + 1 + String.length(word) <= width,
+            do: [line <> " " <> word | rest],
+            else: [word, line | rest]
+      end)
+      |> Enum.reverse()
+      |> Enum.flat_map(&split_long(&1, width))
+
+    case Enum.split(lines, max_lines) do
+      {kept, []} -> kept
+      {kept, _} -> List.update_at(kept, -1, &(truncate(&1, width - 1) <> "…"))
+    end
+    |> case do
+      [] -> [""]
+      lines -> lines
+    end
+  end
+
+  # CamelCase event names have no spaces: break them where they must.
+  defp split_long(word, width) do
+    if String.length(word) <= width,
+      do: [word],
+      else: word |> String.graphemes() |> Enum.chunk_every(width) |> Enum.map(&Enum.join/1)
+  end
+
+  defp truncate(text, n) do
+    if String.length(text) > n, do: String.slice(text, 0, n - 1) <> "…", else: text
+  end
+
+  ## HTML: a slice's card
+
+  defp card(n, i, %Slice{} = s, chapter, producers) do
+    [
+      "<article class=\"card #{s.type}\" id=\"c#{n}-s#{i}\">\n<h2><span class=\"kind\">",
+      kind(s.type),
+      "</span> ",
+      esc(s.name),
+      "</h2>\n<dl>",
+      dd("access", if(s.access, do: to_string(s.access), else: "internal (no access)")),
+      parts(s),
+      reads(s, chapter, producers),
+      "</dl>\n",
+      scenarios(s),
+      "</article>\n"
+    ]
+  end
+
+  defp kind(:state_change), do: "state change"
+  defp kind(:state_view), do: "state view"
+  defp kind(:automation), do: "automation"
+
+  defp parts(%Slice{type: :state_view} = s), do: [element("read model", s.read_model)]
+
+  defp parts(%Slice{} = s) do
+    [
+      if(s.type == :automation, do: [element("processor", s.processor), todo(s.todo)], else: []),
+      element("command", s.command),
+      dd("decider", code(s.decider)),
+      dd("produces", s.produces |> Enum.map(&event_name/1) |> Enum.intersperse(", "))
+    ]
+  end
+
+  defp todo(:none), do: dd("to-do list", "none: runs when the app starts")
+  defp todo(name), do: dd("to-do list", esc(name))
+
+  defp event_name(%Element{name: name, tags: tags}) do
+    tags =
+      if tags in [nil, []],
+        do: "",
+        else: [" <span class=\"tags\">", esc(Enum.join(tags, ", ")), "</span>"]
+
+    ["<span class=\"ev\">", esc(name), "</span>", tags]
+  end
+
+  defp reads(%Slice{type: :state_view, reads: reads}, chapter, producers) do
+    items =
+      for event <- reads do
+        where =
+          case Map.get(producers, event, []) do
+            [] -> " <span class=\"from\">(produced elsewhere)</span>"
+            list -> if Enum.any?(list, &(elem(&1, 0) == chapter)), do: "", else: from(list)
+          end
+
+        ["<span class=\"ev\">", esc(event), "</span>", where]
+      end
+
+    dd("reads", Enum.intersperse(items, ", "))
+  end
+
+  defp reads(_, _, _), do: []
+
+  defp from(list) do
+    [
+      " <span class=\"from\">(from ",
+      list |> Enum.map(&esc(elem(&1, 1))) |> Enum.intersperse("; "),
+      ")</span>"
+    ]
+  end
+
+  defp element(_, nil), do: []
+
+  defp element(what, %Element{name: name, module: module}),
+    do: dd(what, [esc(name), if(module, do: [" ", code(module)], else: [])])
+
+  defp code(nil), do: "—"
+  defp code(module), do: ["<code>", esc(inspect(module)), "</code>"]
+
+  defp dd(term, value), do: ["<dt>", term, "</dt><dd>", value, "</dd>"]
+
+  defp scenarios(%Slice{scenarios: nil}), do: ""
+  defp scenarios(%Slice{scenarios: []}), do: "<p class=\"none\">No scenarios.</p>\n"
+
+  defp scenarios(%Slice{scenarios: scenarios}) do
+    rows =
+      for %Scenario{} = sc <- scenarios do
+        [
+          "<tr><td>",
+          esc(sc.name),
+          "</td><td>",
+          names(sc.given, "no events"),
+          "</td><td>",
+          if(sc.when, do: ["<span class=\"cmd\">", esc(sc.when), "</span>"], else: "read"),
+          "</td><td>",
+          outcome(sc),
+          "</td></tr>\n"
+        ]
+      end
+
+    [
+      "<table class=\"scenarios\"><thead><tr><th>Scenario</th><th>Given</th><th>When</th>",
+      "<th>Then</th></tr></thead><tbody>\n",
+      rows,
+      "</tbody></table>\n"
+    ]
+  end
+
+  defp outcome(%Scenario{error: error}) when is_binary(error),
+    do: ["<span class=\"error\">", esc(error), "</span>"]
+
+  defp outcome(%Scenario{then: then, when: nil}) when then in [nil, []], do: "the view"
+  defp outcome(%Scenario{then: then}), do: names(then, "no events")
+
+  defp names(nil, _), do: "<span class=\"unknown\">a pattern (see the scenario)</span>"
+  defp names([], none), do: ["<span class=\"unknown\">", none, "</span>"]
+
+  defp names(list, _),
+    do: list |> Enum.map(&["<span class=\"ev\">", esc(&1), "</span>"]) |> Enum.intersperse(", ")
+
+  defp esc(text) do
+    text
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+  end
+
+  defp css do
+    """
+    :root{--ink:#1d2329;--muted:#66707a;--line:#d9dee3;--bg:#fafbfc;
+    --cmd:#bfe9f7;--cmd-b:#1593b8;--ev:#ffd9b8;--ev-b:#e07a1f;--view:#c9f0d4;--view-b:#2f9e55;
+    --proc:#f6dcfa;--proc-b:#a650b8;--who:#eceff2;--who-b:#9aa4ad}
+    *{box-sizing:border-box}
+    body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+    header{position:sticky;top:0;z-index:1;display:flex;gap:16px;align-items:baseline;padding:10px 20px;
+    background:#fff;border-bottom:1px solid var(--line)}
+    header .home{font-weight:600;color:var(--ink);text-decoration:none}
+    header .meta{color:var(--muted)}
+    main{padding:0 20px 40px}
+    .page{display:none;scroll-margin-top:48px}
+    .page:target,main:not(:has(.page:target)) #index{display:block}
+    h1{font-size:20px;margin:20px 0 12px}
+    h2{font-size:15px;margin:0 0 8px}
+    a{color:#1565c0}
+    table{border-collapse:collapse;background:#fff}
+    th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+    th{background:#f1f3f5;font-weight:600}
+    td.n{text-align:right;font-variant-numeric:tabular-nums}
+    td.warn{color:#b3261e;font-weight:600}
+    .canvas{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:6px}
+    svg{display:block;font-size:12px}
+    .lane{stroke:var(--line);stroke-width:1}
+    .lane.l0{fill:#fbfbfd}.lane.l1{fill:#fff}.lane.l2{fill:#fffaf5}
+    .lane-name{fill:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+    .slice-name{fill:var(--ink);font-weight:600}
+    .box rect{stroke-width:1.2}
+    .box text{fill:var(--ink)}
+    .box.command rect{fill:var(--cmd);stroke:var(--cmd-b)}
+    .box.event rect{fill:var(--ev);stroke:var(--ev-b)}
+    .box.view rect{fill:var(--view);stroke:var(--view-b)}
+    .box.processor rect{fill:var(--proc);stroke:var(--proc-b)}
+    .box.access rect{fill:var(--who);stroke:var(--who-b);stroke-dasharray:3 2}
+    .edge{fill:none;stroke:#7b8794;stroke-width:1.2;opacity:.75}
+    .edge.todo{stroke-dasharray:5 4}
+    .head{fill:#7b8794}
+    .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:12px;margin-top:14px}
+    .card{background:#fff;border:1px solid var(--line);border-left:5px solid var(--cmd-b);border-radius:6px;padding:12px 14px}
+    .card.state_view{border-left-color:var(--view-b)}.card.automation{border-left-color:var(--proc-b)}
+    .card:target{outline:2px solid #1565c0}
+    .kind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
+    dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:0 0 10px}
+    dt{color:var(--muted)}dd{margin:0}
+    code{font-size:12px;color:var(--muted)}
+    .ev{background:var(--ev);border-radius:3px;padding:0 4px}
+    .cmd{background:var(--cmd);border-radius:3px;padding:0 4px}
+    .error{background:#fde2e1;color:#8c1d18;border-radius:3px;padding:0 4px}
+    .tags,.from,.unknown{color:var(--muted);font-size:12px}
+    .scenarios{width:100%;font-size:13px}
+    .none{color:#b3261e;margin:0}
+    """
+  end
+end

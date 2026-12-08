@@ -1,0 +1,94 @@
+# A Datumo app's model, from its running node
+
+```elixir
+Mix.install([
+  {:datumo, "~> 0.7.18"},
+  {:kino, "~> 0.14"}
+])
+```
+
+## Connect to the app
+
+Start the app as a named node with a cookie, for example in dev:
+
+```shell
+iex --sname my_app --cookie datumo -S mix phx.server
+```
+
+Then fill in its node name, its cookie, and its model module. The notebook
+only reads: it asks the node for the model and reads views through the
+model's entry, with an actor, so the access rules apply as they do for any
+screen.
+
+```elixir
+inputs = [
+  node: Kino.Input.text("Node", default: "my_app@#{:inet.gethostname() |> elem(1)}"),
+  cookie: Kino.Input.password("Cookie", default: "datumo"),
+  model: Kino.Input.text("Model module", default: "MyApp.Model")
+]
+
+Kino.Layout.grid(Keyword.values(inputs), columns: 3)
+```
+
+```elixir
+node = inputs[:node] |> Kino.Input.read() |> String.to_atom()
+Node.set_cookie(inputs[:cookie] |> Kino.Input.read() |> String.to_atom())
+true = Node.connect(node)
+
+model_module = Module.concat([Kino.Input.read(inputs[:model])])
+model = :erpc.call(node, model_module, :__datumo_model__, [])
+
+"#{model.name}: #{length(model.chapters)} chapter(s), " <>
+  "#{length(Datumo.Model.slices(model))} slice(s)"
+```
+
+## The model
+
+The whole model as one page: an index, then a page per chapter laid out as
+an event model, with each slice's scenarios. It's the page `mix
+datumo.model --format html` writes.
+
+```elixir
+Kino.HTML.new(Datumo.Model.Diagram.html(model))
+```
+
+One chapter as Mermaid (by position, from 1, or by name):
+
+```elixir
+chapter = Kino.Input.text("Chapter", default: "1")
+```
+
+```elixir
+wanted = Kino.Input.read(chapter)
+
+wanted =
+  case Integer.parse(wanted) do
+    {n, ""} -> n
+    _ -> wanted
+  end
+
+Kino.Mermaid.new(Datumo.Model.Diagram.mermaid(model, chapter: wanted))
+```
+
+## Read a view
+
+A view with an `access`, read through the model as an actor. The actor is
+whatever the app's identity gives a request (for example a user struct);
+build it the way your app does.
+
+```elixir
+views =
+  for {_chapter, %{type: :state_view, access: access} = s} <- Datumo.Model.slices(model),
+      access != nil,
+      do: s.name
+
+view = Kino.Input.select("View", Enum.map(views, &{&1, &1}))
+```
+
+```elixir
+# The view's args (nil when it takes none) and the actor reading it.
+args = nil
+actor = nil
+
+:erpc.call(node, model_module, :read, [Kino.Input.read(view), args, actor])
+```

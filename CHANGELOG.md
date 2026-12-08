@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.18 (2026-12-08)
+
+- **The model as pictures** (`Datumo.Model.Diagram`), computed from the
+  model, never drawn: `html/2`, one self-contained page (no server, no
+  JavaScript) with an index of the chapters and a page per chapter laid out
+  as an event model (a column per slice over three lanes: who, the
+  information flow, the events; arrows from a command to its events, from an
+  event to the views that read it, from a view to the automation that works
+  its to-do list), and each slice's card with its modules, where the events
+  it reads come from, and its scenarios as given → when → then; and
+  `mermaid/2`, a `flowchart` with a subgraph per chapter and slice. Both
+  take `chapter:` (a name or a position).
+- `mix datumo.model --format json|html|mermaid [--chapter …]`; JSON stays
+  the default.
+- `notebooks/model.livemd`: the same pictures in Livebook, from a running
+  node, and its views read through the model as an actor.
+
 ## 0.7.17 (2026-12-08)
 
 - **`datumo`, the command line** (`Datumo.CLI`, an escript: `mix
