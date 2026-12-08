@@ -174,6 +174,30 @@ They're part of the model: `mix datumo.model` prints each scenario's `given`,
 `when`, `then` and `error`, and `diff/2` compares them with the reference's for
 every slice that has scenarios in the code.
 
+## Ways in
+
+Everything goes through the model: `MyApp.Model.execute(slice, params,
+actor)` and `MyApp.Model.read(view, args, actor)` check the slice's
+`access` against the actor (`use Datumo.Model, identity: MyApp.Identity`;
+see `Datumo.Identity`) before anything is decided. The transports are thin
+layers over those two calls, so a screen, a request and an agent are checked
+the same way:
+
+- **HTTP** — `Datumo.Web`: `POST /commands/<slug>`, `GET /views/<slug>`,
+  the OpenAPI description at `/openapi.json`.
+- **MCP** — `Datumo.MCP.Plug`: each command and each view a tool for an
+  agent, over Streamable HTTP. An agent lists only the tools its actor may
+  call.
+
+```elixir
+# in a Phoenix router
+forward "/api", Datumo.Web, model: MyApp.Model
+forward "/mcp", Datumo.MCP.Plug, model: MyApp.Model, require_actor: true
+```
+
+Both say who is calling with the identity module's `identify(conn)`; a
+slice that declares no `access` is reachable from neither.
+
 ## The rules
 
 One test file runs them all:

@@ -77,18 +77,7 @@ if Code.ensure_loaded?(Plug) do
     @impl true
     def init(opts) do
       model = Keyword.fetch!(opts, :model)
-      Code.ensure_loaded!(model)
-      slices = for {_chapter, slice} <- Datumo.Model.slices(model.__datumo_model__()), do: slice
-
-      by_slug =
-        Enum.reduce(slices, %{}, fn slice, acc ->
-          slug = slug(slice.name)
-
-          if Map.has_key?(acc, slug),
-            do: raise(ArgumentError, "two slices share the slug #{inspect(slug)}")
-
-          Map.put(acc, slug, slice)
-        end)
+      by_slug = Datumo.Transport.slices(model)
 
       %{
         model: model,
@@ -114,15 +103,7 @@ if Code.ensure_loaded?(Plug) do
     end
 
     @doc "A slice's slug: its title in lower case, ASCII, words joined by `-`."
-    def slug(title) do
-      title
-      |> String.normalize(:nfd)
-      |> String.replace(~r/\p{Mn}/u, "")
-      |> String.downcase()
-      |> String.replace(~r/['’]/u, "")
-      |> String.replace(~r/[^a-z0-9]+/, "-")
-      |> String.trim("-")
-    end
+    defdelegate slug(title), to: Datumo.Transport
 
     defp command(conn, opts, slug) do
       with {:ok, slice} <- slice(opts, slug, :state_change) do
@@ -130,9 +111,14 @@ if Code.ensure_loaded?(Plug) do
         params = Map.drop(conn.body_params, ["_json"])
 
         case opts.model.execute(slice.name, params, actor) do
-          {:ok, events} -> json(conn, 200, %{events: Enum.map(events, &event/1)})
-          {:error, %Ecto.Changeset{} = cs} -> json(conn, 422, %{errors: errors(cs)})
-          {:error, reason} -> error(conn, reason, actor)
+          {:ok, events} ->
+            json(conn, 200, %{events: Enum.map(events, &Datumo.Transport.event/1)})
+
+          {:error, %Ecto.Changeset{} = cs} ->
+            json(conn, 422, %{errors: Datumo.Transport.errors(cs)})
+
+          {:error, reason} ->
+            error(conn, reason, actor)
         end
       else
         :error -> json(conn, 404, %{error: "unknown_slice"})
@@ -144,7 +130,11 @@ if Code.ensure_loaded?(Plug) do
         actor = actor(conn, opts)
         conn = fetch_query_params(conn)
 
-        case opts.model.read(slice.name, args(slice, conn.query_params), actor) do
+        case opts.model.read(
+               slice.name,
+               Datumo.Transport.view_args(slice, conn.query_params),
+               actor
+             ) do
           {:error, reason} when reason in [:forbidden, :unknown_slice, :store_unavailable] ->
             error(conn, reason, actor)
 
@@ -210,7 +200,7 @@ if Code.ensure_loaded?(Plug) do
 
     defp slice(opts, slug, type) do
       case opts.slices[slug] do
-        %Slice{type: ^type, access: access} = slice when not is_nil(access) -> {:ok, slice}
+        %Slice{type: ^type} = slice -> {:ok, slice}
         _ -> :error
       end
     end
@@ -224,16 +214,6 @@ if Code.ensure_loaded?(Plug) do
       if actor == :system, do: raise(ArgumentError, "a request can't be :system"), else: actor
     end
 
-    defp args(%Slice{read_model: %{module: read_model}}, params) do
-      Code.ensure_loaded!(read_model)
-
-      cond do
-        Datumo.Exported.exported?(read_model, :args, 1) -> read_model.args(params)
-        params == %{} -> nil
-        true -> params
-      end
-    end
-
     defp error(conn, :forbidden, nil), do: json(conn, 401, %{error: "unauthorized"})
     defp error(conn, :forbidden, _actor), do: json(conn, 403, %{error: "forbidden"})
     defp error(conn, :unknown_slice, _), do: json(conn, 404, %{error: "unknown_slice"})
@@ -241,7 +221,7 @@ if Code.ensure_loaded?(Plug) do
     defp error(conn, reason, _), do: json(conn, 409, %{error: reason})
 
     defp index(opts) do
-      slices = opts.slices |> Enum.filter(fn {_, s} -> s.access end) |> Enum.sort()
+      slices = Enum.sort(opts.slices)
 
       commands =
         for {slug, %Slice{type: :state_change} = s} <- slices do
@@ -268,19 +248,6 @@ if Code.ensure_loaded?(Plug) do
           field != :id,
           into: %{},
           do: {field, inspect(module.__schema__(:type, field))}
-    end
-
-    defp event(event) do
-      %{type: type, data: data} = Datumo.Event.to_event(event)
-      %{type: type, data: data}
-    end
-
-    defp errors(changeset) do
-      Ecto.Changeset.traverse_errors(changeset, fn {message, opts} ->
-        Enum.reduce(opts, message, fn {key, value}, acc ->
-          String.replace(acc, "%{#{key}}", to_string(value))
-        end)
-      end)
     end
 
     defp json(conn, status, body) do

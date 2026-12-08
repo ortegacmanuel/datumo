@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.16 (2026-12-08)
+
+- **`Datumo.MCP`: the model as an MCP server.** Each command and each view
+  with an `access` is a tool named by its slug: a command's input is its
+  fields (without the ones the server fills), its result the events
+  written; a view is read-only, its input the read model's args, its
+  result `{"view": …}`. `tools/list` gives only the tools the caller may
+  call. A refusal, bad params, a forbidden call or an unreachable store is a
+  tool error with `{"error": reason}`, so an agent can read it and try
+  again. Every call goes through the model's entry, as a screen's does.
+- `Datumo.MCP.Plug` serves it over Streamable HTTP, stateless: one JSON-RPC
+  message per POST, answered as JSON (202 for a notification; no sessions,
+  no server-sent events). The actor comes from `identify(conn)`, as in
+  `Datumo.Web`; `require_actor: true` answers 401 with `WWW-Authenticate:
+  Bearer` when there is none. A request with an `Origin` from another host
+  (not in `origins:`) gets 403.
+- `Datumo.Transport`: what the transports share (slugs, the slices that can
+  be called, a command's JSON Schema, a view's args, events and errors as
+  JSON). `Datumo.Web` and `Datumo.Web.OpenAPI` use it; nothing changes for
+  them.
+
 ## 0.7.15 (2026-12-06)
 
 - A read model can declare `visible?(view, actor)`: for a view of one record

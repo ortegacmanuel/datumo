@@ -29,11 +29,7 @@ if Code.ensure_loaded?(Plug) do
       datumo_model = model.__datumo_model__()
       schemes = Keyword.get(opts, :security_schemes, %{})
 
-      slices =
-        for {_chapter, %Slice{access: access} = s} <- Datumo.Model.slices(datumo_model),
-            access != nil,
-            s.type in [:state_change, :state_view],
-            do: s
+      slices = model |> Datumo.Transport.slices() |> Map.values()
 
       paths =
         for slice <- slices, into: %{} do
@@ -62,7 +58,7 @@ if Code.ensure_loaded?(Plug) do
     end
 
     defp command(slice, schemes) do
-      errors = errors(slice)
+      errors = Datumo.Transport.refusals(slice)
 
       error =
         if errors == [],
@@ -95,7 +91,11 @@ if Code.ensure_loaded?(Plug) do
         "x-datumo-access" => to_string(slice.access),
         "requestBody" => %{
           "required" => true,
-          "content" => %{"application/json" => %{"schema" => body(slice.command.module)}}
+          "content" => %{
+            "application/json" => %{
+              "schema" => Datumo.Transport.command_schema(slice.command.module)
+            }
+          }
         },
         "responses" => Map.merge(common(slice), responses)
       }
@@ -129,20 +129,6 @@ if Code.ensure_loaded?(Plug) do
     defp security(op, _slice, schemes),
       do: Map.put(op, "security", for(name <- Map.keys(schemes), do: %{to_string(name) => []}))
 
-    defp body(module) do
-      Code.ensure_loaded!(module)
-      generated = exported(module, :__datumo_generated__)
-      optional = exported(module, :__datumo_optional__)
-      fields = module.__schema__(:fields) -- [:id | generated]
-
-      %{
-        "type" => "object",
-        "properties" =>
-          Map.new(fields, &{to_string(&1), type(module, &1, module.__schema__(:type, &1))}),
-        "required" => for(f <- fields, f not in optional, do: to_string(f))
-      }
-    end
-
     defp events(slice) do
       variants =
         for %{name: name, module: module} <- slice.produces do
@@ -171,40 +157,6 @@ if Code.ensure_loaded?(Plug) do
         %{"type" => "object"}
       end
     end
-
-    defp errors(%Slice{scenarios: scenarios}) do
-      for %{error: error} <- scenarios || [], error != nil, uniq: true, do: to_string(error)
-    end
-
-    defp type(_module, _field, t) when t in [:string, :binary_id], do: %{"type" => "string"}
-    defp type(_module, _field, :integer), do: %{"type" => "integer"}
-    defp type(_module, _field, t) when t in [:float, :decimal], do: %{"type" => "number"}
-    defp type(_module, _field, :boolean), do: %{"type" => "boolean"}
-    defp type(_module, _field, :map), do: %{"type" => "object"}
-    defp type(_module, _field, :date), do: %{"type" => "string", "format" => "date"}
-    defp type(_module, _field, :time), do: %{"type" => "string", "format" => "time"}
-
-    defp type(_module, _field, t)
-         when t in [:utc_datetime, :utc_datetime_usec, :naive_datetime, :naive_datetime_usec],
-         do: %{"type" => "string", "format" => "date-time"}
-
-    defp type(module, field, {:array, t}),
-      do: %{"type" => "array", "items" => type(module, field, t)}
-
-    defp type(module, field, {:parameterized, {Ecto.Enum, _}}), do: enum(module, field)
-    defp type(module, field, {:parameterized, Ecto.Enum, _}), do: enum(module, field)
-    defp type(_module, _field, {:parameterized, {Ecto.Embedded, _}}), do: %{"type" => "object"}
-    defp type(_module, _field, {:parameterized, Ecto.Embedded, _}), do: %{"type" => "object"}
-    defp type(_module, _field, _other), do: %{}
-
-    defp enum(module, field),
-      do: %{
-        "type" => "string",
-        "enum" => Enum.map(Ecto.Enum.values(module, field), &to_string/1)
-      }
-
-    defp exported(module, fun),
-      do: if(Datumo.Exported.exported?(module, fun, 0), do: apply(module, fun, []), else: [])
 
     defp operation_id(slice),
       do:
