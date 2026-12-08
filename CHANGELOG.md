@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.20 (2026-12-08)
+
+- **The IDE as a canvas.** `mix datumo.ide` now shows each chapter as a page
+  you pan and zoom (wheel, drag, `F` to fit), laid out from the model: a
+  column per slice over the who / information flow /
+  events lanes; commands, events, views and processors as cards with their
+  fields (a command's types from its schema, `#` an event's tags, `◆` the
+  fields the server fills); far out, names only. A chapters → slices tree on
+  the left; a lens rail on the right (**Model**, **Verify**); a status bar
+  with the verification. Selecting a node or a slice dims all but it and its
+  neighbours and opens its card. An event a view reads from another chapter
+  is a portal that goes there. `⌘K` searches chapters, slices, commands,
+  events and views. The URL keeps the chapter, the selection and the lens.
+  Rendered in Elixir with one hand-written script and
+  stylesheet in `priv/ide` (no framework, no build step). It never edits.
+- Running a task that needs a model inside Datumo itself says so.
+
 ## 0.7.19 (2026-12-08)
 
 - **`Datumo.Verify`: the code checked against the model**, the source of

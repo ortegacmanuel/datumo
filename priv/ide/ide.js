@@ -1,0 +1,348 @@
+// Datumo IDE — view, verify, inspect. Served by Datumo.IDE; no build step,
+// no framework. The server renders the model; this only makes it a canvas:
+// pan and zoom, select and trace, the panel, the lenses, the palette.
+(function () {
+  "use strict";
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  var canvas = $("#canvas");
+  var panel = $("#panel"), panelBody = $("#panel-body");
+  var index = JSON.parse($("#index").textContent);
+  var state = { c: null, sel: null, lens: "model", views: {} };
+  var MIN = 0.15, MAX = 2.5, FAR = 0.55;
+
+  // Slice statuses, from the tree, onto the canvas (for the verify lens).
+  var statusOf = {};
+  $$(".sl-row").forEach(function (a) {
+    var dot = $(".dot", a);
+    statusOf[a.dataset.slice] = dot ? dot.className.replace(/.*st-/, "") : "none";
+  });
+  $$(".node, .col").forEach(function (el) {
+    el.classList.add("st-" + (statusOf[el.dataset.slice] || "none"));
+  });
+
+  // ---- views: one transform per chapter, kept across reloads
+  try { state.views = JSON.parse(sessionStorage.getItem("datumo-ide-views") || "{}"); } catch (e) {}
+  function saveViews() { try { sessionStorage.setItem("datumo-ide-views", JSON.stringify(state.views)); } catch (e) {} }
+
+  function svgOf(c) { return $('svg.chapter[data-chapter="' + c + '"]'); }
+  function view() { return state.views[state.c]; }
+
+  function apply() {
+    var svg = svgOf(state.c), v = view();
+    if (!svg || !v) return;
+    $(".viewport", svg).setAttribute("transform", "translate(" + v.x + " " + v.y + ") scale(" + v.k + ")");
+    svg.classList.toggle("far", v.k < FAR);
+    saveViews();
+  }
+
+  function fit() {
+    var svg = svgOf(state.c);
+    if (!svg) return;
+    var w = +svg.dataset.w, h = +svg.dataset.h, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    var k = Math.max(MIN, Math.min(1, (cw - 40) / w, (ch - 40) / h));
+    state.views[state.c] = { k: k, x: Math.max(20, (cw - w * k) / 2), y: Math.max(20, (ch - h * k) / 2) };
+    apply();
+  }
+
+  // Where a chapter opens: its height on screen, never too small to read,
+  // from its first slice — then you pan along the flow, as on a board.
+  function readable() {
+    var svg = svgOf(state.c);
+    if (!svg) return;
+    var w = +svg.dataset.w, h = +svg.dataset.h, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    var k = Math.max(0.7, Math.min(1, (ch - 30) / h));
+    var x = w * k < cw ? (cw - w * k) / 2 : 10;
+    state.views[state.c] = { k: k, x: x, y: 10 };
+    apply();
+  }
+
+  function zoomAt(factor, px, py) {
+    var v = view();
+    var k = Math.max(MIN, Math.min(MAX, v.k * factor));
+    v.x = px - (px - v.x) * (k / v.k);
+    v.y = py - (py - v.y) * (k / v.k);
+    v.k = k;
+    apply();
+  }
+
+  function centerOn(el) {
+    var t = el.getAttribute("transform").match(/translate\(([-\d.]+) ([-\d.]+)\)/);
+    var r = $("rect", el);
+    var x = +t[1] + (+r.getAttribute("width")) / 2, y = +t[2] + (+r.getAttribute("height")) / 2;
+    var v = view();
+    v.k = Math.max(v.k, 0.8);
+    var covered = panel.hidden ? 0 : panel.offsetWidth;
+    v.x = (canvas.clientWidth - covered) / 2 - x * v.k;
+    v.y = canvas.clientHeight / 2 - y * v.k;
+    apply();
+  }
+
+  // ---- chapters
+  function showChapter(c) {
+    c = String(c);
+    if (!svgOf(c)) c = $("svg.chapter").dataset.chapter;
+    if (state.c !== c) clearSelection();
+    state.c = c;
+    $$("svg.chapter").forEach(function (s) { s.toggleAttribute("hidden", s.dataset.chapter !== c); });
+    $$(".ch").forEach(function (li) { li.classList.toggle("on", li.dataset.chapter === c); });
+    if (!state.views[c]) readable(); else apply();
+  }
+
+  // ---- selection and trace
+  function clearSelection() {
+    state.sel = null;
+    $$("svg.tracing").forEach(function (s) { s.classList.remove("tracing"); });
+    $$(".hl, .sel").forEach(function (el) { el.classList.remove("hl", "sel"); });
+    $$(".sl-row.on").forEach(function (el) { el.classList.remove("on"); });
+  }
+
+  function trace(ids) {
+    var svg = svgOf(state.c);
+    var set = {};
+    ids.forEach(function (id) { set[id] = true; });
+    $$(".edge", svg).forEach(function (e) {
+      if (set[e.dataset.from] || set[e.dataset.to]) {
+        e.classList.add("hl");
+        $('.node[data-id="' + e.dataset.from + '"]', svg).classList.add("hl");
+        $('.node[data-id="' + e.dataset.to + '"]', svg).classList.add("hl");
+      }
+    });
+    ids.forEach(function (id) { var n = $('.node[data-id="' + id + '"]', svg); if (n) n.classList.add("hl", "sel"); });
+    svg.classList.add("tracing");
+  }
+
+  function selectNode(id, center) {
+    clearSelection();
+    var svg = svgOf(state.c), node = $('.node[data-id="' + id + '"]', svg);
+    if (!node) return;
+    state.sel = { n: id, s: node.dataset.slice };
+    trace([id]);
+    markSlice(node.dataset.slice);
+    openCard(node.dataset.slice);
+    if (center) centerOn(node);
+    setHash();
+  }
+
+  function selectSlice(sid, center) {
+    clearSelection();
+    var svg = svgOf(state.c);
+    var ids = $$('.node[data-slice="' + sid + '"]', svg).map(function (n) { return n.dataset.id; });
+    if (!ids.length) return;
+    state.sel = { s: sid };
+    trace(ids);
+    markSlice(sid);
+    openCard(sid);
+    if (center) centerOn($('.node[data-slice="' + sid + '"]', svg));
+    setHash();
+  }
+
+  function markSlice(sid) {
+    var row = $('.sl-row[data-slice="' + sid + '"]');
+    if (row) { row.classList.add("on"); row.scrollIntoView({ block: "nearest" }); }
+  }
+
+  // ---- the panel
+  function openTemplate(id) {
+    var t = document.getElementById(id);
+    if (!t) return;
+    panelBody.innerHTML = "";
+    panelBody.appendChild(t.content.cloneNode(true));
+    panel.hidden = false;
+  }
+  function openCard(sid) { openTemplate("card-" + sid); }
+  function closePanel() { panel.hidden = true; }
+
+  // Links inside cards and the verification ("#c2-s3") go to the slice.
+  panel.addEventListener("click", function (ev) {
+    var a = ev.target.closest("a[href^='#c']");
+    if (!a) return;
+    var m = a.getAttribute("href").match(/^#c(\d+)-s(\d+)$/);
+    if (!m) return;
+    ev.preventDefault();
+    showChapter(m[1]);
+    selectSlice("s" + m[1] + "-" + m[2], true);
+  });
+  $(".panel-close").addEventListener("click", function () { closePanel(); clearSelection(); setHash(); });
+
+  // ---- lenses
+  function setLens(lens) {
+    state.lens = lens;
+    document.body.className = "lens-" + lens;
+    $$(".rail button").forEach(function (b) { b.classList.toggle("on", b.dataset.lens === lens); });
+    if (lens === "verify" && !state.sel) openTemplate("verify-summary");
+    if (lens === "model" && !state.sel) closePanel();
+    setHash();
+  }
+  $$(".rail button").forEach(function (b) { b.addEventListener("click", function () { setLens(b.dataset.lens); }); });
+  $$("[data-lens-link]").forEach(function (a) {
+    a.addEventListener("click", function (ev) { ev.preventDefault(); clearSelection(); setLens(a.dataset.lensLink); openTemplate("verify-summary"); });
+  });
+
+  // ---- the URL: #c=3&s=s3-2&n=n3-2-c&lens=verify
+  function setHash() {
+    var parts = ["c=" + state.c];
+    if (state.sel && state.sel.n) parts.push("n=" + state.sel.n);
+    else if (state.sel && state.sel.s) parts.push("s=" + state.sel.s);
+    if (state.lens !== "model") parts.push("lens=" + state.lens);
+    history.replaceState(null, "", "#" + parts.join("&"));
+  }
+  function readHash() {
+    var h = {};
+    location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("=");
+      if (i > 0) h[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
+    });
+    return h;
+  }
+  function route() {
+    var h = readHash();
+    showChapter(h.c || (state.c || $("svg.chapter").dataset.chapter));
+    if (h.lens) setLens(h.lens);
+    if (h.n) selectNode(h.n, false);
+    else if (h.s) selectSlice(h.s, false);
+  }
+
+  // ---- mouse: pan, zoom, select
+  var drag = null;
+  canvas.addEventListener("mousedown", function (ev) {
+    if (ev.button !== 0 || ev.target.closest(".zoom")) return;
+    drag = { x: ev.clientX, y: ev.clientY, moved: false };
+    canvas.classList.add("panning");
+  });
+  window.addEventListener("mousemove", function (ev) {
+    if (!drag) return;
+    var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    drag.moved = true;
+    var v = view();
+    v.x += dx; v.y += dy;
+    drag.x = ev.clientX; drag.y = ev.clientY;
+    apply();
+  });
+  window.addEventListener("mouseup", function (ev) {
+    if (!drag) return;
+    var moved = drag.moved;
+    drag = null;
+    canvas.classList.remove("panning");
+    if (moved) return;
+    var node = ev.target.closest && ev.target.closest(".node");
+    var head = ev.target.closest && ev.target.closest(".slice-head");
+    if (node && node.dataset.target) { goToEvent(node); return; }
+    if (node) selectNode(node.dataset.id, false);
+    else if (head) selectSlice(head.dataset.slice, false);
+    else if (canvas.contains(ev.target)) { clearSelection(); if (state.lens === "model") closePanel(); setHash(); }
+  });
+  canvas.addEventListener("wheel", function (ev) {
+    ev.preventDefault();
+    var r = canvas.getBoundingClientRect();
+    if (ev.ctrlKey || ev.metaKey || !ev.shiftKey && Math.abs(ev.deltaX) < 1) {
+      zoomAt(Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
+    } else {
+      var v = view();
+      v.x -= ev.shiftKey ? ev.deltaY : ev.deltaX;
+      v.y -= ev.shiftKey ? 0 : ev.deltaY;
+      apply();
+    }
+  }, { passive: false });
+
+  $$(".zoom button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.zoom === "fit") return fit();
+      zoomAt(b.dataset.zoom === "in" ? 1.25 : 0.8, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    });
+  });
+  $("#fit").addEventListener("click", fit);
+
+  // A portal: the event in the chapter that produces it.
+  function goToEvent(portal) {
+    var name = $(".title", portal).textContent.replace(/^↗ /, "");
+    var hit = index.filter(function (e) { return e.kind === "event" && e.c === +portal.dataset.target && e.label === name; })[0];
+    showChapter(portal.dataset.target);
+    if (hit) selectNode(hit.n, true);
+  }
+
+  // ---- the tree
+  $$(".ch-row").forEach(function (a) {
+    a.addEventListener("click", function (ev) { ev.preventDefault(); showChapter(a.parentNode.dataset.chapter); clearSelection(); setHash(); });
+  });
+  $$(".sl-row").forEach(function (a) {
+    a.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      showChapter(a.dataset.slice.replace(/^s(\d+)-.*/, "$1"));
+      selectSlice(a.dataset.slice, true);
+    });
+  });
+
+  // ---- the palette: search and go, nothing else
+  var pal = $("#palette"), input = $("#palette-input"), list = $("#palette-list"), hits = [], on = 0;
+  function norm(s) { return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+  index.forEach(function (e) { e.name = norm(e.label); e.key = norm(e.label + " " + (e.sub || "")); });
+  function openPalette() { pal.hidden = false; input.value = ""; search(); input.focus(); }
+  function closePalette() { pal.hidden = true; }
+  function search() {
+    var words = norm(input.value).split(/\s+/).filter(Boolean);
+    // Names that match come first, then what matches only by its chapter.
+    var inName = [], inChapter = [];
+    index.forEach(function (e) {
+      if (!words.every(function (w) { return e.key.indexOf(w) >= 0; })) return;
+      (words.every(function (w) { return e.name.indexOf(w) >= 0; }) ? inName : inChapter).push(e);
+    });
+    hits = inName.concat(inChapter).slice(0, 60);
+    on = 0;
+    list.innerHTML = "";
+    hits.forEach(function (e, i) {
+      var li = document.createElement("li");
+      li.innerHTML = '<span class="pk"></span><span class="pl"></span><span class="ps"></span>';
+      li.children[0].textContent = e.kind;
+      li.children[1].textContent = e.label;
+      li.children[2].textContent = e.sub || "";
+      li.addEventListener("mousedown", function (ev) { ev.preventDefault(); go(e); });
+      list.appendChild(li);
+    });
+    mark();
+  }
+  function mark() { $$("li", list).forEach(function (li, i) { li.classList.toggle("on", i === on); if (i === on) li.scrollIntoView({ block: "nearest" }); }); }
+  function go(e) {
+    closePalette();
+    showChapter(e.c);
+    if (e.n) selectNode(e.n, true);
+    else if (e.s) selectSlice(e.s, true);
+    else { clearSelection(); fit(); setHash(); }
+  }
+  input.addEventListener("input", search);
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowDown") { on = Math.min(on + 1, hits.length - 1); mark(); ev.preventDefault(); }
+    else if (ev.key === "ArrowUp") { on = Math.max(on - 1, 0); mark(); ev.preventDefault(); }
+    else if (ev.key === "Enter" && hits[on]) go(hits[on]);
+    else if (ev.key === "Escape") closePalette();
+  });
+  pal.addEventListener("mousedown", function (ev) { if (ev.target === pal) closePalette(); });
+  $("#palette-open").addEventListener("click", openPalette);
+
+  // ---- keys
+  document.addEventListener("keydown", function (ev) {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); openPalette(); return; }
+    if (!pal.hidden || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if (ev.key === "Escape") { clearSelection(); closePanel(); setHash(); }
+    else if (ev.key === "f" || ev.key === "F") fit();
+    else if (ev.key === "+" || ev.key === "=") zoomAt(1.25, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    else if (ev.key === "-") zoomAt(0.8, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    else if (ev.key === "/") { ev.preventDefault(); openPalette(); }
+  });
+  window.addEventListener("resize", function () { apply(); });
+
+  // ---- changes: the server recompiles when asked; reload when it differs
+  var stamp = document.body.dataset.stamp, dot = $(".live-dot");
+  (function poll() {
+    setTimeout(function () {
+      fetch("/stamp", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw r; return r.text(); })
+        .then(function (s) { dot.classList.remove("down"); if (s !== stamp) location.reload(); else poll(); })
+        .catch(function () { dot.classList.add("down"); poll(); });
+    }, 2000);
+  })();
+
+  route();
+})();

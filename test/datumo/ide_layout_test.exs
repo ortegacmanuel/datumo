@@ -1,0 +1,61 @@
+defmodule Datumo.IDE.LayoutTest do
+  use ExUnit.Case, async: true
+
+  alias Datumo.IDE.Layout
+
+  test "a page per chapter: a column per slice, three lanes, nodes in theirs" do
+    [chapter] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
+
+    assert chapter.n == 1
+
+    assert Enum.map(chapter.slices, & &1.name) == [
+             "Request job",
+             "Jobs to do",
+             "Do job",
+             "Do job by hand"
+           ]
+
+    assert Enum.map(chapter.lanes, & &1.name) == ["who", "information flow", "events"]
+    [who, flow, events] = chapter.lanes
+
+    by_kind = Enum.group_by(chapter.nodes, & &1.kind)
+    assert length(by_kind.command) == 3
+    assert length(by_kind.processor) == 2
+    assert [%{name: "Jobs to do"}] = by_kind.view
+    for n <- by_kind.processor ++ by_kind.access, do: assert(n.y >= who.y and n.y < flow.y)
+    for n <- by_kind.command ++ by_kind.view, do: assert(n.y >= flow.y and n.y < events.y)
+    for n <- by_kind.event, do: assert(n.y >= events.y)
+
+    # the columns are in the model's order, left to right
+    xs = chapter.slices |> Enum.map(& &1.x)
+    assert xs == Enum.sort(xs)
+  end
+
+  test "edges: command → event, event → view, view → processor, processor → command" do
+    [chapter] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
+    kinds = chapter.edges |> Enum.map(& &1.kind) |> Enum.frequencies()
+    assert kinds == %{produces: 3, reads: 2, todo: 2, issues: 2}
+
+    ids = MapSet.new(chapter.nodes, & &1.id)
+    for e <- chapter.edges, do: assert(e.from in ids and e.to in ids)
+  end
+
+  test "a command's fields come from its schema, with their types and the generated ones" do
+    [chapter] = Layout.chapters(Datumo.VerifyTest.Model.__datumo_model__())
+    command = Enum.find(chapter.nodes, &(&1.kind == :command))
+    assert {"book_id", "string", nil} in command.fields
+
+    event = Enum.find(chapter.nodes, &(&1.kind == :event))
+    assert {"book_id", "", :tag} in event.fields
+    assert {"loan_id", "", nil} in event.fields
+  end
+
+  test "an event a view reads from elsewhere is a portal under it" do
+    [chapter] = Layout.chapters(Datumo.EntryTest.Model.__datumo_model__())
+    portal = Enum.find(chapter.nodes, &(&1.kind == :portal))
+    assert portal.name == "BookAdded"
+    assert portal.target == nil
+    assert [{"produced elsewhere", "", nil}] = portal.fields
+    assert Enum.any?(chapter.edges, &(&1.from == portal.id and &1.kind == :reads))
+  end
+end

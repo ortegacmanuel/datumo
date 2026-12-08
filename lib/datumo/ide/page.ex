@@ -1,0 +1,344 @@
+defmodule Datumo.IDE.Page do
+  @moduledoc false
+  # The IDE's page: the whole model rendered on the server — one SVG per
+  # chapter (`Datumo.IDE.Layout`), the chapters tree, each slice's card and
+  # the verification — and `priv/ide/ide.js` making it a canvas (pan, zoom,
+  # select and trace, the palette, the lenses). Nothing in it edits the model.
+
+  alias Datumo.IDE.Layout
+  alias Datumo.Model.Diagram
+  alias Datumo.Verify
+
+  def render(%Datumo.Model{} = model, report, stamp, opts \\ []) do
+    chapters = Layout.chapters(model)
+    producers = Diagram.producers(model)
+    numbered = model.chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
+    version = Application.spec(:datumo, :vsn) |> to_string()
+
+    IO.iodata_to_binary([
+      "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>",
+      esc(model.name || "Datumo"),
+      " · Datumo IDE</title>\n",
+      "<link rel=\"stylesheet\" href=\"/assets/ide.css?v=#{version}\">\n</head>\n",
+      "<body class=\"lens-model\" data-stamp=\"#{stamp}\">\n",
+      topbar(model),
+      sidebar(chapters, report),
+      "<main id=\"canvas\" class=\"canvas\">\n",
+      Enum.map(chapters, &chapter_svg(&1, report)),
+      zoom_controls(),
+      "</main>\n",
+      rail(),
+      "<aside id=\"panel\" class=\"panel\" hidden><button class=\"panel-close\" title=\"Close (Esc)\">×</button>",
+      "<div id=\"panel-body\"></div></aside>\n",
+      statusbar(model, report, version, opts),
+      palette(),
+      templates(numbered, producers, report),
+      "<script id=\"index\" type=\"application/json\">",
+      index_json(chapters),
+      "</script>\n<script src=\"/assets/ide.js?v=#{version}\"></script>\n</body>\n</html>\n"
+    ])
+  end
+
+  ## Chrome
+
+  defp topbar(model) do
+    [
+      "<header class=\"topbar\"><span class=\"brand\">",
+      esc(model.name || "Datumo"),
+      "</span><span class=\"tag\">view · verify · inspect</span><span class=\"spacer\"></span>",
+      "<button id=\"palette-open\" class=\"btn\" title=\"Search the model\">⌘K</button>",
+      "<button id=\"fit\" class=\"btn\" title=\"Fit the chapter (F)\">Fit</button>",
+      "</header>\n"
+    ]
+  end
+
+  defp sidebar(chapters, report) do
+    [
+      "<aside class=\"sidebar\"><div class=\"side-title\">Chapters</div><ul class=\"tree\">\n",
+      for ch <- chapters do
+        status = chapter_status(ch, report)
+
+        [
+          "<li class=\"ch\" data-chapter=\"#{ch.n}\"><a class=\"ch-row\" href=\"#c=#{ch.n}\">",
+          "<span class=\"dot st-#{status}\"></span><span class=\"ch-name\">",
+          esc(ch.name),
+          "</span><span class=\"count\">#{length(ch.slices)}</span></a><ul class=\"slices\">",
+          for s <- ch.slices do
+            [
+              "<li><a class=\"sl-row\" href=\"#c=#{ch.n}&s=#{s.id}\" data-slice=\"#{s.id}\">",
+              "<span class=\"kind k-#{s.type}\"></span>",
+              "<span class=\"dot st-#{slice_status(report, s.name)}\"></span>",
+              esc(s.name),
+              "</a></li>"
+            ]
+          end,
+          "</ul></li>\n"
+        ]
+      end,
+      "</ul></aside>\n"
+    ]
+  end
+
+  defp chapter_status(ch, report) do
+    statuses = Enum.map(ch.slices, &slice_status(report, &1.name))
+
+    cond do
+      :fail in statuses -> "fail"
+      :pass in statuses -> "pass"
+      true -> "none"
+    end
+  end
+
+  defp slice_status(nil, _), do: :none
+  defp slice_status(report, name), do: Verify.slice_status(report, name)
+
+  defp zoom_controls do
+    [
+      "<div class=\"zoom\"><button data-zoom=\"in\" title=\"Zoom in\">+</button>",
+      "<button data-zoom=\"out\" title=\"Zoom out\">−</button>",
+      "<button data-zoom=\"fit\" title=\"Fit\">⤢</button></div>\n"
+    ]
+  end
+
+  defp rail do
+    [
+      "<nav class=\"rail\">",
+      "<button data-lens=\"model\" class=\"on\" title=\"Model\">",
+      icon(:model),
+      "</button>",
+      "<button data-lens=\"verify\" title=\"Verify: the code against the model\">",
+      icon(:verify),
+      "</button>",
+      "</nav>\n"
+    ]
+  end
+
+  defp icon(:model),
+    do:
+      ~s(<svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="4" width="7" height="5" rx="1"/><rect x="8.5" y="15" width="7" height="5" rx="1"/><path d="M6.5 9v3h11V9M12 12v3"/></svg>)
+
+  defp icon(:verify),
+    do:
+      ~s(<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>)
+
+  defp statusbar(model, report, version, opts) do
+    chip =
+      case report do
+        nil ->
+          ~s(<a class="chip bad" href="#lens=verify">doesn't compile</a>)
+
+        report ->
+          s = Verify.summary(report)
+
+          if Verify.ok?(report),
+            do:
+              ~s(<a class="chip ok" data-lens-link="verify">✓ Valid · #{s.passed} scenarios</a>),
+            else:
+              ~s[<a class="chip bad" data-lens-link="verify">✗ #{s.failed} failing · #{s.breaches} rule breach(es)</a>]
+      end
+
+    slices = model |> Datumo.Model.slices() |> length()
+
+    [
+      "<footer class=\"statusbar\"><span class=\"live-dot\"></span>",
+      "datumo v#{version} · ",
+      esc(model.name || ""),
+      " · #{length(model.chapters)} chapters · #{slices} slices",
+      if(root = opts[:root], do: [" · ", esc(root)], else: ""),
+      "<span class=\"spacer\"></span>",
+      chip,
+      "</footer>\n"
+    ]
+  end
+
+  defp palette do
+    [
+      "<div id=\"palette\" class=\"palette-wrap\" hidden><div class=\"palette\">",
+      "<input id=\"palette-input\" placeholder=\"Search chapters, slices, commands, events, views…\" autocomplete=\"off\">",
+      "<ul id=\"palette-list\"></ul></div></div>\n"
+    ]
+  end
+
+  ## A chapter's canvas
+
+  defp chapter_svg(ch, report) do
+    [
+      "<svg class=\"chapter\" data-chapter=\"#{ch.n}\" data-w=\"#{ch.width}\" data-h=\"#{ch.height}\" hidden>",
+      "<defs><marker id=\"arrow#{ch.n}\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" ",
+      "markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\"/></marker></defs>",
+      "<g class=\"viewport\">",
+      # the slices' columns, behind everything
+      for s <- ch.slices do
+        [
+          "<rect class=\"col\" data-slice=\"#{s.id}\" x=\"#{s.x}\" y=\"40\" width=\"#{s.w}\" height=\"#{ch.height - 40}\"/>"
+        ]
+      end,
+      for l <- ch.lanes do
+        [
+          "<rect class=\"lane\" x=\"0\" y=\"#{l.y}\" width=\"#{ch.width}\" height=\"#{l.h}\"/>",
+          "<text class=\"lane-name\" transform=\"translate(16 #{l.y + div(l.h, 2)}) rotate(-90)\" text-anchor=\"middle\">",
+          esc(l.name),
+          "</text>"
+        ]
+      end,
+      # the chapter's flow, left to right
+      "<line class=\"flow\" x1=\"40\" y1=\"18\" x2=\"#{ch.width - 30}\" y2=\"18\" marker-end=\"url(#arrow#{ch.n})\"/>",
+      "<text class=\"flow-name\" x=\"56\" y=\"22\">",
+      esc(truncate(ch.name, 90)),
+      "</text>",
+      for s <- ch.slices do
+        status = slice_status(report, s.name)
+
+        [
+          "<g class=\"slice-head\" data-slice=\"#{s.id}\"><rect x=\"#{s.x}\" y=\"40\" width=\"#{s.w}\" height=\"22\" rx=\"3\"/>",
+          "<circle class=\"dot st-#{status}\" cx=\"#{s.x + 10}\" cy=\"51\" r=\"3.5\"/>",
+          "<text x=\"#{s.x + div(s.w, 2)}\" y=\"55\" text-anchor=\"middle\">",
+          esc(truncate(s.name, 34)),
+          "<title>",
+          esc(s.name),
+          "</title></text></g>"
+        ]
+      end,
+      for e <- ch.edges do
+        [
+          "<path id=\"#{e.id}\" class=\"edge k-#{e.kind}\" data-from=\"#{e.from}\" data-to=\"#{e.to}\" d=\"",
+          e.path,
+          "\" marker-end=\"url(#arrow#{ch.n})\"/>"
+        ]
+      end,
+      Enum.map(ch.nodes, &node_svg/1),
+      "</g></svg>\n"
+    ]
+  end
+
+  defp node_svg(%{kind: :access} = n) do
+    [
+      "<g class=\"node k-access\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\" transform=\"translate(#{n.x} #{n.y})\">",
+      "<rect width=\"#{n.w}\" height=\"#{n.h}\" rx=\"14\"/>",
+      "<text x=\"#{div(n.w, 2)}\" y=\"18\" text-anchor=\"middle\">",
+      if(n.name == "internal", do: "internal · no access", else: ["access · ", esc(n.name)]),
+      "</text></g>"
+    ]
+  end
+
+  defp node_svg(n) do
+    rows = Layout.max_rows()
+    {shown, rest} = Enum.split(n.fields, rows)
+    w = n.w
+
+    [
+      "<g class=\"node k-#{n.kind}\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\"",
+      if(n[:target], do: " data-target=\"#{n.target}\"", else: ""),
+      " transform=\"translate(#{n.x} #{n.y})\"><title>",
+      esc(n.name),
+      if(n.module, do: ["\n", esc(inspect(n.module))], else: ""),
+      "</title>",
+      "<rect class=\"body\" width=\"#{w}\" height=\"#{n.h}\" rx=\"5\"/>",
+      "<path class=\"head\" d=\"M0,5 a5,5 0 0 1 5,-5 h#{w - 10} a5,5 0 0 1 5,5 v#{Layout.head() - 5} h-#{w} z\"/>",
+      "<text class=\"title\" x=\"9\" y=\"16\">",
+      if(n.kind == :portal, do: "↗ ", else: ""),
+      esc(truncate(n.name, 28)),
+      "</text>",
+      for {{name, type, flag}, i} <- Enum.with_index(shown) do
+        y = Layout.head() + 12 + i * Layout.row()
+
+        [
+          "<text class=\"field#{if flag, do: " f-#{flag}", else: ""}\" x=\"9\" y=\"#{y}\">",
+          case flag do
+            :tag -> "# "
+            :generated -> "◆ "
+            nil -> ""
+          end,
+          esc(truncate(name, if(type == "", do: 30, else: 20))),
+          "</text>",
+          if(type != "",
+            do: [
+              "<text class=\"type\" x=\"#{w - 9}\" y=\"#{y}\" text-anchor=\"end\">",
+              esc(truncate(type, 12)),
+              "</text>"
+            ],
+            else: ""
+          )
+        ]
+      end,
+      if(rest != [],
+        do: [
+          "<text class=\"field more\" x=\"9\" y=\"#{Layout.head() + 12 + rows * Layout.row()}\">+ #{length(rest)} more</text>"
+        ],
+        else: ""
+      ),
+      "</g>"
+    ]
+  end
+
+  ## What the panel shows, rendered once
+
+  defp templates(numbered, producers, report) do
+    [
+      for {n, chapter, slices} <- numbered, {slice, i} <- Enum.with_index(slices, 1) do
+        [
+          "<template id=\"card-s#{n}-#{i}\">",
+          Diagram.card(n, i, slice, chapter.name, producers, report),
+          "</template>\n"
+        ]
+      end,
+      "<template id=\"verify-summary\">",
+      if(report,
+        do: Diagram.verification_page(numbered, report),
+        else: "<section><h1>The project doesn't compile</h1></section>"
+      ),
+      "</template>\n"
+    ]
+  end
+
+  # What the palette searches: chapters, slices and their elements.
+  defp index_json(chapters) do
+    entries =
+      for ch <- chapters do
+        [%{"label" => ch.name, "kind" => "chapter", "c" => ch.n}] ++
+          for(
+            s <- ch.slices,
+            do: %{
+              "label" => s.name,
+              "kind" => "slice",
+              "c" => ch.n,
+              "s" => s.id,
+              "sub" => kind(s.type)
+            }
+          ) ++
+          for(
+            node <- ch.nodes,
+            node.kind in [:command, :event, :view, :processor],
+            do: %{
+              "label" => node.name,
+              "kind" => to_string(node.kind),
+              "c" => ch.n,
+              "n" => node.id,
+              "s" => node.slice,
+              "sub" => ch.name
+            }
+          )
+      end
+
+    entries |> List.flatten() |> Jason.encode!() |> String.replace("</", "<\\/")
+  end
+
+  defp kind(:state_change), do: "state change"
+  defp kind(:state_view), do: "state view"
+  defp kind(:automation), do: "automation"
+
+  defp truncate(text, n) do
+    text = to_string(text)
+    if String.length(text) > n, do: String.slice(text, 0, n - 1) <> "…", else: text
+  end
+
+  defp esc(text) do
+    text
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+  end
+end

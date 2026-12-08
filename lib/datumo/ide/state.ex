@@ -44,7 +44,7 @@ defmodule Datumo.IDE.State do
     model = state.model.()
     report = Datumo.Verify.run(model, rules: state.rules)
     stamp = Integer.to_string(:erlang.phash2({model, Datumo.Verify.to_map(report)}))
-    html = Datumo.Model.Diagram.html(model, verification: report, head: script(stamp))
+    html = Datumo.IDE.Page.render(model, report, stamp, root: File.cwd!())
     %{stamp: stamp, html: html, model: model, report: report}
   rescue
     error -> broken(nil, [Exception.message(error)])

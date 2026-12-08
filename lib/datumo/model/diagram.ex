@@ -232,7 +232,8 @@ defmodule Datumo.Model.Diagram do
   defp found!(chapters, _), do: chapters
 
   # event name → [{chapter name, slice name}] of the slices that produce it
-  defp producers(model) do
+  @doc false
+  def producers(model) do
     for {chapter, s} <- Model.slices(model), e <- s.produces, reduce: %{} do
       acc -> Map.update(acc, e.name, [{chapter, s.name}], &(&1 ++ [{chapter, s.name}]))
     end
@@ -315,9 +316,10 @@ defmodule Datumo.Model.Diagram do
     "<td class=\"n#{if failing > 0, do: " warn", else: ""}\">#{failing}</td>"
   end
 
-  defp verification_page(_chapters, nil), do: ""
+  @doc false
+  def verification_page(_chapters, nil), do: ""
 
-  defp verification_page(chapters, v) do
+  def verification_page(chapters, v) do
     s = Datumo.Verify.summary(v)
 
     located =
@@ -643,7 +645,8 @@ defmodule Datumo.Model.Diagram do
 
   ## HTML: a slice's card
 
-  defp card(n, i, %Slice{} = s, chapter, producers, v) do
+  @doc false
+  def card(n, i, %Slice{} = s, chapter, producers, v) do
     status = if v, do: " status-#{Datumo.Verify.slice_status(v, s.name)}", else: ""
 
     [

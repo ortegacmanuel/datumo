@@ -213,11 +213,19 @@ rule, which compares only when the app configures a reference (and `mix
 datumo.validate`, which does only that).
 
 `mix datumo.ide` is the IDE that ships with Datumo (`Datumo.IDE`): a tool to
-view, verify and inspect the model, never to edit it. It serves the model's
-page with the verification on top, each slice green, red or grey and each
-failing scenario with why, on `127.0.0.1` with a one-time token, without
-starting the app. Keep it open while you work: it recompiles and reloads when
-the model or the verification change. It needs `:plug` and `:bandit`.
+view, verify and inspect the model, never to edit it. Each chapter is a
+canvas you pan and zoom, laid out from the model: a column per slice over
+three lanes, commands and events as cards with their fields (types from the
+command's schema, `#` for an event's tags, `◆` for fields the server fills),
+and portals to the chapters an event comes from. Select a node or a slice and
+everything but it and its neighbours dims, and its card opens: modules, where
+its events come from, its scenarios. The **Verify** lens colours each slice by
+its scenarios and lists what fails and why; `⌘K` finds any chapter, slice,
+command, event or view. It runs on `127.0.0.1` with a one-time token, without
+starting the app; keep it open while you work: it recompiles and reloads when
+the model or the verification change. The page is rendered in Elixir, with
+one small script for the canvas (no framework, no build). It needs `:plug`
+and `:bandit`.
 
 ## Ways in
 

@@ -82,6 +82,16 @@ if Code.ensure_loaded?(Plug) do
       end
     end
 
+    defp route(%{method: "GET", path_info: ["assets", file]} = conn)
+         when file in ["ide.js", "ide.css"] do
+      type = if String.ends_with?(file, ".js"), do: "text/javascript", else: "text/css"
+
+      conn
+      |> put_resp_content_type(type)
+      |> put_resp_header("cache-control", "no-store")
+      |> send_resp(200, File.read!(Path.join(Application.app_dir(:datumo, "priv/ide"), file)))
+    end
+
     defp route(conn), do: send_text(conn, 404, "not found")
 
     defp send_text(conn, status, text) do

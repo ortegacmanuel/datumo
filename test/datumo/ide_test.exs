@@ -44,13 +44,30 @@ defmodule Datumo.IDETest do
     assert Datumo.IDE.call(conn, @opts).status == 403
   end
 
-  test "the page is the model with its verification, and polls its stamp" do
+  test "the page is the model as a canvas, with its verification, and its stamp" do
     conn = get("/")
     assert conn.status == 200
-    assert conn.resp_body =~ "1 passing · 1 failing"
-    assert conn.resp_body =~ ~s(fetch("/stamp")
+    body = conn.resp_body
     stamp = get("/stamp").resp_body
-    assert conn.resp_body =~ ~s("#{stamp}")
+
+    assert body =~ ~s(<body class="lens-model" data-stamp="#{stamp}">)
+    assert body =~ ~s(<svg class="chapter" data-chapter="1")
+    assert body =~ ~s(<li class="ch" data-chapter="1">)
+    assert body =~ ~s(<nav class="rail">)
+    assert body =~ "✗ 1 failing"
+    assert body =~ ~s(<template id="card-s1-1">)
+    assert body =~ ~s(<template id="verify-summary">)
+    assert body =~ ~s(<script src="/assets/ide.js)
+    # it views; nothing on it edits the model
+    refute body =~ ~r/<form|method="post"/i
+  end
+
+  test "serves its own JS and CSS, and nothing else from priv" do
+    assert %{status: 200, resp_body: js} = get("/assets/ide.js")
+    assert js =~ "Datumo IDE"
+    assert get("/assets/ide.css").status == 200
+    assert get("/assets/other.js").status == 404
+    assert get("/assets/ide.js", nil).status == 401
   end
 
   test "model.json and verify.json" do

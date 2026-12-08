@@ -58,8 +58,17 @@ defmodule Mix.Tasks.Datumo.Validate do
   end
 
   @doc false
+  def code_model(%Datumo.Rules{model: nil, app: :datumo}) do
+    Mix.raise(
+      "this is Datumo itself, which has no model: run the task in an app that uses Datumo"
+    )
+  end
+
   def code_model(%Datumo.Rules{model: nil, app: app}) do
-    Mix.raise("no model: set `model:` in `config #{inspect(app)}, Datumo.Rules`")
+    Mix.raise(
+      "no model: set `model:` in `config #{inspect(app)}, Datumo.Rules` " <>
+        "(config :#{app}, Datumo.Rules, model: #{Macro.camelize(to_string(app))}.Model)"
+    )
   end
 
   def code_model(%Datumo.Rules{model: module}) do
