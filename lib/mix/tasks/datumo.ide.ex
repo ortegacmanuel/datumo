@@ -7,11 +7,21 @@ defmodule Mix.Tasks.Datumo.Ide do
 
       mix datumo.ide
       mix datumo.ide --port 4041
+      mix datumo.ide --node namu            # attach to `iex --sname namu -S mix phx.server`
+      mix datumo.ide --node app@10.0.0.5 --cookie secret
 
   It prints a URL with a one-time token; open it. It listens only on
   `127.0.0.1` (default port 4040) and doesn't start the app. Keep it
   running while you work: the page recompiles the project and reloads when
   the model or the verification change.
+
+  With `--node`, the **Live** lens shows the running app: how many events
+  of each type it holds, each automation's to-do list and the rows it gave up
+  on, and the last events of a type. The IDE connects to that node
+  (`--cookie` if it isn't `~/.erlang.cookie`'s) and calls `Datumo.Inspector`
+  there, which only reads; the app needs Datumo 0.7.21 or later. Note that a
+  connected node can do anything on the other: attach only to nodes you may
+  operate.
 
   Needs `:plug` and `:bandit` (Datumo's optional dependencies) in the app.
   The model module and the rules come from `config :my_app, Datumo.Rules`.
@@ -20,7 +30,8 @@ defmodule Mix.Tasks.Datumo.Ide do
 
   @impl true
   def run(args) do
-    {opts, _} = OptionParser.parse!(args, strict: [port: :integer])
+    {opts, _} =
+      OptionParser.parse!(args, strict: [port: :integer, node: :string, cookie: :string])
 
     unless Code.ensure_loaded?(Bandit) and Code.ensure_loaded?(Plug) do
       Mix.raise("mix datumo.ide needs :plug and :bandit in the app's deps")
@@ -37,6 +48,13 @@ defmodule Mix.Tasks.Datumo.Ide do
         model: fn -> Mix.Tasks.Datumo.Validate.code_model(config) end,
         rules: config
       )
+
+    if opts[:node] do
+      case Datumo.IDE.Live.attach(opts[:node], config.model, opts[:cookie]) do
+        {:ok, node} -> Mix.shell().info("Attached to #{node} (read-only)")
+        {:error, message} -> Mix.raise(message)
+      end
+    end
 
     token = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
     port = opts[:port] || 4040

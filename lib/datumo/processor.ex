@@ -211,6 +211,15 @@ defmodule Datumo.Processor do
   """
   def retry(processor, key), do: GenServer.call(processor, {:retry, key})
 
+  @doc """
+  How `processor` is doing, from its last pass (it reads nothing to answer):
+  `%{todo: n | nil, in_flight: n, waiting: n, parked: [...], last_pass_at:
+  %DateTime{} | nil}`. `todo` is the rows its to-do view had then (`nil`
+  before its first pass); `waiting`, the failed rows waiting to be tried
+  again; `parked`, as `parked/1`.
+  """
+  def status(processor, timeout \\ 5_000), do: GenServer.call(processor, :status, timeout)
+
   ## The process
 
   def child_spec(opts) do
@@ -250,7 +259,9 @@ defmodule Datumo.Processor do
       failed: %{},
       pass?: false,
       # What `pass/0` gave, while the processor is busy: `{:ok, value}` or nil.
-      shared: nil
+      shared: nil,
+      # The last pass: how many rows its to-do view had, and when.
+      last: nil
     }
 
     if Keyword.fetch!(settings, :start?),
@@ -307,6 +318,19 @@ defmodule Datumo.Processor do
           do: %{key: key, reason: f.reason, attempts: f.attempts}
 
     {:reply, parked, state}
+  end
+
+  def handle_call(:status, _from, state) do
+    {parked, waiting} = Enum.split_with(state.failed, fn {_, f} -> f.retry_at == :parked end)
+
+    {:reply,
+     %{
+       todo: state.last && state.last.todo,
+       last_pass_at: state.last && state.last.at,
+       in_flight: map_size(state.in_flight),
+       waiting: length(waiting),
+       parked: for({key, f} <- parked, do: %{key: key, reason: f.reason, attempts: f.attempts})
+     }, state}
   end
 
   def handle_call({:retry, key}, _from, state),
@@ -396,7 +420,8 @@ defmodule Datumo.Processor do
     # the busy spell is over, and so is its `pass/0` value.
     %{
       state
-      | in_flight: in_flight,
+      | last: %{todo: length(rows), at: DateTime.utc_now()},
+        in_flight: in_flight,
         failed: Map.take(state.failed, MapSet.to_list(keys)),
         shared: if(in_flight == %{}, do: nil, else: state.shared)
     }

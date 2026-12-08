@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.21 (2026-12-08)
+
+- **The IDE's Live lens.** `mix datumo.ide --node app` (and `--cookie`)
+  attaches the IDE to the running app: each event on the canvas shows how
+  many of its type the store holds, each processor its to-do list, rows in
+  flight, rows waiting and rows it gave up on (a processor in the middle of a
+  long pass shows as busy, not waited for); selecting an event lists the
+  last ones of its type. The status bar says which node it's attached to.
+- `Datumo.Inspector`, what the IDE calls on the app's node over
+  distribution: `snapshot/1` and `events/3`. It only reads, and runs none of
+  the app's code: counts come from FACT's type index without reading the
+  events; an automation's numbers from its processor's last pass.
+- `Datumo.Processor.status/2`: what a processor saw on its last pass (to-do
+  rows and when), with its rows in flight, waiting and parked.
+
 ## 0.7.20 (2026-12-08)
 
 - **The IDE as a canvas.** `mix datumo.ide` now shows each chapter as a page

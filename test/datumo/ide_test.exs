@@ -62,6 +62,19 @@ defmodule Datumo.IDETest do
     refute body =~ ~r/<form|method="post"/i
   end
 
+  test "Live: not attached without --node, and asks for a type" do
+    Datumo.IDE.Live.detach()
+    assert %{status: 200, resp_body: body} = get("/live.json")
+    assert Jason.decode!(body) == %{"attached" => false}
+    assert get("/live/events.json").status == 400
+
+    assert Jason.decode!(get("/live/events.json?type=X").resp_body) == %{
+             "error" => "not attached"
+           }
+
+    assert get("/").resp_body =~ ~s(data-lens="live")
+  end
+
   test "serves its own JS and CSS, and nothing else from priv" do
     assert %{status: 200, resp_body: js} = get("/assets/ide.js")
     assert js =~ "Datumo IDE"

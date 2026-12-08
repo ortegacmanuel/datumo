@@ -104,7 +104,8 @@ defmodule Datumo.Jobs.HandWritten do
 end
 
 defmodule Datumo.Jobs.Model do
-  use Datumo.Model, name: "Jobs"
+  # The store is the one a test puts in :persistent_term (Datumo.InspectorTest).
+  use Datumo.Model, name: "Jobs", store: {:persistent_term, :get, [{Datumo.Jobs, :store}, nil]}
 
   alias Datumo.Jobs
 

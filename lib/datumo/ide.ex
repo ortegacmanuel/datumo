@@ -23,7 +23,9 @@ if Code.ensure_loaded?(Plug) do
 
     Routes, behind the token: `/` the page, `/model.json` the model
     (`Datumo.Model.to_map/1`), `/verify.json` the verification
-    (`Datumo.Verify.to_map/1`), `/stamp` what the page polls.
+    (`Datumo.Verify.to_map/1`), `/stamp` what the page polls, `/live.json`
+    and `/live/events.json?type=` what the Live lens reads from the app node
+    (`Datumo.Inspector`, with `mix datumo.ide --node`).
     """
 
     @behaviour Plug
@@ -79,6 +81,16 @@ if Code.ensure_loaded?(Plug) do
       case Datumo.IDE.State.current().report do
         nil -> send_json(conn, %{"error" => "the project doesn't compile"})
         report -> send_json(conn, Datumo.Verify.to_map(report))
+      end
+    end
+
+    defp route(%{method: "GET", path_info: ["live.json"]} = conn),
+      do: send_json(conn, Datumo.IDE.Live.snapshot())
+
+    defp route(%{method: "GET", path_info: ["live", "events.json"]} = conn) do
+      case conn.query_params["type"] do
+        type when is_binary(type) -> send_json(conn, Datumo.IDE.Live.events(type))
+        _ -> send_text(conn, 400, "type= is missing")
       end
     end
 

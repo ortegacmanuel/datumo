@@ -361,6 +361,9 @@ defmodule Datumo.Model do
       @doc false
       def __datumo_identity__, do: unquote(identity)
 
+      @doc false
+      def __datumo_store__, do: unquote(Macro.escape(store))
+
       @doc """
       Decides the state change `slice` with `params`, on behalf of `actor`.
       See `Datumo.Entry.execute/6`.

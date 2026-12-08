@@ -110,6 +110,9 @@ defmodule Datumo.IDE.Page do
       "<button data-lens=\"verify\" title=\"Verify: the code against the model\">",
       icon(:verify),
       "</button>",
+      "<button data-lens=\"live\" title=\"Live: the running app (mix datumo.ide --node)\">",
+      icon(:live),
+      "</button>",
       "</nav>\n"
     ]
   end
@@ -117,6 +120,9 @@ defmodule Datumo.IDE.Page do
   defp icon(:model),
     do:
       ~s(<svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="4" width="7" height="5" rx="1"/><rect x="8.5" y="15" width="7" height="5" rx="1"/><path d="M6.5 9v3h11V9M12 12v3"/></svg>)
+
+  defp icon(:live),
+    do: ~s(<svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>)
 
   defp icon(:verify),
     do:
@@ -147,6 +153,7 @@ defmodule Datumo.IDE.Page do
       " · #{length(model.chapters)} chapters · #{slices} slices",
       if(root = opts[:root], do: [" · ", esc(root)], else: ""),
       "<span class=\"spacer\"></span>",
+      ~s[<a class="chip chip-live" data-lens-link="live" title="The running app (Live lens)"></a>],
       chip,
       "</footer>\n"
     ]
@@ -207,12 +214,12 @@ defmodule Datumo.IDE.Page do
           "\" marker-end=\"url(#arrow#{ch.n})\"/>"
         ]
       end,
-      Enum.map(ch.nodes, &node_svg/1),
+      Enum.map(ch.nodes, &node_svg(&1, Map.new(ch.slices, fn sl -> {sl.id, sl.name} end))),
       "</g></svg>\n"
     ]
   end
 
-  defp node_svg(%{kind: :access} = n) do
+  defp node_svg(%{kind: :access} = n, _names) do
     [
       "<g class=\"node k-access\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\" transform=\"translate(#{n.x} #{n.y})\">",
       "<rect width=\"#{n.w}\" height=\"#{n.h}\" rx=\"14\"/>",
@@ -222,7 +229,7 @@ defmodule Datumo.IDE.Page do
     ]
   end
 
-  defp node_svg(n) do
+  defp node_svg(n, names) do
     rows = Layout.max_rows()
     {shown, rest} = Enum.split(n.fields, rows)
     w = n.w
@@ -230,6 +237,12 @@ defmodule Datumo.IDE.Page do
     [
       "<g class=\"node k-#{n.kind}\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\"",
       if(n[:target], do: " data-target=\"#{n.target}\"", else: ""),
+      # what the Live lens matches its numbers to
+      case n.kind do
+        k when k in [:event, :portal] -> [" data-event=\"", esc(n.name), "\""]
+        :processor -> [" data-automation=\"", esc(names[n.slice]), "\""]
+        _ -> ""
+      end,
       " transform=\"translate(#{n.x} #{n.y})\"><title>",
       esc(n.name),
       if(n.module, do: ["\n", esc(inspect(n.module))], else: ""),
