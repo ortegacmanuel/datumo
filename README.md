@@ -226,7 +226,8 @@ starting the app; keep it open while you work: it recompiles and reloads when
 the model or the verification change. With `--node app` (the app started
 as `iex --sname app -S mix phx.server`) the **Live** lens shows the running
 app on the same canvas: event counts, each automation's to-do list and the
-rows it gave up on, the last events of a type; it only reads
+rows it gave up on, the last events of a type; the **Inspect** lens reads
+a view there now, with the arguments you give. Both only read
 (`Datumo.Inspector`). The page is rendered in Elixir, with
 one small script for the canvas (no framework, no build). It needs `:plug`
 and `:bandit`.

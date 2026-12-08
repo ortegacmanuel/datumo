@@ -24,7 +24,8 @@ if Code.ensure_loaded?(Plug) do
     Routes, behind the token: `/` the page, `/model.json` the model
     (`Datumo.Model.to_map/1`), `/verify.json` the verification
     (`Datumo.Verify.to_map/1`), `/stamp` what the page polls, `/live.json`
-    and `/live/events.json?type=` what the Live lens reads from the app node
+    and `/live/events.json?type=` what the Live lens reads from the app node,
+    `/live/view.json?name=&args=` a view the Inspect lens reads there
     (`Datumo.Inspector`, with `mix datumo.ide --node`).
     """
 
@@ -91,6 +92,16 @@ if Code.ensure_loaded?(Plug) do
       case conn.query_params["type"] do
         type when is_binary(type) -> send_json(conn, Datumo.IDE.Live.events(type))
         _ -> send_text(conn, 400, "type= is missing")
+      end
+    end
+
+    defp route(%{method: "GET", path_info: ["live", "view.json"]} = conn) do
+      case conn.query_params do
+        %{"name" => name} = q when is_binary(name) ->
+          send_json(conn, Datumo.IDE.Live.view(name, q["args"] || ""))
+
+        _ ->
+          send_text(conn, 400, "name= is missing")
       end
     end
 

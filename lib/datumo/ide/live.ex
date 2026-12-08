@@ -6,7 +6,7 @@ defmodule Datumo.IDE.Live do
   # to attach.
 
   @key {__MODULE__, :target}
-  @timeout 5_000
+  @timeout 10_000
 
   @doc """
   Connects this node to `target` (`"app@host"`, or `"app"` for this host)
@@ -66,6 +66,24 @@ defmodule Datumo.IDE.Live do
     end
   end
 
+  @doc "Reads the view `name` with `raw` arguments on the attached node."
+  def view(name, raw) when is_binary(name) and is_binary(raw) do
+    case :persistent_term.get(@key, nil) do
+      nil ->
+        %{"error" => "not attached"}
+
+      {node, model} ->
+        case call(node, :view, [model, name, raw]) do
+          {:ok, {:error, message}} -> %{"error" => message}
+          {:ok, view} -> view
+          {:error, "undefined function" <> _} -> %{"error" => older(node)}
+          {:error, message} -> %{"error" => message}
+        end
+    end
+  end
+
+  defp older(node), do: "#{node}'s Datumo is older than 0.7.22: it can't read views"
+
   @doc false
   def detach, do: :persistent_term.erase(@key)
 
@@ -79,6 +97,7 @@ defmodule Datumo.IDE.Live do
 
   defp reason({:erpc, :noconnection}), do: "the node is down or unreachable"
   defp reason({:erpc, :timeout}), do: "the node didn't answer in #{div(@timeout, 1000)}s"
+  defp reason({:exception, :undef, _stack}), do: "undefined function"
   defp reason({:exception, e, _stack}) when is_exception(e), do: Exception.message(e)
   defp reason(other), do: inspect(other)
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.22 (2026-12-08)
+
+- **The IDE's Inspect lens.** With `mix datumo.ide --node`, select a view
+  (or pick one from the chapter's list) and read it as the running app
+  serves it now, with the arguments you give: query params when its read
+  model has `args/1` (as its web route takes them), otherwise an id, a
+  `key=value` map, or nothing. It reads as the system, so no actor's scope
+  applies, and shows the arguments it used and how long the read took.
+- `Datumo.Inspector.view/3`: the read behind it. Of the app's code it runs
+  only the view's read model, a pure fold.
+
 ## 0.7.21 (2026-12-08)
 
 - **The IDE's Live lens.** `mix datumo.ide --node app` (and `--cookie`)

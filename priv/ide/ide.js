@@ -122,6 +122,7 @@
     markSlice(node.dataset.slice);
     openCard(node.dataset.slice);
     if (state.lens === "live") liveDetails(node);
+    if (state.lens === "inspect" && node.dataset.view) inspectForm(node.dataset.view);
     if (center) centerOn(node);
     setHash();
   }
@@ -135,6 +136,8 @@
     trace(ids);
     markSlice(sid);
     openCard(sid);
+    var v = $('.node[data-slice="' + sid + '"][data-view]', svg);
+    if (state.lens === "inspect" && v) inspectForm(v.dataset.view);
     if (center) centerOn($('.node[data-slice="' + sid + '"]', svg));
     setHash();
   }
@@ -174,7 +177,8 @@
     $$(".rail button").forEach(function (b) { b.classList.toggle("on", b.dataset.lens === lens); });
     if (lens === "verify" && !state.sel) openTemplate("verify-summary");
     if (lens === "model" && !state.sel) closePanel();
-    if (lens === "live") startLive(); else stopLive();
+    if (lens === "live" || lens === "inspect") startLive(); else stopLive();
+    if (lens === "inspect" && !state.sel) inspectSummary();
     setHash();
   }
   $$(".rail button").forEach(function (b) { b.addEventListener("click", function () { setLens(b.dataset.lens); }); });
@@ -322,6 +326,73 @@
           box.appendChild(el("pre", null, JSON.stringify(e.event_data, null, 2)));
         });
       });
+  }
+
+  // ---- the inspect lens: a view, read now on the running app
+  function attachedOr(box) {
+    var d = live.data;
+    if (d && d.attached && !d.error) return true;
+    box.appendChild(el("p", "muted", d && d.attached ? (d.node + ": " + d.error) :
+      "Reading a view needs the running app: mix datumo.ide --node app"));
+    return false;
+  }
+
+  function inspectSummary() {
+    var box = el("div", "live");
+    box.appendChild(el("h2", null, "Inspect"));
+    box.appendChild(el("p", "muted", "Read a view as the running app serves it now, with the arguments you give. It reads as the system: every row, no actor's scope."));
+    var views = $$(".node[data-view]", svgOf(state.c));
+    if (!views.length) box.appendChild(el("p", "muted", "This chapter has no views."));
+    var ul = el("ul", "views");
+    views.forEach(function (n) {
+      var li = el("li"), a = el("a", null, n.dataset.view);
+      a.href = "#";
+      a.addEventListener("click", function (ev) { ev.preventDefault(); selectNode(n.dataset.id, true); });
+      li.appendChild(a);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    panelBody.innerHTML = "";
+    panelBody.appendChild(box);
+    panel.hidden = false;
+  }
+
+  function inspectForm(view) {
+    // first in the panel: in this lens it's what you came for; the card follows
+    var box = el("div", "live inspect");
+    panelBody.insertBefore(box, panelBody.firstChild);
+    box.appendChild(el("h3", null, "Read " + view + " now"));
+    if (!live.data) {
+      box.appendChild(el("p", "muted", "…"));
+      setTimeout(function () { panelBody.removeChild(box); inspectForm(view); }, 500);
+      return;
+    }
+    if (!attachedOr(box)) return;
+    var key = "datumo-args:" + view, row = el("div", "row");
+    var input = el("input");
+    input.placeholder = "id, or key=value&key=value; empty for none";
+    input.value = sessionStorage.getItem(key) || "";
+    var btn = el("button", "btn", "Read"), out = el("div");
+    row.appendChild(input);
+    row.appendChild(btn);
+    box.appendChild(row);
+    box.appendChild(out);
+    function read() {
+      sessionStorage.setItem(key, input.value);
+      out.innerHTML = "";
+      out.appendChild(el("p", "muted", "reading…"));
+      fetch("/live/view.json?name=" + encodeURIComponent(view) + "&args=" + encodeURIComponent(input.value), { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          out.innerHTML = "";
+          if (res.error) { out.appendChild(el("p", "bad", res.error)); return; }
+          out.appendChild(el("div", "muted", "args " + res.args + " · " + res.ms + " ms · on " + live.data.node));
+          out.appendChild(el("pre", "result", res.result));
+        })
+        .catch(function () { out.innerHTML = ""; out.appendChild(el("p", "bad", "the IDE didn't answer")); });
+    }
+    btn.addEventListener("click", read);
+    input.addEventListener("keydown", function (ev) { ev.stopPropagation(); if (ev.key === "Enter") read(); });
   }
 
   // ---- the URL: #c=3&s=s3-2&n=n3-2-c&lens=verify

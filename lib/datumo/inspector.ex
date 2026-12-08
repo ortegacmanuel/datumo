@@ -3,13 +3,14 @@ defmodule Datumo.Inspector do
   What a running app holds, for `mix datumo.ide --node`: how many events of
   each type the model names are in the store, and how each automation is
   doing (rows on its to-do list, rows it gave up on). Also the last events of
-  a type, to look at.
+  a type, and a state view read now (`view/3`), to look at.
 
   It runs **on the app's node** (the IDE calls it over distribution, with
   `:erpc`) and it only reads: it never appends, never retries a row, never
   starts or stops a process. Counting uses the store's type index where the
-  store has one (FACT), without reading the events. It runs none of the
-  app's code: an automation's numbers are what its running processor saw on
+  store has one (FACT), without reading the events. Of the app's code it
+  runs only a view's read model, when asked to read that view (a pure
+  fold); an automation's numbers are what its running processor saw on
   its last pass (`Datumo.Processor.status/2`), not a fresh read of its to-do
   view (whose `todo_args/0` may be costly, or reach out).
 
@@ -70,6 +71,68 @@ defmodule Datumo.Inspector do
     if type in event_types(model),
       do: module |> store() |> last(type, min(limit, 200)),
       else: {:error, :unknown_type}
+  end
+
+  @doc """
+  Reads the state view `name` now, as the app would serve it, and returns
+  it printed: `%{"view", "args", "ms", "result"}`, or `{:error, message}`.
+
+  `raw` gives its arguments: query params (`lot_id=l1&page=2`) when the read
+  model has `args/1` (as `Datumo.Web` reads them); otherwise empty for
+  `nil`, `key=value&…` for a map (keys the code already knows), anything
+  else for that string (an id). It reads as `:system`, so the actor's
+  `scope/1` and `visible?/2` don't apply: the operator sees every row.
+
+  It runs the view's read model, a fold over its events (Datumo's rules keep
+  read models pure: no store, no clock), and nothing else of the app's.
+  """
+  def view(module, name, raw \\ "") when is_binary(name) and is_binary(raw) do
+    model = module.__datumo_model__()
+
+    slice =
+      Enum.find_value(Datumo.Model.slices(model), fn
+        {_, %Slice{type: :state_view, name: ^name} = s} -> s
+        _ -> nil
+      end)
+
+    with %Slice{} <- slice || {:error, "the model has no view #{name}"},
+         read_model = slice.read_model.module,
+         {:ok, args} <- view_args(read_model, String.trim(raw)) do
+      {us, view} = :timer.tc(fn -> Datumo.StateView.read(store(module), read_model, args) end)
+
+      %{
+        "view" => name,
+        "args" => inspect(args),
+        "ms" => div(us, 1000),
+        "result" => inspect(view, pretty: true, width: 80, limit: 1_000, printable_limit: 4_096)
+      }
+    end
+  rescue
+    e -> {:error, Exception.message(e)}
+  end
+
+  defp view_args(read_model, raw) do
+    cond do
+      Datumo.Exported.exported?(read_model, :args, 1) and raw != "" and
+          not String.contains?(raw, "=") ->
+        {:error,
+         "this view reads its arguments as query params (its args/1): " <>
+           "write key=value&key=value, as its web route takes them"}
+
+      Datumo.Exported.exported?(read_model, :args, 1) ->
+        {:ok, read_model.args(URI.decode_query(raw))}
+
+      raw == "" ->
+        {:ok, nil}
+
+      String.contains?(raw, "=") ->
+        {:ok, Map.new(URI.decode_query(raw), fn {k, v} -> {String.to_existing_atom(k), v} end)}
+
+      true ->
+        {:ok, raw}
+    end
+  rescue
+    ArgumentError -> {:error, "#{raw}: a key the code doesn't know"}
   end
 
   @doc "The event types the model names (produced, read, or produced elsewhere)."

@@ -17,9 +17,11 @@ defmodule Mix.Tasks.Datumo.Ide do
 
   With `--node`, the **Live** lens shows the running app: how many events
   of each type it holds, each automation's to-do list and the rows it gave up
-  on, and the last events of a type. The IDE connects to that node
+  on, and the last events of a type; the **Inspect** lens reads a view
+  there now, with the arguments you give. The IDE connects to that node
   (`--cookie` if it isn't `~/.erlang.cookie`'s) and calls `Datumo.Inspector`
-  there, which only reads; the app needs Datumo 0.7.21 or later. Note that a
+  there, which only reads; the app needs Datumo 0.7.21 or later (0.7.22
+  to read views). Note that a
   connected node can do anything on the other: attach only to nodes you may
   operate.
 

@@ -73,6 +73,13 @@ defmodule Datumo.IDETest do
            }
 
     assert get("/").resp_body =~ ~s(data-lens="live")
+    assert get("/").resp_body =~ ~s(data-lens="inspect")
+    assert get("/").resp_body =~ ~s(data-view="Loans")
+    assert get("/live/view.json").status == 400
+
+    assert Jason.decode!(get("/live/view.json?name=Loans").resp_body) == %{
+             "error" => "not attached"
+           }
   end
 
   test "serves its own JS and CSS, and nothing else from priv" do

@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.21"
+  @version "0.7.22"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do

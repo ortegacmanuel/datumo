@@ -1,3 +1,29 @@
+defmodule Datumo.InspectorTest.Job do
+  # a view keyed by one id, its args from query params
+  @behaviour Datumo.StateView
+  def query(id), do: Datumo.Query.types("JobRequested") |> Datumo.Query.tags("job:#{id}")
+  def initial_state, do: nil
+  def apply_event(_, %{"event_data" => d}), do: d
+  def args(params), do: params["job_id"]
+end
+
+defmodule Datumo.InspectorTest.Model do
+  use Datumo.Model, name: "Inspect", store: {:persistent_term, :get, [{Datumo.Jobs, :store}, nil]}
+
+  chapter "Jobs" do
+    state_change "Request job" do
+      command Datumo.Jobs.RequestJob
+      decider Datumo.Jobs.RequestDecider
+      produces Datumo.Jobs.JobRequested
+    end
+
+    state_view "Job" do
+      read_model Datumo.InspectorTest.Job
+      reads [Datumo.Jobs.JobRequested]
+    end
+  end
+end
+
 defmodule Datumo.InspectorTest do
   # What a running app holds, on the jobs app (test/support/jobs.ex) over the
   # memory store; Datumo.Store.Fact's counting is tested on FACT below.
@@ -98,6 +124,27 @@ defmodule Datumo.InspectorTest do
              Inspector.events(Jobs.Model, "JobRequested", 2)
 
     assert Inspector.events(Jobs.Model, "Secret", 2) == {:error, :unknown_type}
+  end
+
+  test "reads a view now, printed, with the arguments given", %{store: store} do
+    request(store, "j1")
+
+    assert %{"view" => "Jobs to do", "args" => "nil", "ms" => ms, "result" => result} =
+             Inspector.view(Jobs.Model, "Jobs to do", "")
+
+    assert is_integer(ms)
+    assert result =~ ~s(job_id: "j1")
+
+    assert Inspector.view(Jobs.Model, "Nope", "") == {:error, "the model has no view Nope"}
+
+    # a read model with args/1 takes query params, as its web route
+    assert %{"args" => ~s("j1")} = Inspector.view(Datumo.InspectorTest.Model, "Job", "job_id=j1")
+
+    assert {:error, "this view reads its arguments as query params" <> _} =
+             Inspector.view(Datumo.InspectorTest.Model, "Job", "j1")
+
+    assert {:error, "zz_never_an_atom_zz=1: a key the code doesn't know"} =
+             Inspector.view(Jobs.Model, "Jobs to do", "zz_never_an_atom_zz=1")
   end
 
   test "a part that can't be read says why; the rest still comes" do

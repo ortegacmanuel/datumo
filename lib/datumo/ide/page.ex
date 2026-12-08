@@ -113,6 +113,9 @@ defmodule Datumo.IDE.Page do
       "<button data-lens=\"live\" title=\"Live: the running app (mix datumo.ide --node)\">",
       icon(:live),
       "</button>",
+      "<button data-lens=\"inspect\" title=\"Inspect: read a view on the running app\">",
+      icon(:inspect),
+      "</button>",
       "</nav>\n"
     ]
   end
@@ -120,6 +123,10 @@ defmodule Datumo.IDE.Page do
   defp icon(:model),
     do:
       ~s(<svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="4" width="7" height="5" rx="1"/><rect x="8.5" y="15" width="7" height="5" rx="1"/><path d="M6.5 9v3h11V9M12 12v3"/></svg>)
+
+  defp icon(:inspect),
+    do:
+      ~s(<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg>)
 
   defp icon(:live),
     do: ~s(<svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>)
@@ -241,6 +248,7 @@ defmodule Datumo.IDE.Page do
       case n.kind do
         k when k in [:event, :portal] -> [" data-event=\"", esc(n.name), "\""]
         :processor -> [" data-automation=\"", esc(names[n.slice]), "\""]
+        :view -> [" data-view=\"", esc(names[n.slice]), "\""]
         _ -> ""
       end,
       " transform=\"translate(#{n.x} #{n.y})\"><title>",
