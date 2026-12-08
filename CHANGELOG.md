@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.17 (2026-12-08)
+
+- **`datumo`, the command line** (`Datumo.CLI`, an escript: `mix
+  escript.install hex datumo`). A client of a Datumo app's HTTP API and MCP
+  server, with only Erlang: `datumo list` (the commands and views, and who
+  may call each), `datumo call <command> key=value key:=json…`, `datumo read
+  <view> key=value…`, answers as JSON on stdout. The app's URL and key come
+  from `DATUMO_URL` and `DATUMO_TOKEN`, never from a flag. Exit status: 0
+  done, 1 refused (409/422/404), 2 not allowed (401/403), 3 the app can't be
+  reached or failed, 64 a wrong command line. TLS certificates are checked
+  against the system's CAs.
+- `datumo mcp`: a stdio MCP server for clients that only start local ones,
+  each JSON-RPC line bridged to the app's MCP endpoint (`DATUMO_MCP_URL`, or
+  `mcp` next to `DATUMO_URL`) with the token.
+
 ## 0.7.16 (2026-12-08)
 
 - **`Datumo.MCP`: the model as an MCP server.** Each command and each view

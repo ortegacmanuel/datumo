@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.16"
+  @version "0.7.17"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -12,6 +12,7 @@ defmodule Datumo.MixProject do
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
+      escript: [main_module: Datumo.CLI, name: "datumo", app: nil],
       description:
         "An opinionated event-sourcing framework for Elixir apps built from Event Modeling slices, on the FACT event store.",
       package: package(),
@@ -69,7 +70,8 @@ defmodule Datumo.MixProject do
           Datumo.Web,
           Datumo.Web.OpenAPI,
           Datumo.MCP,
-          Datumo.MCP.Plug
+          Datumo.MCP.Plug,
+          Datumo.CLI
         ],
         Model: ~r/^Datumo\.Model/,
         Rules: ~r/^Datumo\.Rules/

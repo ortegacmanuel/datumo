@@ -198,6 +198,17 @@ forward "/mcp", Datumo.MCP.Plug, model: MyApp.Model, require_actor: true
 Both say who is calling with the identity module's `identify(conn)`; a
 slice that declares no `access` is reachable from neither.
 
+From a terminal, `datumo` is a client of those two (`mix escript.install hex
+datumo`; it needs only Erlang):
+
+```sh
+export DATUMO_URL=https://example.com/api DATUMO_TOKEN=…
+datumo list
+datumo call borrow-book book_id=b1
+datumo read my-loans
+datumo mcp    # a local (stdio) MCP server, bridged to the app's /mcp
+```
+
 ## The rules
 
 One test file runs them all:
