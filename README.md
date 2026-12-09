@@ -310,10 +310,11 @@ it, or add a new event and retire the old one in the model.
 
 ```elixir
 # in the model, after the chapters
-retired "PlotSurveyed", because: :fields   # or :tags, :meaning
+retired "PlotSurveyed", because: :fields   # or :tags, :meaning, :dropped
 ```
 
-The old type stays known (views may still read it by name). Which event took
+`:dropped` is for behaviour taken out with nothing in its place. The old type
+stays known (views may still read it by name). Which event took
 its place isn't in the model: show it on the board, where the new one is
 designed.
 

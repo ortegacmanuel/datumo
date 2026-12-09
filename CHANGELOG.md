@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.26 (2026-12-09)
+
+- `retired "X", because: :dropped`: an event whose behaviour was taken out
+  with nothing in its place (its slice is gone, and no new event records that
+  fact). `mix datumo.freeze --report` counts them apart from `:fields`,
+  `:tags` and `:meaning`, so those still say how often a deployed event had
+  to give way to a new one.
+- `mix datumo.freeze` gives its shape to a type frozen by name only (in
+  `produced_elsewhere` when it was frozen) once a slice produces it. Before,
+  the entry kept no shape and the check never covered the type.
+
 ## 0.7.25 (2026-12-09)
 
 - `replaced "Old", by: "New", because: …` becomes `retired "Old", because:

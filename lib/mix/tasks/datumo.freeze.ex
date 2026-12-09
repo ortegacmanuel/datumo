@@ -91,7 +91,7 @@ defmodule Mix.Tasks.Datumo.Freeze do
 
     Mix.shell().info(
       "#{length(retired)} retired event(s): #{counts.fields} for fields, " <>
-        "#{counts.tags} for tags, #{counts.meaning} for meaning"
+        "#{counts.tags} for tags, #{counts.meaning} for meaning, #{counts.dropped} dropped"
     )
   end
 

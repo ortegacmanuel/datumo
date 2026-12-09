@@ -95,6 +95,24 @@ defmodule Datumo.FreezeTest do
       assert lock["PlotRegistered"] == old["PlotRegistered"]
       assert lock["PlotSold"] == %{fields: nil, tags: nil, frozen: "2026-12-09"}
     end
+
+    test "gives its shape to a type frozen by name only that a slice now produces" do
+      old = %{
+        "PlotRegistered" => %{fields: nil, tags: nil, frozen: "2026-01-01"},
+        "PlotSold" => %{fields: nil, tags: nil, frozen: "2026-01-01"},
+        "PlotSurveyed" => %{fields: ["plot_id"], tags: %{}, frozen: "2026-01-01"}
+      }
+
+      {lock, added} = Freeze.freeze(old, contracts(), ~D[2026-12-09])
+
+      assert added == ["PlotRegistered"]
+
+      assert lock["PlotRegistered"] ==
+               Map.put(contracts()["PlotRegistered"], :frozen, "2026-12-09")
+
+      assert lock["PlotSold"] == old["PlotSold"]
+      assert lock["PlotSurveyed"] == old["PlotSurveyed"]
+    end
   end
 
   test "write/2 and read/1 round-trip the lock, sorted" do
@@ -111,7 +129,8 @@ defmodule Datumo.FreezeTest do
   end
 
   test "report/1 counts the retired events by reason" do
-    assert {%{fields: 1, tags: 0, meaning: 0}, [%Model.Retirement{type: "PlotSurveyed"}]} =
+    assert {%{fields: 1, tags: 0, meaning: 0, dropped: 0},
+            [%Model.Retirement{type: "PlotSurveyed"}]} =
              Freeze.report(@model)
   end
 

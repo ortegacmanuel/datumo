@@ -60,7 +60,7 @@ defmodule Datumo.Model do
       `expect` names events the slice produces, `given` events some slice
       produces (or `produced_elsewhere`), each name once;
     * each `retired` entry names an event no slice produces any more, and
-      why: `:fields`, `:tags` or `:meaning`.
+      why: `:fields`, `:tags`, `:meaning` or `:dropped`.
 
   ## The entry point
 
@@ -103,7 +103,7 @@ defmodule Datumo.Model do
   defmodule Retirement do
     @moduledoc """
     A deployed event no slice produces any more (`retired/2`): its type and
-    why (`because`: `:fields`, `:tags` or `:meaning`). Read by `mix
+    why (`because`: `:fields`, `:tags`, `:meaning` or `:dropped`). Read by `mix
     datumo.freeze --report`. What took its place is the board's to show, not
     the model's.
     """
@@ -347,8 +347,10 @@ defmodule Datumo.Model do
 
   A deployed event never changes (`Datumo.Rules.FrozenEvents`): a different
   shape (`:fields`), different tags (`:tags`) or a different meaning
-  (`:meaning`) is a new event, and the old one is retired.
-  `mix datumo.freeze --report` counts them by reason.
+  (`:meaning`) is a new event, and the old one is retired. `:dropped` is
+  for behaviour taken out with nothing in its place: its slice is gone and
+  no new event records that fact. `mix datumo.freeze --report` counts them
+  by reason.
 
   The type stays known to the model, like `produced_elsewhere`: views may read
   it as a string (`reads ["PlotSurveyed", …]`) and scenarios may be given it.
@@ -475,7 +477,7 @@ defmodule Datumo.Model do
        retired_problems ++ undeclared ++ model_problems(model) ++ retirement_problems(model)}
   end
 
-  @becauses [:fields, :tags, :meaning]
+  @becauses [:fields, :tags, :meaning, :dropped]
 
   defp retirement({type, opts}, problems) do
     {type, problems} = event_name(type, problems)

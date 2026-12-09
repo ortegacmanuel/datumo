@@ -377,7 +377,7 @@ defmodule Datumo.ModelTest do
 
       message = Exception.message(error)
       assert message =~ ~s|the slice "Lend book" still produces it|
-      assert message =~ "`because:` is one of [:fields, :tags, :meaning], not :whim"
+      assert message =~ "`because:` is one of [:fields, :tags, :meaning, :dropped], not :whim"
       assert message =~ ~s|retired "BookTaken": unknown option(s) [:by]|
       assert message =~ ~s|retired "BookTaken" is declared twice|
     end

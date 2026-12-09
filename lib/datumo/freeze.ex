@@ -169,7 +169,7 @@ defmodule Datumo.Freeze do
     "#{type} is deployed and frozen (since #{frozen.frozen}), but the model no longer " <>
       "knows it. Its facts stay in the store: keep the type in the model, in " <>
       "`produced_elsewhere` if another system produces it, or retire it:\n" <>
-      "  retired #{inspect(type)}, because: :fields | :tags | :meaning"
+      "  retired #{inspect(type)}, because: :fields | :tags | :meaning | :dropped"
   end
 
   defp message(type, frozen, changes) do
@@ -198,11 +198,23 @@ defmodule Datumo.Freeze do
 
   @doc """
   The lock with every type of `contracts` that isn't in it yet, frozen on
-  `date`, and the types it added. Existing entries are kept as they are.
+  `date`, and the types it added. Existing entries are kept as they are, but
+  for one: a type frozen by name only (`produced_elsewhere` then) that a
+  slice now produces gets its shape, frozen on `date`, and counts as added.
   """
   @spec freeze(lock(), %{String.t() => contract()}, Date.t()) :: {lock(), [String.t()]}
   def freeze(lock, contracts, %Date{} = date) do
-    new = contracts |> Map.keys() |> Enum.reject(&Map.has_key?(lock, &1)) |> Enum.sort()
+    new =
+      contracts
+      |> Enum.filter(fn {type, contract} ->
+        case lock do
+          %{^type => %{fields: nil}} -> contract.fields != nil
+          %{^type => _} -> false
+          _ -> true
+        end
+      end)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort()
 
     added =
       Map.new(new, fn type ->
@@ -217,12 +229,12 @@ defmodule Datumo.Freeze do
 
   @doc """
   The model's retired events counted by reason: `%{fields: n, tags: n,
-  meaning: n}`, and the list, oldest declaration first.
+  meaning: n, dropped: n}`, and the list, oldest declaration first.
   """
   def report(%Model{retired: retired}) do
     counts =
       Map.merge(
-        %{fields: 0, tags: 0, meaning: 0},
+        %{fields: 0, tags: 0, meaning: 0, dropped: 0},
         Enum.frequencies_by(retired, & &1.because)
       )
 
