@@ -47,7 +47,12 @@ defimpl Datumo.Event, for: Any do
           }
         end
 
-        def spec, do: %{type: unquote(type), tags: unquote(Enum.map(tags, &elem(&1, 0)))}
+        def spec,
+          do: %{
+            type: unquote(type),
+            tags: unquote(Enum.map(tags, &elem(&1, 0))),
+            paths: unquote(Macro.escape(tags))
+          }
       end
     end
   end

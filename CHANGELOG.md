@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.24 (2026-12-09)
+
+- **Deployed events are frozen.** `mix datumo.freeze` writes the events
+  lock (`priv/datumo/events.lock.json`, `Datumo.Freeze`): for each event
+  type, its field names (the union of every struct with that type) and its
+  tags with their paths. The new rule `:frozen_events`
+  (`Datumo.Rules.FrozenEvents`) fails on any change to a frozen event: a
+  field removed, renamed or added, a tag added, removed or taken from another
+  path, a frozen type the model no longer knows. Its message gives two ways
+  out: undo the change, or add a new event. It can't be `pending` or `off`.
+  Without a lock it passes: an app takes it on by freezing once.
+- `mix datumo.freeze --check [--against <lock>]`, a deploy gate: compares the
+  code with the lock of the commit that's running. `--report` counts the
+  replacements.
+- `replaced "Old", by: "New", because: :fields | :tags | :meaning` in the
+  model: a record of which event took a deployed one's place, and why. The
+  old type stays known to the model, like `produced_elsewhere` (views may read
+  it by name). It doesn't widen any query.
+- `Datumo.Event`'s `spec/0` also returns each tag's path (`paths`).
+- `freeze_lock:` in `Datumo.Rules`' config, for another lock path.
+
 ## 0.7.23 (2026-12-09)
 
 - **A request limit for `Datumo.Web` and `Datumo.MCP.Plug`:**

@@ -29,6 +29,7 @@ defmodule Datumo.Rules do
   | `:no_persistence` | `Datumo.Rules.NoPersistence` — no Repo, persisted schema or migration under `lib/` |
   | `:scenario_shape` | `Datumo.Rules.ScenarioShape` — a scenario is `given \\|> decide/read \\|> expect`, with no helpers |
   | `:reference_model` | `Datumo.Rules.ReferenceModel` — the model in code (`Datumo.Model`) matches the reference model |
+  | `:frozen_events` | `Datumo.Rules.FrozenEvents` — deployed events don't change (the events lock); it can't be pending or off |
 
   ## Options
 
@@ -46,6 +47,8 @@ defmodule Datumo.Rules do
     * `:off` — rules this app doesn't hold.
     * `:queue_function` — what a TODO queue's `Context` exposes. Default
       `:pending`.
+    * `:freeze_lock` — the events lock, for `:frozen_events` and
+      `mix datumo.freeze`. Default `priv/datumo/events.lock.json`.
     * `:queue_alias` — how a processor aliases its queue. Default `:Queue`.
     * `:model` — the app's `Datumo.Model` module.
     * `:reference` — a reference model (`Datumo.Model` JSON) the model in code
@@ -65,8 +68,12 @@ defmodule Datumo.Rules do
     Datumo.Rules.AutomationQueue,
     Datumo.Rules.NoPersistence,
     Datumo.Rules.ScenarioShape,
-    Datumo.Rules.ReferenceModel
+    Datumo.Rules.ReferenceModel,
+    Datumo.Rules.FrozenEvents
   ]
+
+  # A rule no app can set aside: a deployed event never changes.
+  @unconditional [:frozen_events]
 
   @type offence :: {subject :: String.t(), message :: String.t()}
 
@@ -88,7 +95,8 @@ defmodule Datumo.Rules do
     queue_function: :pending,
     queue_alias: :Queue,
     model: nil,
-    reference: nil
+    reference: nil,
+    freeze_lock: "priv/datumo/events.lock.json"
   ]
 
   @type t :: %__MODULE__{}
@@ -113,6 +121,15 @@ defmodule Datumo.Rules do
     for name <- Keyword.get(opts, :off, []) ++ Keyword.keys(Keyword.get(opts, :pending, [])),
         name not in names,
         do: raise(ArgumentError, "unknown Datumo rule #{inspect(name)}; rules: #{inspect(names)}")
+
+    for name <- Keyword.get(opts, :off, []) ++ Keyword.keys(Keyword.get(opts, :pending, [])),
+        name in @unconditional,
+        do:
+          raise(
+            ArgumentError,
+            "#{inspect(name)} can't be pending or off: a deployed event never changes. " <>
+              "Undo the change, or record the new fact as a new event (see Datumo.Rules.FrozenEvents)"
+          )
 
     config = struct!(__MODULE__, opts)
     %{config | namespace: config.namespace || app |> to_string() |> Macro.camelize()}

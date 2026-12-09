@@ -33,12 +33,15 @@ defmodule Datumo.VerifyTest do
     assert Verify.summary(report).without_scenarios > 0
   end
 
-  test "runs the rules it's given; without a reference, :reference_model passes" do
-    others = Datumo.Rules.all() |> Enum.map(& &1.name()) |> List.delete(:reference_model)
+  test "runs the rules it's given; without a reference or a lock, theirs pass" do
+    others =
+      Datumo.Rules.all() |> Enum.map(& &1.name()) |> Kernel.--([:reference_model, :frozen_events])
+
     config = Datumo.Rules.config(app: :verify_fixture, root: "test/no_such_app", off: others)
 
     report = Verify.run(@model, rules: config)
-    assert [{:reference_model, _description, []}] = report.rules
+
+    assert [{:reference_model, _, []}, {:frozen_events, _, []}] = report.rules
     assert Verify.run(@model).rules == nil
   end
 

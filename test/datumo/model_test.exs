@@ -327,4 +327,61 @@ defmodule Datumo.ModelTest do
              }) == []
     end
   end
+
+  describe "replaced" do
+    test "records a deployed event and what took its place; views may read it by name" do
+      [{module, _}] =
+        compile("""
+        chapter "C" do
+          state_change "Lend book" do
+            command Lending.LendBook
+            decider Lending.Decider
+            produces Lending.BookLent
+          end
+
+          state_view "Loans" do
+            read_model Lending.Loans
+            reads [Lending.BookLent, "BookBorrowed"]
+          end
+        end
+
+        replaced "BookBorrowed", by: Lending.BookLent, because: :fields
+        """)
+
+      model = module.__datumo_model__()
+
+      assert model.replaced == [
+               %Model.Replacement{type: "BookBorrowed", by: ["BookLent"], because: :fields}
+             ]
+
+      assert model |> Model.to_map() |> Jason.encode!() |> Jason.decode!() |> Model.from_map() ==
+               model
+    end
+
+    test "is checked: a reason, events of the model, and no slice still producing it" do
+      error =
+        assert_raise CompileError, fn ->
+          compile("""
+          chapter "C" do
+            state_change "Lend book" do
+              command Lending.LendBook
+              decider Lending.Decider
+              produces Lending.BookLent
+            end
+          end
+
+          replaced "BookLent", by: "BookHandedOver", because: :fields
+          replaced "BookBorrowed", by: "BookBorrowed", because: :whim
+          replaced "BookTaken", because: :tags
+          """)
+        end
+
+      message = Exception.message(error)
+      assert message =~ ~s|the slice "Lend book" still produces it|
+      assert message =~ ~s|"BookHandedOver" isn't an event of the model|
+      assert message =~ "it can't replace itself"
+      assert message =~ "`because:` is one of [:fields, :tags, :meaning], not :whim"
+      assert message =~ ~s|replaced "BookTaken": needs `by:`|
+    end
+  end
 end

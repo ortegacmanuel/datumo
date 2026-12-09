@@ -290,7 +290,38 @@ config :my_app, Datumo.Rules,
   off: [:context_api]
 ```
 
-The eight rules and their options are in `Datumo.Rules`.
+The nine rules and their options are in `Datumo.Rules`. One of them,
+`:frozen_events`, can't be pending or off: see the next section.
+
+## Changing an event
+
+A deployed event never changes. Its facts are in the store for good, and every
+reader, decision and consistency check selects them by their type and tags.
+So a different shape, different tags or a different meaning is a **new
+event**, usually from a new slice. The old one stays: its facts are still
+read, and readers that need them name both types. Nothing is rewritten and
+nothing is upcast.
+
+`mix datumo.freeze` records what's deployed in a lock file
+(`priv/datumo/events.lock.json`, committed): each event's type, field names
+and tags with their paths. The `:frozen_events` rule then fails on any change
+to a frozen event, an added field included, and says the two ways out: undo
+it, or add a new event and say in the model what it replaces.
+
+```elixir
+# in the model, after the chapters
+replaced "PlotSurveyed", by: "PlotMeasured", because: :fields
+```
+
+```sh
+mix datumo.freeze                     # freeze what's new (run it when you deploy)
+mix datumo.freeze --check --against deployed.lock.json   # a deploy gate
+mix datumo.freeze --report            # how often events were replaced, and why
+```
+
+A deploy can gate on it: keep the lock of the commit that's running, compile
+the new one, and run `mix datumo.freeze --check --against` that lock before
+releasing; after a good deploy, `mix datumo.freeze` and commit the lock.
 
 A full app built this way:
 [eventmodelers-elixir-fact-library](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-library),

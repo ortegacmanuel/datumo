@@ -1,0 +1,280 @@
+defmodule Datumo.Freeze do
+  @moduledoc """
+  Deployed events don't change. The lock file records each deployed event's
+  contract, and `Datumo.Rules.FrozenEvents` refuses any change to it.
+
+  An event's **contract** is what reaches the store, and nothing else:
+
+    * its **type** (`type: "PlotRegistered"`), its identity;
+    * its **field names**: every field of every struct with that type, a
+      union (two structs may share a type, each with a subset);
+    * its **tags**, each with its **path** (`region: [:address, "regionId"]`),
+      every path any of its structs uses.
+
+  The module's name, folder, docs and functions aren't part of it: renaming
+  or moving an event module changes nothing in the store. What a field holds
+  isn't either (a struct has no types to compare): the moduledoc of a deployed
+  event says it.
+
+  A type the model knows without a struct (in `produced_elsewhere`, or
+  `replaced`) has no shape to check here: it only has to stay known.
+
+  ## The lock
+
+  `priv/datumo/events.lock.json`, committed:
+
+      {
+        "datumo_events_lock": 1,
+        "events": {
+          "PlotRegistered": {
+            "fields": ["address", "owner_id", "plot_id", "registered_at"],
+            "frozen": "2026-12-09",
+            "tags": {"owner": ["owner_id"], "plot": ["plot_id"], "region": ["address[\\"regionId\\"]"]}
+          }
+        }
+      }
+
+  A path reads as Elixir access: `owner_id` is the field, `address.city` an
+  atom key inside it, `address["regionId"]` a string key. An entry whose
+  `fields` and `tags` are `null` is a type frozen without a struct: only its
+  name is checked.
+
+  Entries are never changed or removed: the lock is the history of what was
+  deployed. `mix datumo.freeze` adds the types that aren't in it yet.
+  """
+
+  alias Datumo.Model
+  alias Datumo.Model.Slice
+
+  @default_lock "priv/datumo/events.lock.json"
+
+  @type contract :: %{fields: [String.t()] | nil, tags: %{String.t() => [String.t()]} | nil}
+  @type entry :: %{
+          fields: [String.t()] | nil,
+          tags: %{String.t() => [String.t()]} | nil,
+          frozen: String.t()
+        }
+  @type lock :: %{String.t() => entry()}
+
+  @doc "Where the lock lives, relative to the app's root, unless configured."
+  def default_lock, do: @default_lock
+
+  @doc """
+  The contract of every event the model knows, by type: the shape of those a
+  struct carries, `%{fields: nil, tags: nil}` for those only named
+  (`produced_elsewhere`, `replaced`).
+  """
+  @spec contracts(Model.t()) :: %{String.t() => contract()}
+  def contracts(%Model{} = model) do
+    modules =
+      for({_, %Slice{} = s} <- Model.slices(model), %{module: m} <- s.produces, m, do: m)
+      |> Enum.uniq()
+
+    shaped =
+      modules
+      |> Enum.map(&contract_of/1)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Map.new(fn {type, contracts} -> {type, union(contracts)} end)
+
+    named =
+      for type <- model.produced_elsewhere ++ Enum.map(model.replaced, & &1.type),
+          into: %{},
+          do: {type, %{fields: nil, tags: nil}}
+
+    Map.merge(named, shaped)
+  end
+
+  defp contract_of(module) do
+    impl = Module.concat(Datumo.Event, module)
+    spec = impl.spec()
+
+    fields =
+      module.__struct__()
+      |> Map.from_struct()
+      |> Map.keys()
+      |> Enum.map(&to_string/1)
+
+    tags =
+      spec
+      |> Map.get(:paths, [])
+      |> Enum.group_by(&to_string(elem(&1, 0)), &path(elem(&1, 1)))
+
+    {spec.type, %{fields: fields, tags: tags}}
+  end
+
+  defp union(contracts) do
+    %{
+      fields: contracts |> Enum.flat_map(& &1.fields) |> Enum.uniq() |> Enum.sort(),
+      tags:
+        contracts
+        |> Enum.map(& &1.tags)
+        |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _name, a, b -> a ++ b end))
+        |> Map.new(fn {name, paths} -> {name, paths |> Enum.uniq() |> Enum.sort()} end)
+    }
+  end
+
+  @doc """
+  A tag's path as the lock writes it: `owner_id`, `address.city`,
+  `address["regionId"]`, `lots.lot_id` (through a list, the same).
+  """
+  def path([field | rest]) do
+    Enum.reduce(rest, to_string(field), fn
+      key, acc when is_atom(key) -> acc <> "." <> Atom.to_string(key)
+      key, acc -> acc <> "[" <> inspect(key) <> "]"
+    end)
+  end
+
+  ## Comparing
+
+  @doc """
+  What changed in deployed events: for each type in `lock` whose contract
+  differs, `{type, message}`. A type in the model and not in the lock is new,
+  not a change.
+  """
+  @spec breaches(%{String.t() => contract()}, lock()) :: [{String.t(), String.t()}]
+  def breaches(contracts, lock) do
+    for {type, frozen} <- Enum.sort(lock),
+        changes = changes(Map.get(contracts, type), frozen),
+        changes != [] do
+      {type, message(type, frozen, changes)}
+    end
+  end
+
+  defp changes(nil, _frozen), do: [:gone]
+  defp changes(%{fields: nil}, _frozen), do: []
+  defp changes(_current, %{fields: nil}), do: []
+
+  defp changes(current, frozen) do
+    fields =
+      Enum.map(frozen.fields -- current.fields, &{:field, &1, :removed}) ++
+        Enum.map(current.fields -- frozen.fields, &{:field, &1, :added})
+
+    frozen_tags = frozen.tags || %{}
+    current_tags = current.tags || %{}
+
+    tags =
+      for name <- Enum.sort(Enum.uniq(Map.keys(frozen_tags) ++ Map.keys(current_tags))),
+          change <- tag_change(name, Map.get(frozen_tags, name), Map.get(current_tags, name)),
+          do: change
+
+    fields ++ tags
+  end
+
+  defp tag_change(_name, same, same), do: []
+  defp tag_change(name, nil, paths), do: [{:tag, name, {:added, paths}}]
+  defp tag_change(name, paths, nil), do: [{:tag, name, {:removed, paths}}]
+  defp tag_change(name, was, now), do: [{:tag, name, {:moved, was, now}}]
+
+  defp message(type, frozen, [:gone]) do
+    "#{type} is deployed and frozen (since #{frozen.frozen}), but the model no longer " <>
+      "knows it. Its facts stay in the store: keep the type in the model, in " <>
+      "`produced_elsewhere`, or say what replaced it:\n" <>
+      "  replaced #{inspect(type)}, by: \"…\", because: :fields"
+  end
+
+  defp message(type, frozen, changes) do
+    because = if Enum.all?(changes, &(elem(&1, 0) == :tag)), do: :tags, else: :fields
+
+    "#{type} is deployed and frozen (since #{frozen.frozen}):\n" <>
+      Enum.map_join(changes, "\n", &("  " <> describe(&1))) <>
+      "\nEither undo the change, or record the new fact as a new event (and usually " <>
+      "a new slice) and say in the model what it replaces:\n" <>
+      "  replaced #{inspect(type)}, by: \"…\", because: #{inspect(because)}"
+  end
+
+  defp describe({:field, name, :removed}), do: "field :#{name} removed"
+  defp describe({:field, name, :added}), do: "field :#{name} added"
+
+  defp describe({:tag, name, {:added, paths}}),
+    do: "tag #{inspect(name)} added (#{Enum.join(paths, ", ")})"
+
+  defp describe({:tag, name, {:removed, paths}}),
+    do: "tag #{inspect(name)} removed (was #{Enum.join(paths, ", ")})"
+
+  defp describe({:tag, name, {:moved, was, now}}),
+    do: "tag #{inspect(name)} now from #{Enum.join(now, ", ")} (was #{Enum.join(was, ", ")})"
+
+  ## Freezing
+
+  @doc """
+  The lock with every type of `contracts` that isn't in it yet, frozen on
+  `date`, and the types it added. Existing entries are kept as they are.
+  """
+  @spec freeze(lock(), %{String.t() => contract()}, Date.t()) :: {lock(), [String.t()]}
+  def freeze(lock, contracts, %Date{} = date) do
+    new = contracts |> Map.keys() |> Enum.reject(&Map.has_key?(lock, &1)) |> Enum.sort()
+
+    added =
+      Map.new(new, fn type ->
+        contract = contracts[type]
+        {type, Map.put(contract, :frozen, Date.to_iso8601(date))}
+      end)
+
+    {Map.merge(lock, added), new}
+  end
+
+  ## The replacements
+
+  @doc """
+  The model's replacements counted by reason: `%{fields: n, tags: n,
+  meaning: n}`, and the list, oldest declaration first.
+  """
+  def report(%Model{replaced: replaced}) do
+    counts =
+      Map.merge(
+        %{fields: 0, tags: 0, meaning: 0},
+        Enum.frequencies_by(replaced, & &1.because)
+      )
+
+    {counts, replaced}
+  end
+
+  ## The file
+
+  @doc "Reads the lock; `nil` when there's no file."
+  @spec read(Path.t()) :: lock() | nil
+  def read(file) do
+    if File.exists?(file), do: file |> File.read!() |> Jason.decode!() |> from_json(file)
+  end
+
+  defp from_json(%{"datumo_events_lock" => 1, "events" => events}, _file) do
+    Map.new(events, fn {type, entry} ->
+      {type,
+       %{
+         fields: entry["fields"],
+         tags: entry["tags"],
+         frozen: entry["frozen"] || raise(ArgumentError, "#{type}: no `frozen` date")
+       }}
+    end)
+  end
+
+  defp from_json(_json, file),
+    do: raise(ArgumentError, "#{file} isn't a Datumo events lock (version 1)")
+
+  @doc "Writes the lock, sorted, so its diff reads as a diff of contracts."
+  @spec write(Path.t(), lock()) :: :ok
+  def write(file, lock) do
+    events =
+      for {type, entry} <- Enum.sort(lock) do
+        tags =
+          entry.tags &&
+            Jason.OrderedObject.new(for {name, paths} <- Enum.sort(entry.tags), do: {name, paths})
+
+        {type,
+         Jason.OrderedObject.new([
+           {"fields", entry.fields},
+           {"frozen", entry.frozen},
+           {"tags", tags}
+         ])}
+      end
+
+    json =
+      Jason.OrderedObject.new([
+        {"datumo_events_lock", 1},
+        {"events", Jason.OrderedObject.new(events)}
+      ])
+
+    File.mkdir_p!(Path.dirname(file))
+    File.write!(file, Jason.encode!(json, pretty: true) <> "\n")
+  end
+end
