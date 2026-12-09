@@ -306,17 +306,21 @@ nothing is upcast.
 (`priv/datumo/events.lock.json`, committed): each event's type, field names
 and tags with their paths. The `:frozen_events` rule then fails on any change
 to a frozen event, an added field included, and says the two ways out: undo
-it, or add a new event and say in the model what it replaces.
+it, or add a new event and retire the old one in the model.
 
 ```elixir
 # in the model, after the chapters
-replaced "PlotSurveyed", by: "PlotMeasured", because: :fields
+retired "PlotSurveyed", because: :fields   # or :tags, :meaning
 ```
+
+The old type stays known (views may still read it by name). Which event took
+its place isn't in the model: show it on the board, where the new one is
+designed.
 
 ```sh
 mix datumo.freeze                     # freeze what's new (run it when you deploy)
 mix datumo.freeze --check --against deployed.lock.json   # a deploy gate
-mix datumo.freeze --report            # how often events were replaced, and why
+mix datumo.freeze --report            # how often events were retired, and why
 ```
 
 A deploy can gate on it: keep the lock of the commit that's running, compile

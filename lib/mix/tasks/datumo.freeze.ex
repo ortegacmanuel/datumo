@@ -18,7 +18,7 @@ defmodule Mix.Tasks.Datumo.Freeze do
     changed a frozen event. With `--against`, it compares with that lock
     instead of the app's: a deploy passes the lock of the commit that's
     running, so editing the lock in the same push hides nothing.
-  * `--report` counts the model's replacements (`Datumo.Model.replaced/2`)
+  * `--report` counts the model's retired events (`Datumo.Model.retired/2`)
     by reason: how often a deployed event had to give way to a new one, and
     why.
 
@@ -85,14 +85,12 @@ defmodule Mix.Tasks.Datumo.Freeze do
   end
 
   defp report(model) do
-    {counts, replaced} = Datumo.Freeze.report(model)
+    {counts, retired} = Datumo.Freeze.report(model)
 
-    for r <- replaced do
-      Mix.shell().info("#{r.type} → #{Enum.join(r.by, ", ")} (#{r.because})")
-    end
+    for r <- retired, do: Mix.shell().info("#{r.type} (#{r.because})")
 
     Mix.shell().info(
-      "#{length(replaced)} replaced event(s): #{counts.fields} for fields, " <>
+      "#{length(retired)} retired event(s): #{counts.fields} for fields, " <>
         "#{counts.tags} for tags, #{counts.meaning} for meaning"
     )
   end

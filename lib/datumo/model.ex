@@ -59,9 +59,8 @@ defmodule Datumo.Model do
       fit the slice: a view's `read`, the others `decide` the slice's command,
       `expect` names events the slice produces, `given` events some slice
       produces (or `produced_elsewhere`), each name once;
-    * each `replaced` entry names an event no slice produces any more, the
-      events that took its place (produced by the model, or themselves
-      replaced), and why: `:fields`, `:tags` or `:meaning`.
+    * each `retired` entry names an event no slice produces any more, and
+      why: `:fields`, `:tags` or `:meaning`.
 
   ## The entry point
 
@@ -92,25 +91,25 @@ defmodule Datumo.Model do
   `:reference_model` rule compare the code with that reference.
   """
 
-  defstruct name: nil, chapters: [], produced_elsewhere: [], replaced: []
+  defstruct name: nil, chapters: [], produced_elsewhere: [], retired: []
 
   @type t :: %__MODULE__{
           name: String.t(),
           chapters: [Datumo.Model.Chapter.t()],
           produced_elsewhere: [String.t()],
-          replaced: [Datumo.Model.Replacement.t()]
+          retired: [Datumo.Model.Retirement.t()]
         }
 
-  defmodule Replacement do
+  defmodule Retirement do
     @moduledoc """
-    A deployed event that a new one replaced (`replaced/2`): its type, the
-    types that took its place (`by`), and why (`because`: `:fields`, `:tags`
-    or `:meaning`). A record of the change, read by `mix datumo.freeze
-    --report`; no query reads both types because of it.
+    A deployed event no slice produces any more (`retired/2`): its type and
+    why (`because`: `:fields`, `:tags` or `:meaning`). Read by `mix
+    datumo.freeze --report`. What took its place is the board's to show, not
+    the model's.
     """
-    defstruct type: nil, by: [], because: nil
+    defstruct type: nil, because: nil
 
-    @type t :: %__MODULE__{type: String.t(), by: [String.t()], because: atom()}
+    @type t :: %__MODULE__{type: String.t(), because: atom()}
   end
 
   defmodule Chapter do
@@ -194,7 +193,7 @@ defmodule Datumo.Model do
     scenarios: 1,
     access: 1,
     produced_elsewhere: 1,
-    replaced: 2,
+    retired: 2,
     # Datumo.Model.Scenarios
     scenario: 2,
     given: 1,
@@ -237,7 +236,7 @@ defmodule Datumo.Model do
           scenarios: 1,
           access: 1,
           produced_elsewhere: 1,
-          replaced: 2
+          retired: 2
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
@@ -245,7 +244,7 @@ defmodule Datumo.Model do
       @datumo_identity Keyword.get(unquote(opts), :identity)
       Module.register_attribute(__MODULE__, :datumo_chapters, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
-      Module.register_attribute(__MODULE__, :datumo_replaced, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_retired, accumulate: true)
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -342,27 +341,27 @@ defmodule Datumo.Model do
   end
 
   @doc """
-  A deployed event that new events replaced, kept in the model as a record:
+  A deployed event no slice produces any more, and why:
 
-      replaced "PlotSurveyed", by: "PlotMeasured", because: :fields
-      replaced "LoanMade", by: ["BookLent", "DepositTaken"], because: :meaning
+      retired "PlotSurveyed", because: :fields
 
   A deployed event never changes (`Datumo.Rules.FrozenEvents`): a different
-  shape, different tags or a different meaning is a new event. This says which
-  one took its place and why: `:fields`, `:tags` or `:meaning`.
-  `mix datumo.freeze --report` counts them.
+  shape (`:fields`), different tags (`:tags`) or a different meaning
+  (`:meaning`) is a new event, and the old one is retired.
+  `mix datumo.freeze --report` counts them by reason.
 
   The type stays known to the model, like `produced_elsewhere`: views may read
   it as a string (`reads ["PlotSurveyed", …]`) and scenarios may be given it.
-  It's a record, not lineage: no query reads both types because of it.
-  Readers that need the old facts name both types.
+  Which event took its place isn't recorded here: that's the board's to show
+  (link the old event where the new one is designed). Readers that need the
+  old facts name both types.
   """
-  defmacro replaced(type, opts) do
+  defmacro retired(type, opts) do
     quote do
       if @datumo_chapter,
-        do: raise(ArgumentError, "replaced #{inspect(unquote(type))} inside a chapter")
+        do: raise(ArgumentError, "retired #{inspect(unquote(type))} inside a chapter")
 
-      @datumo_replaced {unquote(type), unquote(opts)}
+      @datumo_retired {unquote(type), unquote(opts)}
     end
   end
 
@@ -383,9 +382,9 @@ defmodule Datumo.Model do
     name = Module.get_attribute(env.module, :datumo_name)
     chapters = env.module |> Module.get_attribute(:datumo_chapters) |> Enum.reverse()
     elsewhere = Module.get_attribute(env.module, :datumo_produced_elsewhere)
-    replaced = env.module |> Module.get_attribute(:datumo_replaced) |> Enum.reverse()
+    retired = env.module |> Module.get_attribute(:datumo_retired) |> Enum.reverse()
 
-    {model, problems} = build(name, chapters, elsewhere, replaced)
+    {model, problems} = build(name, chapters, elsewhere, retired)
 
     if problems != [] do
       raise CompileError,
@@ -444,11 +443,11 @@ defmodule Datumo.Model do
   ## Building and checking
 
   @doc false
-  def build(name, declared, elsewhere, replaced \\ []) do
-    {replaced, replaced_problems} = Enum.map_reduce(replaced, [], &replacement/2)
+  def build(name, declared, elsewhere, retired \\ []) do
+    {retired, retired_problems} = Enum.map_reduce(retired, [], &retirement/2)
 
     undeclared =
-      undeclared_types(declared, elsewhere ++ Enum.map(replaced, & &1.type))
+      undeclared_types(declared, elsewhere ++ Enum.map(retired, & &1.type))
 
     {chapters, problems} =
       Enum.map_reduce(declared, [], fn {chapter_name, slices}, problems ->
@@ -467,42 +466,36 @@ defmodule Datumo.Model do
       name: name,
       chapters: chapters,
       produced_elsewhere: elsewhere,
-      replaced: replaced
+      retired: retired
     }
 
     {model,
      problems ++
        elsewhere_problems ++
-       replaced_problems ++ undeclared ++ model_problems(model) ++ replacement_problems(model)}
+       retired_problems ++ undeclared ++ model_problems(model) ++ retirement_problems(model)}
   end
 
   @becauses [:fields, :tags, :meaning]
 
-  defp replacement({type, opts}, problems) do
+  defp retirement({type, opts}, problems) do
     {type, problems} = event_name(type, problems)
-    say = &"replaced #{inspect(type)}: #{&1}"
-
-    {by, problems} =
-      opts |> Keyword.get(:by, []) |> List.wrap() |> Enum.map_reduce(problems, &event_name/2)
-
+    say = &"retired #{inspect(type)}: #{&1}"
     because = Keyword.get(opts, :because)
-    unknown = Keyword.keys(opts) -- [:by, :because]
+    unknown = Keyword.keys(opts) -- [:because]
 
     problems =
       problems ++
         if(unknown != [], do: [say.("unknown option(s) #{inspect(unknown)}")], else: []) ++
-        if(by == [], do: [say.("needs `by:`, the event(s) that took its place")], else: []) ++
-        if(type in by, do: [say.("it can't replace itself")], else: []) ++
         if(because in @becauses,
           do: [],
           else: [say.("`because:` is one of #{inspect(@becauses)}, not #{inspect(because)}")]
         )
 
-    {%Replacement{type: type, by: by, because: because}, problems}
+    {%Retirement{type: type, because: because}, problems}
   end
 
   # Runs on the built model: the types are names by now.
-  defp replacement_problems(%__MODULE__{replaced: replaced} = model) do
+  defp retirement_problems(%__MODULE__{retired: retired} = model) do
     producers =
       Enum.group_by(
         for({_, s} <- slices(model), e <- s.produces, do: {e.name, s.name}),
@@ -510,26 +503,15 @@ defmodule Datumo.Model do
         &elem(&1, 1)
       )
 
-    known =
-      MapSet.new(Map.keys(producers) ++ model.produced_elsewhere ++ Enum.map(replaced, & &1.type))
+    types = Enum.map(retired, & &1.type)
 
-    types = Enum.map(replaced, & &1.type)
-
-    Enum.map(Enum.uniq(types -- Enum.uniq(types)), &"replaced #{inspect(&1)} is declared twice") ++
+    Enum.map(Enum.uniq(types -- Enum.uniq(types)), &"retired #{inspect(&1)} is declared twice") ++
       for(
-        %Replacement{type: type} <- replaced,
+        %Retirement{type: type} <- retired,
         slice <- Map.get(producers, type, []),
         do:
-          "replaced #{inspect(type)}: the slice #{inspect(slice)} still produces it; " <>
-            "a replaced event is one no slice produces any more"
-      ) ++
-      for(
-        %Replacement{type: type, by: by} <- replaced,
-        new <- by,
-        not MapSet.member?(known, new),
-        do:
-          "replaced #{inspect(type)}: #{inspect(new)} isn't an event of the model " <>
-            "(produced by a slice, in `produced_elsewhere`, or itself replaced)"
+          "retired #{inspect(type)}: the slice #{inspect(slice)} still produces it; " <>
+            "a retired event is one no slice produces any more"
       )
   end
 
@@ -779,7 +761,7 @@ defmodule Datumo.Model do
     produced =
       MapSet.new(
         for({_, s} <- slices, e <- s.produces, do: e.name) ++
-          model.produced_elsewhere ++ Enum.map(model.replaced, & &1.type)
+          model.produced_elsewhere ++ Enum.map(model.retired, & &1.type)
       )
 
     views = for {_, %Slice{type: :state_view} = s} <- slices, s.read_model, do: s.read_model.name
@@ -950,9 +932,9 @@ defmodule Datumo.Model do
         end
     }
     |> put_some(
-      "replaced",
-      for r <- model.replaced do
-        %{"type" => r.type, "by" => r.by, "because" => to_string(r.because)}
+      "retired",
+      for r <- model.retired do
+        %{"type" => r.type, "because" => to_string(r.because)}
       end
     )
   end
@@ -1002,22 +984,21 @@ defmodule Datumo.Model do
   drift silently. Modules come back as atoms; they aren't checked to exist.
   """
   def from_map(%{"datumo_model" => 1} = map) do
-    known!(map, ~w(datumo_model name produced_elsewhere replaced chapters), "the model")
+    known!(map, ~w(datumo_model name produced_elsewhere retired chapters), "the model")
 
     %__MODULE__{
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
-      replaced:
-        for r <- map["replaced"] || [] do
-          known!(r, ~w(type by because), "a replacement")
+      retired:
+        for r <- map["retired"] || [] do
+          known!(r, ~w(type because), "a retired event")
           because = r["because"]
 
           unless because in Enum.map(@becauses, &to_string/1),
-            do: raise(ArgumentError, "unknown replacement reason #{inspect(because)}")
+            do: raise(ArgumentError, "unknown retirement reason #{inspect(because)}")
 
-          %Replacement{
+          %Retirement{
             type: r["type"],
-            by: r["by"] || [],
             because: String.to_existing_atom(because)
           }
         end,

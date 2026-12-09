@@ -328,8 +328,8 @@ defmodule Datumo.ModelTest do
     end
   end
 
-  describe "replaced" do
-    test "records a deployed event and what took its place; views may read it by name" do
+  describe "retired" do
+    test "records a deployed event no slice produces any more; views may read it by name" do
       [{module, _}] =
         compile("""
         chapter "C" do
@@ -345,20 +345,18 @@ defmodule Datumo.ModelTest do
           end
         end
 
-        replaced "BookBorrowed", by: Lending.BookLent, because: :fields
+        retired "BookBorrowed", because: :fields
         """)
 
       model = module.__datumo_model__()
 
-      assert model.replaced == [
-               %Model.Replacement{type: "BookBorrowed", by: ["BookLent"], because: :fields}
-             ]
+      assert model.retired == [%Model.Retirement{type: "BookBorrowed", because: :fields}]
 
       assert model |> Model.to_map() |> Jason.encode!() |> Jason.decode!() |> Model.from_map() ==
                model
     end
 
-    test "is checked: a reason, events of the model, and no slice still producing it" do
+    test "is checked: a reason, no other option, once, and no slice still producing it" do
       error =
         assert_raise CompileError, fn ->
           compile("""
@@ -370,18 +368,18 @@ defmodule Datumo.ModelTest do
             end
           end
 
-          replaced "BookLent", by: "BookHandedOver", because: :fields
-          replaced "BookBorrowed", by: "BookBorrowed", because: :whim
-          replaced "BookTaken", because: :tags
+          retired "BookLent", because: :fields
+          retired "BookBorrowed", because: :whim
+          retired "BookTaken", by: "BookHandedOver", because: :tags
+          retired "BookTaken", because: :tags
           """)
         end
 
       message = Exception.message(error)
       assert message =~ ~s|the slice "Lend book" still produces it|
-      assert message =~ ~s|"BookHandedOver" isn't an event of the model|
-      assert message =~ "it can't replace itself"
       assert message =~ "`because:` is one of [:fields, :tags, :meaning], not :whim"
-      assert message =~ ~s|replaced "BookTaken": needs `by:`|
+      assert message =~ ~s|retired "BookTaken": unknown option(s) [:by]|
+      assert message =~ ~s|retired "BookTaken" is declared twice|
     end
   end
 end

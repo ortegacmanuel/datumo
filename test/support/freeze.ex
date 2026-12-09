@@ -48,5 +48,5 @@ defmodule Datumo.FreezeTest.Model do
   end
 
   produced_elsewhere "PlotSold"
-  replaced("PlotSurveyed", by: "PlotRegistered", because: :fields)
+  retired("PlotSurveyed", because: :fields)
 end

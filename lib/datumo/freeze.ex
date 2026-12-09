@@ -17,7 +17,7 @@ defmodule Datumo.Freeze do
   event says it.
 
   A type the model knows without a struct (in `produced_elsewhere`, or
-  `replaced`) has no shape to check here: it only has to stay known.
+  `retired`) has no shape to check here: it only has to stay known.
 
   ## The lock
 
@@ -62,7 +62,7 @@ defmodule Datumo.Freeze do
   @doc """
   The contract of every event the model knows, by type: the shape of those a
   struct carries, `%{fields: nil, tags: nil}` for those only named
-  (`produced_elsewhere`, `replaced`).
+  (`produced_elsewhere`, `retired`).
   """
   @spec contracts(Model.t()) :: %{String.t() => contract()}
   def contracts(%Model{} = model) do
@@ -77,7 +77,7 @@ defmodule Datumo.Freeze do
       |> Map.new(fn {type, contracts} -> {type, union(contracts)} end)
 
     named =
-      for type <- model.produced_elsewhere ++ Enum.map(model.replaced, & &1.type),
+      for type <- model.produced_elsewhere ++ Enum.map(model.retired, & &1.type),
           into: %{},
           do: {type, %{fields: nil, tags: nil}}
 
@@ -168,8 +168,8 @@ defmodule Datumo.Freeze do
   defp message(type, frozen, [:gone]) do
     "#{type} is deployed and frozen (since #{frozen.frozen}), but the model no longer " <>
       "knows it. Its facts stay in the store: keep the type in the model, in " <>
-      "`produced_elsewhere`, or say what replaced it:\n" <>
-      "  replaced #{inspect(type)}, by: \"…\", because: :fields"
+      "`produced_elsewhere` if another system produces it, or retire it:\n" <>
+      "  retired #{inspect(type)}, because: :fields | :tags | :meaning"
   end
 
   defp message(type, frozen, changes) do
@@ -178,8 +178,8 @@ defmodule Datumo.Freeze do
     "#{type} is deployed and frozen (since #{frozen.frozen}):\n" <>
       Enum.map_join(changes, "\n", &("  " <> describe(&1))) <>
       "\nEither undo the change, or record the new fact as a new event (and usually " <>
-      "a new slice) and say in the model what it replaces:\n" <>
-      "  replaced #{inspect(type)}, by: \"…\", because: #{inspect(because)}"
+      "a new slice, with a new type) and retire this one in the model:\n" <>
+      "  retired #{inspect(type)}, because: #{inspect(because)}"
   end
 
   defp describe({:field, name, :removed}), do: "field :#{name} removed"
@@ -213,20 +213,20 @@ defmodule Datumo.Freeze do
     {Map.merge(lock, added), new}
   end
 
-  ## The replacements
+  ## The retired events
 
   @doc """
-  The model's replacements counted by reason: `%{fields: n, tags: n,
+  The model's retired events counted by reason: `%{fields: n, tags: n,
   meaning: n}`, and the list, oldest declaration first.
   """
-  def report(%Model{replaced: replaced}) do
+  def report(%Model{retired: retired}) do
     counts =
       Map.merge(
         %{fields: 0, tags: 0, meaning: 0},
-        Enum.frequencies_by(replaced, & &1.because)
+        Enum.frequencies_by(retired, & &1.because)
       )
 
-    {counts, replaced}
+    {counts, retired}
   end
 
   ## The file

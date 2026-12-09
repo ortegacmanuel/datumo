@@ -7,8 +7,8 @@ defmodule Datumo.Rules.FrozenEvents do
   no longer knows.
 
   The way out is never to edit a deployed event: undo the change, or record the
-  new fact as a new event and say in the model what it replaces
-  (`Datumo.Model.replaced/2`).
+  new fact as a new event and retire the old one in the model
+  (`Datumo.Model.retired/2`).
 
   The lock is `freeze_lock:` in the config (default
   `priv/datumo/events.lock.json`), written by `mix datumo.freeze`. Without the

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.25 (2026-12-09)
+
+- `replaced "Old", by: "New", because: …` becomes `retired "Old", because:
+  :fields | :tags | :meaning`: a deployed event no slice produces any more,
+  and why. Which event took its place isn't recorded in the model (that's
+  the board's to show, where the new one is designed), so there's no `by:`.
+  `Datumo.Model.Replacement` is now `Datumo.Model.Retirement`, the model's
+  `replaced` is `retired` (also in `to_map/1`), and `mix datumo.freeze
+  --report` counts retired events. `replaced` was published a few hours
+  earlier, in 0.7.24, and nothing used it.
+
 ## 0.7.24 (2026-12-09)
 
 - **Deployed events are frozen.** `mix datumo.freeze` writes the events

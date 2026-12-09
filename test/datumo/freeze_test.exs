@@ -50,7 +50,7 @@ defmodule Datumo.FreezeTest do
       assert message =~ "PlotRegistered is deployed and frozen (since 2026-12-09)"
       assert message =~ "field :owner_id removed"
       assert message =~ "field :origin added"
-      assert message =~ ~s|replaced "PlotRegistered", by: "…", because: :fields|
+      assert message =~ ~s|retired "PlotRegistered", because: :fields|
     end
 
     test "a tag added, removed or taken from another path breaks it, as a tag change" do
@@ -110,8 +110,8 @@ defmodule Datumo.FreezeTest do
     assert :binary.match(json, "PlotRegistered") < :binary.match(json, "PlotSold")
   end
 
-  test "report/1 counts the replacements by reason" do
-    assert {%{fields: 1, tags: 0, meaning: 0}, [%Model.Replacement{type: "PlotSurveyed"}]} =
+  test "report/1 counts the retired events by reason" do
+    assert {%{fields: 1, tags: 0, meaning: 0}, [%Model.Retirement{type: "PlotSurveyed"}]} =
              Freeze.report(@model)
   end
 
