@@ -53,11 +53,14 @@ defmodule Datumo.App do
     {config, global} = opts |> Keyword.get(:config, %{}) |> split_config()
     global = Keyword.merge(global, Keyword.take(opts, [:start?]))
 
-    children =
+    processors =
       for automation <- automations(model) do
         overrides = Keyword.merge(global, Map.get(config, automation.name, []))
         {Datumo.Processor, [automation: automation, store: store] ++ overrides}
       end
+
+    # The counts behind the transports' `rate_limit:` (one table per node).
+    children = [Datumo.RateLimit | processors]
 
     Supervisor.init(children, strategy: :one_for_one)
   end

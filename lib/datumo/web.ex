@@ -44,6 +44,14 @@ if Code.ensure_loaded?(Plug) do
     Without `identify/1` every request is anonymous and reaches only the
     `:public` slices. A request is never `:system`.
 
+    ## Request limit
+
+    `rate_limit: [per_minute: 120, anonymous_per_minute: 30]` caps the
+    requests a caller makes in a minute: an actor by who it is, a caller
+    without one by its address. Over it, 429 and `Retry-After`. See
+    `Datumo.RateLimit` (and what it says about proxies). Without the option
+    there is no limit.
+
     ## Responses
 
     | | |
@@ -54,6 +62,7 @@ if Code.ensure_loaded?(Plug) do
     | 404 | no slice with that slug, or not of that kind; or a view that reads `nil` (missing, or not the actor's) |
     | 409 | the decider said no: `{"error": "<reason>"}` |
     | 422 | the params don't make a command: `{"errors": {"<field>": ["…"]}}` |
+    | 429 | over the request limit (`rate_limit:`, see `Datumo.RateLimit`): `{"error": "rate_limited"}`, with `Retry-After` |
     | 503 | the store can't be reached |
     """
 
@@ -84,20 +93,35 @@ if Code.ensure_loaded?(Plug) do
         identity: model.__datumo_identity__(),
         slices: by_slug,
         openapi: Keyword.get(opts, :openapi, []),
-        docs: Keyword.get(opts, :docs, false)
+        docs: Keyword.get(opts, :docs, false),
+        rate_limit: Datumo.RateLimit.options(Keyword.get(opts, :rate_limit))
       }
     end
 
     @impl true
     def call(conn, opts) do
       conn = Plug.Parsers.call(conn, @parsers)
+      actor = actor(conn, opts)
+      caller = Datumo.RateLimit.caller(conn, actor, opts.identity)
 
+      case Datumo.RateLimit.hit(opts.rate_limit, caller) do
+        :ok ->
+          route(conn, opts, actor)
+
+        {:error, retry_after} ->
+          conn
+          |> put_resp_header("retry-after", Integer.to_string(retry_after))
+          |> json(429, %{error: "rate_limited"})
+      end
+    end
+
+    defp route(conn, opts, actor) do
       case {conn.method, conn.path_info} do
         {"GET", []} -> json(conn, 200, index(opts))
         {"GET", ["openapi.json"]} -> json(conn, 200, openapi(conn, opts))
         {"GET", ["docs"]} when opts.docs -> docs(conn, opts)
-        {"POST", ["commands", slug]} -> command(conn, opts, slug)
-        {"GET", ["views", slug]} -> view(conn, opts, slug)
+        {"POST", ["commands", slug]} -> command(conn, opts, slug, actor)
+        {"GET", ["views", slug]} -> view(conn, opts, slug, actor)
         _ -> json(conn, 404, %{error: "not_found"})
       end
     end
@@ -105,9 +129,8 @@ if Code.ensure_loaded?(Plug) do
     @doc "A slice's slug: its title in lower case, ASCII, words joined by `-`."
     defdelegate slug(title), to: Datumo.Transport
 
-    defp command(conn, opts, slug) do
+    defp command(conn, opts, slug, actor) do
       with {:ok, slice} <- slice(opts, slug, :state_change) do
-        actor = actor(conn, opts)
         params = Map.drop(conn.body_params, ["_json"])
 
         case opts.model.execute(slice.name, params, actor) do
@@ -125,9 +148,8 @@ if Code.ensure_loaded?(Plug) do
       end
     end
 
-    defp view(conn, opts, slug) do
+    defp view(conn, opts, slug, actor) do
       with {:ok, slice} <- slice(opts, slug, :state_view) do
-        actor = actor(conn, opts)
         conn = fetch_query_params(conn)
 
         case opts.model.read(

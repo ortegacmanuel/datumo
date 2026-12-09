@@ -22,6 +22,13 @@ if Code.ensure_loaded?(Plug) do
     401 and `WWW-Authenticate: Bearer`, as a client expects when it must
     send a token.
 
+    ## Request limit
+
+    `rate_limit: [per_minute: 120, anonymous_per_minute: 30]`, as in
+    `Datumo.Web` (see `Datumo.RateLimit`). Over it, HTTP 429 with
+    `Retry-After` and a JSON-RPC error (-32002, "rate limited"). A request
+    without a token counts against its address before it gets its 401.
+
     ## Origin
 
     A request that sends an `Origin` header must come from the server's own
@@ -55,7 +62,8 @@ if Code.ensure_loaded?(Plug) do
         model: model,
         identity: model.__datumo_identity__(),
         require_actor: Keyword.get(opts, :require_actor, false),
-        origins: Keyword.get(opts, :origins, [])
+        origins: Keyword.get(opts, :origins, []),
+        rate_limit: Datumo.RateLimit.options(Keyword.get(opts, :rate_limit))
       }
     end
 
@@ -78,7 +86,27 @@ if Code.ensure_loaded?(Plug) do
 
     defp post(conn, opts) do
       actor = actor(conn, opts)
+      caller = Datumo.RateLimit.caller(conn, actor, opts.identity)
 
+      with :ok <- limit(conn, opts, caller) do
+        authorized(conn, opts, actor)
+      end
+    end
+
+    # Counted before the 401, so a caller trying tokens is limited by address.
+    defp limit(conn, opts, caller) do
+      case Datumo.RateLimit.hit(opts.rate_limit, caller) do
+        :ok ->
+          :ok
+
+        {:error, retry_after} ->
+          conn
+          |> put_resp_header("retry-after", Integer.to_string(retry_after))
+          |> json(429, Datumo.MCP.error(nil, -32002, "rate limited"))
+      end
+    end
+
+    defp authorized(conn, opts, actor) do
       if actor == nil and opts.require_actor do
         conn
         |> put_resp_header("www-authenticate", "Bearer")

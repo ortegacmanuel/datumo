@@ -254,7 +254,10 @@ forward "/mcp", Datumo.MCP.Plug, model: MyApp.Model, require_actor: true
 ```
 
 Both say who is calling with the identity module's `identify(conn)`; a
-slice that declares no `access` is reachable from neither.
+slice that declares no `access` is reachable from neither. Both take
+`rate_limit: [per_minute: 120, anonymous_per_minute: 30]`: requests a minute
+per actor, and per address for callers without one; over it, 429 with
+`Retry-After` (`Datumo.RateLimit`, started by `Datumo.App`).
 
 From a terminal, `datumo` is a client of those two (`mix escript.install hex
 datumo`; it needs only Erlang):

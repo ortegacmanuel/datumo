@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.23 (2026-12-09)
+
+- **A request limit for `Datumo.Web` and `Datumo.MCP.Plug`:**
+  `rate_limit: [per_minute: 120, anonymous_per_minute: 30]`. A caller with
+  an actor is counted by who it is (its `audit/1`), wherever it calls from;
+  one without, by `conn.remote_ip`. Over the limit: 429 with `Retry-After`
+  (`{"error": "rate_limited"}`, or JSON-RPC error -32002 over MCP). MCP
+  counts a request before it gets its 401, so trying tokens is limited too.
+  Without the option nothing changes.
+- `Datumo.RateLimit`: the counts, one minute at a time, in memory on the
+  node. `Datumo.App` starts it; an app that serves the model without
+  `Datumo.App` adds it to its supervision tree. Behind a proxy,
+  `remote_ip` is the proxy's unless the app sets the real one, so all
+  anonymous callers share one count: limit each address at the proxy too.
+- `Datumo.Web` asks `identify/1` once per request, for every route.
+
 ## 0.7.22 (2026-12-08)
 
 - **The IDE's Inspect lens.** With `mix datumo.ide --node`, select a view
