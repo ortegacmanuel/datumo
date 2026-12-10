@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.27 (2026-12-10)
+
+Docs and package metadata only; nothing in your app changes.
+
+- The package description and the README's opening now say what Datumo is
+  for: an Elixir framework for building information systems, with Event
+  Modeling and event sourcing built in. The README lists what 1.0 stands for.
+
 ## 0.7.26 (2026-12-09)
 
 - `retired "X", because: :dropped`: an event whose behaviour was taken out

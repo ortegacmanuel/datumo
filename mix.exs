@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.26"
+  @version "0.7.27"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -14,7 +14,7 @@ defmodule Datumo.MixProject do
       deps: deps(),
       escript: [main_module: Datumo.CLI, name: "datumo", app: nil],
       description:
-        "An opinionated event-sourcing framework for Elixir apps built from Event Modeling slices, on the FACT event store.",
+        "An Elixir framework for building information systems, with Event Modeling and event sourcing built in.",
       package: package(),
       docs: docs(),
       source_url: @source_url
