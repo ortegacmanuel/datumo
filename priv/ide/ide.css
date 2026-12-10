@@ -184,3 +184,7 @@ svg.tracing .edge.hl{stroke:#e6e7ea;stroke-dasharray:6 4;animation:dash 1s linea
 .panel .inspect pre.result{max-height:60vh}
 .panel .live ul.views{padding-left:18px}
 .panel .live ul.views a{color:var(--accent)}
+.sl-row.life-retired{opacity:.5;text-decoration:line-through}
+.life-tag{margin-left:6px;font-size:10px;padding:0 4px;border-radius:3px;border:1px solid var(--none);opacity:.8}
+.col.life-retired{fill:rgba(128,128,128,.08)}
+.col.life-deprecated{fill:rgba(255,193,7,.06)}

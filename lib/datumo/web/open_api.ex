@@ -100,6 +100,7 @@ if Code.ensure_loaded?(Plug) do
         "responses" => Map.merge(common(slice), responses)
       }
       |> security(slice, schemes)
+      |> deprecated(slice)
     end
 
     defp view(slice, schemes) do
@@ -113,7 +114,20 @@ if Code.ensure_loaded?(Plug) do
         "responses" => Map.merge(common(slice), %{"200" => json("The view", %{})})
       }
       |> security(slice, schemes)
+      |> deprecated(slice)
     end
+
+    defp deprecated(operation, %Slice{status: :deprecated} = slice) do
+      operation
+      |> Map.put("deprecated", true)
+      |> Map.update(
+        "description",
+        "Deprecated#{Datumo.Model.Lifecycle.dates(slice)}.",
+        &("Deprecated#{Datumo.Model.Lifecycle.dates(slice)}. " <> &1)
+      )
+    end
+
+    defp deprecated(operation, _slice), do: operation
 
     defp common(slice) do
       base = %{"503" => ref("The store can't be reached")}

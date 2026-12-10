@@ -16,8 +16,11 @@ defmodule Datumo.Freeze do
   isn't either (a struct has no types to compare): the moduledoc of a deployed
   event says it.
 
-  A type the model knows without a struct (in `produced_elsewhere`, or
-  `retired`) has no shape to check here: it only has to stay known.
+  A retired event whose struct is kept (`retired Module, because: …`, or one
+  a retired slice `produces`) is checked like any other: its struct can't
+  change either. A type the model knows only by a string (in
+  `produced_elsewhere`, or `retired "X"` once the struct is gone) has no shape
+  to check here: it only has to stay known.
 
   ## The lock
 
@@ -61,13 +64,15 @@ defmodule Datumo.Freeze do
 
   @doc """
   The contract of every event the model knows, by type: the shape of those a
-  struct carries, `%{fields: nil, tags: nil}` for those only named
-  (`produced_elsewhere`, `retired`).
+  struct carries (produced by a slice, live or retired, or `retired` by
+  module), `%{fields: nil, tags: nil}` for those only named by a string
+  (`produced_elsewhere`, `retired "X"`).
   """
   @spec contracts(Model.t()) :: %{String.t() => contract()}
   def contracts(%Model{} = model) do
     modules =
-      for({_, %Slice{} = s} <- Model.slices(model), %{module: m} <- s.produces, m, do: m)
+      (for({_, %Slice{} = s} <- Model.all_slices(model), %{module: m} <- s.produces, m, do: m) ++
+         for(%{module: m} <- model.retired, m, do: m))
       |> Enum.uniq()
 
     shaped =

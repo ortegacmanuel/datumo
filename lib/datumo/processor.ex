@@ -154,9 +154,12 @@ defmodule Datumo.Processor do
   @doc """
   What a processor needs from the model for one automation slice: the slice's
   processor and decider, the to-do view's read model and the event types it
-  reads. `nil` when the slice can't run here: its processor doesn't use
-  `Datumo.Processor`, or its `todo` is `:none`.
+  reads, and the model itself (`init/1` checks the slice isn't retired).
+  `nil` when the slice can't run here: it's retired, its processor doesn't
+  use `Datumo.Processor`, or its `todo` is `:none`.
   """
+  def automation(%Model{}, %Slice{type: :automation, status: :retired}), do: nil
+
   def automation(%Model{} = model, %Slice{type: :automation} = slice) do
     view =
       Enum.find_value(Model.slices(model), fn
@@ -172,7 +175,8 @@ defmodule Datumo.Processor do
         processor: processor,
         decider: slice.decider,
         read_model: view.read_model.module,
-        reads: view.reads
+        reads: view.reads,
+        model: model
       }
     end
   end
@@ -231,6 +235,10 @@ defmodule Datumo.Processor do
   Starts the processor of `:automation` (from `automation/2`) on `:store` (a
   store, or a function that returns one, called once at start). Other options
   override the slice's.
+
+  It refuses to start, wherever it's started from, when the automation
+  doesn't carry its model (build it with `automation/2`), or when that model
+  retired the slice (`status :retired`): `{:error, {:retired_slice, name}}`.
   """
   def start_link(opts) do
     automation = Keyword.fetch!(opts, :automation)
@@ -241,6 +249,20 @@ defmodule Datumo.Processor do
   def init(opts) do
     automation = Keyword.fetch!(opts, :automation)
 
+    case retired(automation) do
+      nil -> start(automation, opts)
+      reason -> {:stop, reason}
+    end
+  end
+
+  defp retired(%{model: %Model{} = model, name: name}) do
+    if Enum.any?(Model.tombstones(model), fn {_, s} -> s.name == name end),
+      do: {:retired_slice, name}
+  end
+
+  defp retired(%{name: name}), do: {:no_model, name}
+
+  defp start(automation, opts) do
     settings =
       @defaults
       |> Keyword.merge(automation.processor.__datumo_processor__())

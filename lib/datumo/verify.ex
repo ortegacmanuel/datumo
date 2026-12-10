@@ -123,6 +123,34 @@ defmodule Datumo.Verify do
     s.failed == 0 and s.breaches == 0
   end
 
+  @doc """
+  The slices' lifecycle, as information (none of it fails the report):
+  deprecated slices with their dates and whether `sunset` has passed
+  (`today`, default the UTC date), retired slices, the live views that read
+  each retired event, and the views that read only retired events. See
+  `Datumo.Model.Lifecycle`.
+  """
+  def lifecycle(%__MODULE__{model: model}, today \\ Date.utc_today()) do
+    alias Datumo.Model.Lifecycle
+
+    %{
+      deprecated:
+        for {chapter, s} <- Lifecycle.deprecated(model) do
+          %{
+            chapter: chapter,
+            slice: s.name,
+            since: s.since,
+            sunset: s.sunset,
+            past_sunset: Lifecycle.past_sunset?(s, today)
+          }
+        end,
+      retired:
+        for({chapter, s} <- Model.tombstones(model), do: %{chapter: chapter, slice: s.name}),
+      readers_of_retired: Lifecycle.readers_of_retired(model),
+      past_only_views: Lifecycle.past_only_views(model)
+    }
+  end
+
   @doc "The report as plain maps, for JSON."
   def to_map(%__MODULE__{} = report) do
     %{
@@ -144,6 +172,7 @@ defmodule Datumo.Verify do
               end
           }
         end,
+      "lifecycle" => report |> lifecycle() |> stringify(),
       "rules" =>
         report.rules &&
           for {name, description, messages} <- report.rules do
@@ -151,4 +180,12 @@ defmodule Datumo.Verify do
           end
     }
   end
+
+  defp stringify(%Date{} = date), do: Date.to_iso8601(date)
+
+  defp stringify(map) when is_map(map),
+    do: Map.new(map, fn {k, v} -> {to_string(k), stringify(v)} end)
+
+  defp stringify(list) when is_list(list), do: Enum.map(list, &stringify/1)
+  defp stringify(other), do: other
 end

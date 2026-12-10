@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.7.28 (2026-12-10)
+
+Deprecated and retired slices. Nothing in your app has to change: a slice
+without `status` behaves as before.
+
+- `status :deprecated, since: ~D[…], sunset: ~D[…]` (dates optional): the
+  slice runs as before and is marked wherever it's seen: `Deprecation` and
+  `Sunset` headers on the web, `deprecated: true` in OpenAPI, the MCP tool's
+  description, a log warning on its first call after boot, a badge in the
+  IDE, and `mix datumo.verify`, which warns once `sunset` has passed.
+- `status :retired, since: ~D[…]` makes the slice a tombstone in its
+  chapter: its name, kind and `produces`, nothing else (anything more is a
+  compile error).
+  - `Datumo.Model.slices/1` leaves tombstones out, so they aren't served,
+    started or verified. `tombstones/1` and `all_slices/1` are new.
+  - A call to one gets `{:error, :retired_slice}`: 410 on the web, "retired
+    tool" on MCP. An unknown name is still `:unknown_slice`, 404.
+  - Its name is reserved: no other slice may take it.
+  - Each event it produced is produced by a live slice or declared
+    `retired "X", because: …`, so its struct can't be deleted.
+- `Datumo.Processor.automation/2` carries the model (`model:`), and a
+  processor refuses to start, wherever it's started from, for a retired
+  slice (`{:retired_slice, name}`) or an automation map that doesn't carry
+  its model (`{:no_model, name}`).
+- The freeze check compares the full shape of every retired event whose
+  struct is kept (`retired Module, …`, or produced by a tombstone). Only
+  string types stay name-only.
+- New rule `:retired_slices`: a tombstone's folder keeps only its events.
+- `Datumo.Model.diff/2` doesn't compare tombstones, and says "retired in the
+  model, still to be built in the reference" for a retired name the reference
+  still has.
+- `mix datumo.verify` (and `Datumo.Verify.lifecycle/2`, the JSON's
+  `lifecycle`) lists deprecated and retired slices, which live views still
+  read each retired event, and the views that read only retired events.
+  None of it fails the run.
+- The IDE greys tombstones (events only) and tags deprecated slices.
+- `.formatter.exs` exports `status` and `retired` (missing since 0.7.25), so
+  `import_deps: [:datumo]` formats them without parentheses.
+
 ## 0.7.27 (2026-12-10)
 
 Docs and package metadata only; nothing in your app changes.

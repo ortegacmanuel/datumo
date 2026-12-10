@@ -118,7 +118,7 @@ defmodule Datumo.MCP do
     case Datumo.Transport.slices(model) do
       %{^name => slice} when is_map(arguments) -> {:ok, call(model, slice, arguments, actor)}
       %{^name => _} -> {:error, -32602, "arguments must be an object"}
-      _ -> {:error, -32602, "unknown tool: #{name}"}
+      _ -> missing(model, name)
     end
   end
 
@@ -127,6 +127,13 @@ defmodule Datumo.MCP do
 
   defp request(_model, method, _params, _actor),
     do: {:error, -32601, "method not found: #{method}"}
+
+  # A retired slice is gone, not unknown; nothing names what replaced it.
+  defp missing(model, name) do
+    if MapSet.member?(Datumo.Transport.retired_slugs(model), name),
+      do: {:error, -32602, "retired tool: #{name}"},
+      else: {:error, -32602, "unknown tool: #{name}"}
+  end
 
   defp tool(slug, %Slice{type: :state_change} = slice) do
     produces = Enum.map_join(slice.produces, ", ", & &1.name)
@@ -142,7 +149,7 @@ defmodule Datumo.MCP do
     %{
       "name" => slug,
       "title" => slice.name,
-      "description" => description,
+      "description" => deprecated(slice) <> description,
       "inputSchema" => Datumo.Transport.command_schema(slice.command.module),
       "annotations" => %{
         "readOnlyHint" => false,
@@ -157,12 +164,18 @@ defmodule Datumo.MCP do
       "name" => slug,
       "title" => slice.name,
       "description" =>
-        "View «#{slice.name}» (read-only). Its arguments are the read model's " <>
+        deprecated(slice) <>
+          "View «#{slice.name}» (read-only). Its arguments are the read model's " <>
           "(#{inspect(slice.read_model.module)}); none when it reads what belongs to the caller.",
       "inputSchema" => %{"type" => "object"},
       "annotations" => %{"readOnlyHint" => true, "openWorldHint" => false}
     }
   end
+
+  defp deprecated(%Slice{status: :deprecated} = slice),
+    do: "Deprecated#{Datumo.Model.Lifecycle.dates(slice)}. "
+
+  defp deprecated(%Slice{}), do: ""
 
   defp call(model, %Slice{type: :state_change, name: name}, arguments, actor) do
     case model.execute(name, arguments, actor) do
@@ -179,7 +192,8 @@ defmodule Datumo.MCP do
 
   defp call(model, %Slice{type: :state_view, name: name} = slice, arguments, actor) do
     case model.read(name, Datumo.Transport.view_args(slice, arguments), actor) do
-      {:error, reason} when reason in [:forbidden, :unknown_slice, :store_unavailable] ->
+      {:error, reason}
+      when reason in [:forbidden, :unknown_slice, :retired_slice, :store_unavailable] ->
         refused(%{"error" => reason(reason, actor)})
 
       view ->

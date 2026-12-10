@@ -92,6 +92,7 @@ if Code.ensure_loaded?(Plug) do
         model: model,
         identity: model.__datumo_identity__(),
         slices: by_slug,
+        retired: Datumo.Transport.retired_slugs(model),
         openapi: Keyword.get(opts, :openapi, []),
         docs: Keyword.get(opts, :docs, false),
         rate_limit: Datumo.RateLimit.options(Keyword.get(opts, :rate_limit))
@@ -131,6 +132,7 @@ if Code.ensure_loaded?(Plug) do
 
     defp command(conn, opts, slug, actor) do
       with {:ok, slice} <- slice(opts, slug, :state_change) do
+        conn = deprecation(conn, slice)
         params = Map.drop(conn.body_params, ["_json"])
 
         case opts.model.execute(slice.name, params, actor) do
@@ -144,20 +146,21 @@ if Code.ensure_loaded?(Plug) do
             error(conn, reason, actor)
         end
       else
-        :error -> json(conn, 404, %{error: "unknown_slice"})
+        :error -> missing(conn, opts, slug)
       end
     end
 
     defp view(conn, opts, slug, actor) do
       with {:ok, slice} <- slice(opts, slug, :state_view) do
-        conn = fetch_query_params(conn)
+        conn = conn |> deprecation(slice) |> fetch_query_params()
 
         case opts.model.read(
                slice.name,
                Datumo.Transport.view_args(slice, conn.query_params),
                actor
              ) do
-          {:error, reason} when reason in [:forbidden, :unknown_slice, :store_unavailable] ->
+          {:error, reason}
+          when reason in [:forbidden, :unknown_slice, :retired_slice, :store_unavailable] ->
             error(conn, reason, actor)
 
           nil ->
@@ -167,7 +170,7 @@ if Code.ensure_loaded?(Plug) do
             json(conn, 200, view)
         end
       else
-        :error -> json(conn, 404, %{error: "unknown_slice"})
+        :error -> missing(conn, opts, slug)
       end
     end
 
@@ -220,6 +223,19 @@ if Code.ensure_loaded?(Plug) do
       |> halt()
     end
 
+    # A retired slice is gone, not unknown: 410, naming nothing in its place.
+    defp missing(conn, opts, slug) do
+      if MapSet.member?(opts.retired, slug),
+        do: json(conn, 410, %{error: "retired_slice"}),
+        else: json(conn, 404, %{error: "unknown_slice"})
+    end
+
+    defp deprecation(conn, slice) do
+      Enum.reduce(Datumo.Model.Lifecycle.headers(slice), conn, fn {k, v}, conn ->
+        put_resp_header(conn, k, v)
+      end)
+    end
+
     defp slice(opts, slug, type) do
       case opts.slices[slug] do
         %Slice{type: ^type} = slice -> {:ok, slice}
@@ -239,6 +255,7 @@ if Code.ensure_loaded?(Plug) do
     defp error(conn, :forbidden, nil), do: json(conn, 401, %{error: "unauthorized"})
     defp error(conn, :forbidden, _actor), do: json(conn, 403, %{error: "forbidden"})
     defp error(conn, :unknown_slice, _), do: json(conn, 404, %{error: "unknown_slice"})
+    defp error(conn, :retired_slice, _), do: json(conn, 410, %{error: "retired_slice"})
     defp error(conn, :store_unavailable, _), do: json(conn, 503, %{error: "store_unavailable"})
     defp error(conn, reason, _), do: json(conn, 409, %{error: reason})
 

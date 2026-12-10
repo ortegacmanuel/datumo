@@ -344,6 +344,39 @@ A deploy can gate on it: keep the lock of the commit that's running, compile
 the new one, and run `mix datumo.freeze --check --against` that lock before
 releasing; after a good deploy, `mix datumo.freeze` and commit the lock.
 
+## Deprecating and retiring a slice
+
+A slice's life is said in the model, with `status`:
+
+```elixir
+state_change "Declare area" do
+  status :deprecated, since: ~D[2026-12-10], sunset: ~D[2027-03-01]
+  command …                                  # everything as before
+end
+
+state_change "Survey plot" do
+  status :retired, since: ~D[2026-11-01]
+  produces Slices.SurveyPlot.PlotSurveyed    # only what it produced
+end
+
+retired Slices.SurveyPlot.PlotSurveyed, because: :dropped
+```
+
+- **Deprecated** runs exactly as before, and says so everywhere it's seen:
+  the `Deprecation` and `Sunset` headers on the web, `deprecated` in OpenAPI,
+  the MCP tool's description, a log warning on the first call, the IDE, and
+  `mix datumo.verify`, which warns once `sunset` has passed. Nothing fails.
+- **Retired** leaves a tombstone: the slice's name, kind and the events it
+  produced, nothing else. It isn't served (410 `retired_slice` on the web),
+  its processor won't start (even started by hand), its scenarios don't run.
+  Its name is reserved, its events stay readable, and their structs stay
+  frozen: each one is still produced by a live slice or declared `retired`.
+  The `:retired_slices` rule checks its folder keeps only those events.
+
+`mix datumo.verify` also lists which live views still read each retired
+event, and the views that read nothing else: information, not failures.
+What replaced a slice isn't recorded: that's the board's to show.
+
 A full app built this way:
 [eventmodelers-elixir-fact-library](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-library),
 a lending library. It is built by the

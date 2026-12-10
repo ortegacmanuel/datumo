@@ -45,6 +45,20 @@ defmodule Datumo.Transport do
   end
 
   @doc """
+  The slugs of `model`'s retired state changes and views (tombstones): a
+  call to one is answered "gone" (410 on the web), not "unknown".
+  """
+  def retired_slugs(model) do
+    Code.ensure_loaded!(model)
+
+    for {_chapter, %Slice{type: type} = slice} <-
+          Datumo.Model.tombstones(model.__datumo_model__()),
+        type in [:state_change, :state_view],
+        into: MapSet.new(),
+        do: slug(slice.name)
+  end
+
+  @doc """
   Whether `actor` may call `slice`, as the model's entry checks it: a
   `:public` slice, anyone; otherwise the identity module's `allowed?/2`.
   """

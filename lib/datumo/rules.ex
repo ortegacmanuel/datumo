@@ -29,6 +29,7 @@ defmodule Datumo.Rules do
   | `:no_persistence` | `Datumo.Rules.NoPersistence` — no Repo, persisted schema or migration under `lib/` |
   | `:scenario_shape` | `Datumo.Rules.ScenarioShape` — a scenario is `given \\|> decide/read \\|> expect`, with no helpers |
   | `:reference_model` | `Datumo.Rules.ReferenceModel` — the model in code (`Datumo.Model`) matches the reference model |
+  | `:retired_slices` | `Datumo.Rules.RetiredSlices` — a retired slice's folder keeps only its events |
   | `:frozen_events` | `Datumo.Rules.FrozenEvents` — deployed events don't change (the events lock); it can't be pending or off |
 
   ## Options
@@ -69,6 +70,7 @@ defmodule Datumo.Rules do
     Datumo.Rules.NoPersistence,
     Datumo.Rules.ScenarioShape,
     Datumo.Rules.ReferenceModel,
+    Datumo.Rules.RetiredSlices,
     Datumo.Rules.FrozenEvents
   ]
 

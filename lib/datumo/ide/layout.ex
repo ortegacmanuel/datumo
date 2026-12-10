@@ -99,6 +99,7 @@ defmodule Datumo.IDE.Layout do
             id: slice_id(n, c.i),
             name: c.slice.name,
             type: c.slice.type,
+            status: c.slice.status,
             i: c.i,
             x: @left + c.i * @col + 6,
             w: @col - 12
@@ -110,6 +111,25 @@ defmodule Datumo.IDE.Layout do
   end
 
   def slice_id(n, i), do: "s#{n}-#{i + 1}"
+
+  # A retired slice (a tombstone) keeps only its events: no actor, no
+  # command or view, no portals.
+  defp column(n, i, %Slice{status: :retired} = s, _chapter, _producers) do
+    base = %{slice: slice_id(n, i), column: i}
+
+    events =
+      for {e, k} <- Enum.with_index(s.produces) do
+        Map.merge(base, %{
+          id: "n#{n}-#{i + 1}-e#{k}",
+          kind: :event,
+          name: e.name,
+          module: e.module,
+          fields: event_fields(e)
+        })
+      end
+
+    %{i: i, slice: s, who: [], flow: [], events: events}
+  end
 
   defp column(n, i, %Slice{} = s, chapter, producers) do
     id = fn kind, k -> "n#{n}-#{i + 1}-#{kind}#{k}" end
@@ -256,6 +276,9 @@ defmodule Datumo.IDE.Layout do
       s = c.slice
 
       case s.type do
+        _ when s.status == :retired ->
+          []
+
         :state_change ->
           [cmd] = c.flow
           for e <- c.events, do: {cmd, e, :produces}

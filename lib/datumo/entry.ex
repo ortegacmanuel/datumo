@@ -23,7 +23,13 @@ defmodule Datumo.Entry do
        in its metadata the actor (`audit/1`), the slice and a correlation id;
        or the view is read (`Datumo.StateView`).
 
+  A retired slice (`status :retired`) isn't run: its name gives
+  `{:error, :retired_slice}`, not `:unknown_slice`, so a caller can tell a
+  slice that's gone from one that never was. A deprecated one runs as any
+  other, and its first call after boot logs a warning.
+
   Results: `{:ok, events}` / the view; `{:error, :unknown_slice}`,
+  `{:error, :retired_slice}`,
   `{:error, :forbidden}`, `{:error, %Ecto.Changeset{}}` for params that don't
   make a command, `{:error, :store_unavailable}` when the store can't be
   reached (logged), or the decider's `{:error, reason}`. A view's errors are
@@ -115,11 +121,25 @@ defmodule Datumo.Entry do
   end
 
   defp find(model, name, type) do
-    case Enum.find(Datumo.Model.slices(model), fn {_, s} -> s.name == name end) do
-      {_chapter, %Slice{type: ^type} = slice} -> {:ok, slice}
+    case Enum.find(Datumo.Model.all_slices(model), fn {_, s} -> s.name == name end) do
+      {_chapter, %Slice{type: ^type, status: :retired}} -> {:error, :retired_slice}
+      {_chapter, %Slice{type: ^type} = slice} -> {:ok, warn_deprecated(slice)}
       _ -> {:error, :unknown_slice}
     end
   end
+
+  defp warn_deprecated(%Slice{status: :deprecated, name: name} = slice) do
+    key = {__MODULE__, :deprecated, name}
+
+    unless :persistent_term.get(key, false) do
+      :persistent_term.put(key, true)
+      Logger.warning("#{inspect(name)} is deprecated#{Datumo.Model.Lifecycle.dates(slice)}")
+    end
+
+    slice
+  end
+
+  defp warn_deprecated(slice), do: slice
 
   defp authorize(_identity, _slice, :system), do: :ok
   defp authorize(_identity, %Slice{access: :public}, _actor), do: :ok

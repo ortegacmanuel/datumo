@@ -36,7 +36,8 @@ defmodule Datumo.ProcessorTest do
              processor: Jobs.Worker,
              decider: Jobs.DoneDecider,
              read_model: Jobs.JobsToDo,
-             reads: ["JobRequested", "JobDone"]
+             reads: ["JobRequested", "JobDone"],
+             model: Jobs.Model.__datumo_model__()
            }
   end
 

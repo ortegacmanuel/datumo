@@ -66,10 +66,11 @@ defmodule Datumo.IDE.Page do
           "</span><span class=\"count\">#{length(ch.slices)}</span></a><ul class=\"slices\">",
           for s <- ch.slices do
             [
-              "<li><a class=\"sl-row\" href=\"#c=#{ch.n}&s=#{s.id}\" data-slice=\"#{s.id}\">",
+              "<li><a class=\"sl-row#{life(s)}\" href=\"#c=#{ch.n}&s=#{s.id}\" data-slice=\"#{s.id}\">",
               "<span class=\"kind k-#{s.type}\"></span>",
               "<span class=\"dot st-#{slice_status(report, s.name)}\"></span>",
               esc(s.name),
+              life_tag(s),
               "</a></li>"
             ]
           end,
@@ -79,6 +80,14 @@ defmodule Datumo.IDE.Page do
       "</ul></aside>\n"
     ]
   end
+
+  # Deprecated and retired slices, marked in the tree and on the canvas.
+  defp life(%{status: nil}), do: ""
+  defp life(%{status: status}), do: " life-#{status}"
+
+  defp life_tag(%{status: :deprecated}), do: "<span class=\"life-tag\">deprecated</span>"
+  defp life_tag(%{status: :retired}), do: "<span class=\"life-tag\">retired</span>"
+  defp life_tag(_), do: ""
 
   defp chapter_status(ch, report) do
     statuses = Enum.map(ch.slices, &slice_status(report, &1.name))
@@ -185,7 +194,7 @@ defmodule Datumo.IDE.Page do
       # the slices' columns, behind everything
       for s <- ch.slices do
         [
-          "<rect class=\"col\" data-slice=\"#{s.id}\" x=\"#{s.x}\" y=\"40\" width=\"#{s.w}\" height=\"#{ch.height - 40}\"/>"
+          "<rect class=\"col#{life(s)}\" data-slice=\"#{s.id}\" x=\"#{s.x}\" y=\"40\" width=\"#{s.w}\" height=\"#{ch.height - 40}\"/>"
         ]
       end,
       for l <- ch.lanes do

@@ -107,7 +107,7 @@ defmodule Datumo.Model do
     datumo.freeze --report`. What took its place is the board's to show, not
     the model's.
     """
-    defstruct type: nil, because: nil
+    defstruct type: nil, because: nil, module: nil
 
     @type t :: %__MODULE__{type: String.t(), because: atom()}
   end
@@ -138,6 +138,8 @@ defmodule Datumo.Model do
     @moduledoc """
     One slice. `type` is `:state_change`, `:state_view` or `:automation`; the
     other fields are filled as the kind needs (`nil` / `[]` otherwise).
+    `status` is `nil` (live), `:deprecated` or `:retired` (a tombstone, see
+    `Datumo.Model.status/2`), with its `since` and `sunset` dates.
     """
     defstruct name: nil,
               type: nil,
@@ -150,7 +152,10 @@ defmodule Datumo.Model do
               todo: nil,
               scenarios: nil,
               scenarios_module: nil,
-              access: nil
+              access: nil,
+              status: nil,
+              since: nil,
+              sunset: nil
 
     @type t :: %__MODULE__{}
   end
@@ -192,6 +197,8 @@ defmodule Datumo.Model do
     todo: 1,
     scenarios: 1,
     access: 1,
+    status: 1,
+    status: 2,
     produced_elsewhere: 1,
     retired: 2,
     # Datumo.Model.Scenarios
@@ -209,8 +216,22 @@ defmodule Datumo.Model do
   """
   def locals_without_parens, do: @locals_without_parens
 
-  @doc "The slices of a model, flattened, each with its chapter name."
-  def slices(%__MODULE__{chapters: chapters}) do
+  @doc """
+  The live slices of a model, flattened, each with its chapter name: every
+  slice but the retired ones (see `tombstones/1`). Everything that runs or
+  checks slices goes through here, so a tombstone is skipped everywhere.
+  """
+  def slices(%__MODULE__{} = model) do
+    for {_, slice} = pair <- all_slices(model), slice.status != :retired, do: pair
+  end
+
+  @doc "The retired slices (tombstones), each with its chapter name."
+  def tombstones(%__MODULE__{} = model) do
+    for {_, slice} = pair <- all_slices(model), slice.status == :retired, do: pair
+  end
+
+  @doc "Every slice, live or retired, each with its chapter name."
+  def all_slices(%__MODULE__{chapters: chapters}) do
     for chapter <- chapters, slice <- chapter.slices, do: {chapter.name, slice}
   end
 
@@ -235,6 +256,8 @@ defmodule Datumo.Model do
           todo: 1,
           scenarios: 1,
           access: 1,
+          status: 1,
+          status: 2,
           produced_elsewhere: 1,
           retired: 2
         ]
@@ -322,6 +345,34 @@ defmodule Datumo.Model do
   See `Datumo.Identity`.
   """
   defmacro access(name), do: put(:access, name)
+
+  @doc """
+  Where the slice is in its life. A slice without `status` is live.
+
+      status :deprecated, since: ~D[2026-12-10], sunset: ~D[2027-03-01]
+
+  **Deprecated** runs exactly as before; it's marked wherever the slice is
+  seen: the `Deprecation` and `Sunset` headers on the web, `deprecated` in
+  OpenAPI, the MCP tool's description, a log warning when it's called, the
+  IDE, and `mix datumo.verify`, which also warns once `sunset` has passed.
+  Both dates are optional.
+
+      status :retired, since: ~D[2026-12-05]
+
+  **Retired** makes the slice a tombstone: it keeps its name, its kind and
+  what it `produces`, and nothing else. `slices/1` leaves it out, so it isn't
+  served (a call gets `{:error, :retired_slice}`, 410 on the web), its
+  processor won't start, and its scenarios don't run. What stays:
+
+    * its name, reserved: no slice may take it (delete the tombstone to
+      bring the slice back);
+    * its events: each is produced by a live slice or declared
+      `retired "X", because: …`, and its struct can't be deleted (the model
+      checks it exists, and the freeze check compares its shape).
+
+  Which slice took its place isn't recorded: that's the board's to show.
+  """
+  defmacro status(value, opts \\ []), do: put(:status, {value, opts})
 
   @doc """
   Events views read whose producing slice isn't in the model yet. While an app
@@ -480,6 +531,7 @@ defmodule Datumo.Model do
   @becauses [:fields, :tags, :meaning, :dropped]
 
   defp retirement({type, opts}, problems) do
+    module = if is_atom(type), do: type
     {type, problems} = event_name(type, problems)
     say = &"retired #{inspect(type)}: #{&1}"
     because = Keyword.get(opts, :because)
@@ -493,7 +545,7 @@ defmodule Datumo.Model do
           else: [say.("`because:` is one of #{inspect(@becauses)}, not #{inspect(because)}")]
         )
 
-    {%Retirement{type: type, because: because}, problems}
+    {%Retirement{type: type, because: because, module: module}, problems}
   end
 
   # Runs on the built model: the types are names by now.
@@ -506,8 +558,19 @@ defmodule Datumo.Model do
       )
 
     types = Enum.map(retired, & &1.type)
+    accounted = MapSet.new(Map.keys(producers) ++ types)
 
-    Enum.map(Enum.uniq(types -- Enum.uniq(types)), &"retired #{inspect(&1)} is declared twice") ++
+    unaccounted =
+      for {chapter, s} <- tombstones(model),
+          e <- s.produces,
+          not MapSet.member?(accounted, e.name),
+          uniq: true,
+          do:
+            "#{chapter} / #{s.name}: #{e.name} is produced only by this retired slice; " <>
+              "declare it `retired #{inspect(e.name)}, because: …`"
+
+    unaccounted ++
+      Enum.map(Enum.uniq(types -- Enum.uniq(types)), &"retired #{inspect(&1)} is declared twice") ++
       for(
         %Retirement{type: type} <- retired,
         slice <- Map.get(producers, type, []),
@@ -534,6 +597,7 @@ defmodule Datumo.Model do
   end
 
   defp resolve(%Slice{} = slice) do
+    {slice, p0} = resolve_status(slice)
     {command, p1} = resolve_element(slice.command, :struct, nil)
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
@@ -553,10 +617,48 @@ defmodule Datumo.Model do
 
     {slice, p7} = resolve_scenarios(slice)
 
-    {slice, p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7}
+    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7}
+  end
+
+  @statuses [:deprecated, :retired]
+
+  defp resolve_status(%Slice{status: nil} = slice), do: {slice, []}
+
+  defp resolve_status(%Slice{status: {status, opts}} = slice) do
+    opts = if Keyword.keyword?(opts), do: opts, else: [{:__bad__, opts}]
+    unknown = Keyword.keys(opts) -- [:since, :sunset]
+    since = Keyword.get(opts, :since)
+    sunset = Keyword.get(opts, :sunset)
+
+    problems =
+      if(status in @statuses,
+        do: [],
+        else: ["`status` is one of #{inspect(@statuses)}, not #{inspect(status)}"]
+      ) ++
+        if(unknown != [], do: ["`status` has no option(s) #{inspect(unknown)}"], else: []) ++
+        for(
+          {key, value} <- [since: since, sunset: sunset],
+          value != nil and not is_struct(value, Date),
+          do: "`status` `#{key}:` is a date (~D[…]), not #{inspect(value)}"
+        ) ++
+        if(status == :retired and sunset != nil,
+          do: ["a retired slice has no `sunset:` (it's past it)"],
+          else: []
+        ) ++
+        if(
+          is_struct(since, Date) and is_struct(sunset, Date) and
+            Date.compare(sunset, since) == :lt,
+          do: ["`status` `sunset:` comes before `since:`"],
+          else: []
+        )
+
+    status = if status in @statuses, do: status
+
+    {%{slice | status: status, since: since, sunset: sunset}, problems}
   end
 
   defp resolve_scenarios(%Slice{scenarios_module: nil} = slice), do: {slice, []}
+  defp resolve_scenarios(%Slice{status: :retired} = slice), do: {slice, []}
 
   defp resolve_scenarios(%Slice{scenarios_module: module} = slice) do
     with {:module, _} <- Code.ensure_compiled(module),
@@ -721,6 +823,21 @@ defmodule Datumo.Model do
     end
   end
 
+  defp shape_problems(%Slice{status: :retired} = s) do
+    for key <- [
+          :command,
+          :decider,
+          :read_model,
+          :reads,
+          :processor,
+          :todo,
+          :scenarios_module,
+          :access
+        ],
+        Map.get(s, key) not in [nil, []],
+        do: "a retired slice keeps only what it `produces`, not `#{key}`"
+  end
+
   defp shape_problems(%Slice{type: :state_change} = s) do
     missing(s, [:command, :decider, :produces]) ++
       extra(s, [:read_model, :reads, :processor, :todo]) ++ access_problems(s)
@@ -759,6 +876,18 @@ defmodule Datumo.Model do
     slices = slices(model)
     names = Enum.map(slices, fn {_, s} -> s.name end)
     duplicated = Enum.uniq(names -- Enum.uniq(names))
+    retired_names = for {chapter, s} <- tombstones(model), do: {s.name, chapter}
+
+    reserved =
+      for {name, chapter} <- retired_names,
+          count =
+            Enum.count(names, &(&1 == name)) +
+              Enum.count(retired_names, fn {n, _} -> n == name end),
+          count > 1,
+          uniq: true,
+          do:
+            "slice #{inspect(name)} is retired in chapter #{inspect(chapter)}; " <>
+              "a retired name isn't reused (delete the tombstone to bring the slice back)"
 
     produced =
       MapSet.new(
@@ -792,6 +921,7 @@ defmodule Datumo.Model do
       end)
 
     Enum.map(duplicated, &"slice #{inspect(&1)} is declared twice") ++
+      reserved ++
       shared_processors ++
       unproduced_given ++
       for {chapter, s} <- slices,
@@ -814,16 +944,24 @@ defmodule Datumo.Model do
   whose names differ (command, produced events, read model, events read,
   processor, to-do list), and an event's tags when the reference knows them.
   Chapters don't count: a slice can move between chapters without changing
-  what it does. Every slice of the reference is expected in the code: the
+  what it does. Retired slices (tombstones) aren't compared, and neither is a
+  slice's `status`: a modelling tool's translator leaves retired slices out
+  of the reference. Every slice of the reference is expected in the code: the
   reference holds only what should be built.
   """
   def diff(%__MODULE__{} = code, %__MODULE__{} = reference) do
     code_slices = Map.new(slices(code), fn {_, s} -> {s.name, s} end)
     ref_slices = Map.new(slices(reference), fn {_, s} -> {s.name, s} end)
 
+    retired = MapSet.new(tombstones(code), fn {_, s} -> s.name end)
+
     missing =
       for name <- Map.keys(ref_slices) -- Map.keys(code_slices),
-          do: {name, "#{name}: in the reference, not in the model"}
+          do:
+            if(MapSet.member?(retired, name),
+              do: {name, "#{name}: retired in the model, still to be built in the reference"},
+              else: {name, "#{name}: in the reference, not in the model"}
+            )
 
     invented =
       for name <- Map.keys(code_slices) -- Map.keys(ref_slices),
@@ -953,6 +1091,9 @@ defmodule Datumo.Model do
     |> put_some("scenarios_module", module_name(s.scenarios_module))
     |> put_some("access", s.access && to_string(s.access))
     |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
+    |> put_some("status", s.status && to_string(s.status))
+    |> put_some("since", s.since && Date.to_iso8601(s.since))
+    |> put_some("sunset", s.sunset && Date.to_iso8601(s.sunset))
   end
 
   defp scenario_to_map(%Scenario{} = s) do
@@ -1026,7 +1167,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios access),
+      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios access status since sunset),
       "a slice"
     )
 
@@ -1048,9 +1189,17 @@ defmodule Datumo.Model do
       todo: if(map["todo"] == false, do: :none, else: map["todo"]),
       scenarios_module: module_from_name(map["scenarios_module"]),
       scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1),
-      access: map["access"] && String.to_atom(map["access"])
+      access: map["access"] && String.to_atom(map["access"]),
+      status: status_from_map(map["status"]),
+      since: map["since"] && Date.from_iso8601!(map["since"]),
+      sunset: map["sunset"] && Date.from_iso8601!(map["sunset"])
     }
   end
+
+  defp status_from_map(nil), do: nil
+  defp status_from_map("deprecated"), do: :deprecated
+  defp status_from_map("retired"), do: :retired
+  defp status_from_map(other), do: raise(ArgumentError, "unknown slice status #{inspect(other)}")
 
   defp scenario_from_map(map) do
     known!(map, ~w(name given when then error), "a scenario")
