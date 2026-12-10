@@ -1,8 +1,24 @@
 # Datumo
 
-An opinionated event-sourcing framework for Elixir apps built from
-[Event Modeling](https://eventmodeling.org) slices, on the
-[FACT](https://github.com/evntd/fact) event store.
+An Elixir framework for building information systems, with
+[Event Modeling](https://eventmodeling.org) and event sourcing built in.
+
+You describe the system as slices: commands that record events, and views
+that read them. Datumo runs that model on [FACT](https://github.com/evntd/fact),
+a file-based event store, so there's no database server.
+
+What 1.0 stands for:
+
+- **The event model is the code.** `model.ex` declares the app's chapters
+  and slices. Datumo runs it and checks it against the reference model
+  taken from your board.
+- **Scenarios are the tests.** Each slice's Given/When/Then scenarios run
+  as its tests.
+- **Pure deciders.** A decision sees only past events and the command's data.
+- **DCB on FACT.** Each slice names the events it needs, with no aggregates
+  and no streams. An append fails if anything the decision read has changed.
+- **Frozen events.** A deployed event never changes shape. A change is a new
+  event, and a check at deploy enforces it.
 
 > **Early.** Datumo is being extracted from two real apps. Until 1.0 the API
 > can change between minor versions; every change that touches your slices is
