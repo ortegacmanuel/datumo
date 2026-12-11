@@ -69,6 +69,21 @@ defimpl Datumo.Event, for: Any do
   def tag_paths(_tags), do: :error
 
   @doc false
+  # The inverse: paths as `@derive` writes them (`:plot_id`, or
+  # `region: [:address, "regionId"]`).
+  def derive_tags(paths) do
+    for {name, path} <- paths do
+      case path do
+        [field] when is_atom(field) ->
+          if tag_name(field) == name, do: field, else: {String.to_atom(name), path}
+
+        path ->
+          {String.to_atom(name), path}
+      end
+    end
+  end
+
+  @doc false
   def tag_name(field), do: field |> to_string() |> String.replace_suffix("_id", "")
 
   @doc false

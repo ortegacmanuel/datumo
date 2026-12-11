@@ -52,7 +52,7 @@ defmodule Datumo.Model.Scenarios do
     slice = Keyword.fetch!(opts, :slice)
 
     quote do
-      import Datumo.Model.Scenarios, only: [scenario: 2]
+      import Datumo.Model.Scenarios, only: [scenario: 2, scenario: 3]
       @datumo_scenarios_slice unquote(slice)
       Module.register_attribute(__MODULE__, :datumo_scenarios, accumulate: true)
       @before_compile Datumo.Model.Scenarios
@@ -67,13 +67,32 @@ defmodule Datumo.Model.Scenarios do
     end
   end
 
-  @doc "One scenario: `given`, then `decide` or `read`, then `expect`."
-  defmacro scenario(name, do: block) do
+  @doc """
+  One scenario: `given`, then `decide` or `read`, then `expect`.
+
+  `draft: true` marks a scenario nobody has approved yet: the generators
+  write the happy path that way (`mix datumo.gen.*`), a guess from the
+  fields. A draft runs like any scenario; `mix datumo.done` and `mix
+  datumo.check` fail while one is left. A person approves it by fixing it
+  and taking `draft: true` out.
+  """
+  defmacro scenario(name, opts \\ [], do_block)
+
+  defmacro scenario(name, opts, do: block) do
     unless is_binary(name) do
       raise CompileError,
         file: __CALLER__.file,
         line: __CALLER__.line,
         description: "a scenario's name is a string: #{Macro.to_string(name)}"
+    end
+
+    unless Keyword.keyword?(opts) and Keyword.keys(opts) -- [:draft] == [] and
+             Keyword.get(opts, :draft, false) in [true, false] do
+      fail(
+        __CALLER__,
+        name,
+        "has options #{Macro.to_string(opts)}; the only one is `draft: true`"
+      )
     end
 
     parts = parts(block, name, __CALLER__)
@@ -85,7 +104,8 @@ defmodule Datumo.Model.Scenarios do
       given: given_types(parts.given, __CALLER__),
       input: struct_module(input, __CALLER__),
       then: then_types(action, parts.expect, __CALLER__),
-      error: error_reason(action, parts.expect)
+      error: error_reason(action, parts.expect),
+      draft: Keyword.get(opts, :draft, false)
     }
 
     pattern = parts.expect

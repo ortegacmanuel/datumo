@@ -22,6 +22,7 @@ locals_without_parens = [
   status: 2,
   retired: 2,
   scenario: 2,
+  scenario: 3,
   given: 1,
   decide: 1,
   read: 1,

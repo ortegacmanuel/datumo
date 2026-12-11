@@ -1,0 +1,410 @@
+defmodule Datumo.GenTest do
+  # Compiles generated apps into the VM: not async, modules are redefined.
+  use ExUnit.Case, async: false
+
+  alias Datumo.Gen
+  alias Datumo.Gen.Status
+  alias Datumo.Model
+
+  @format [locals_without_parens: Datumo.Model.locals_without_parens() ++ [field: 2]]
+
+  setup do
+    Code.put_compiler_option(:ignore_module_conflict, true)
+    on_exit(fn -> Code.put_compiler_option(:ignore_module_conflict, false) end)
+
+    n = System.unique_integer([:positive])
+    root = Path.join(System.tmp_dir!(), "datumo_gen_#{n}")
+    File.rm_rf!(root)
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    namespace = "GenApp#{n}"
+    app = "gen_app#{n}"
+    model_file = Path.join(root, "lib/#{app}/model.ex")
+    File.mkdir_p!(Path.dirname(model_file))
+
+    File.write!(model_file, """
+    defmodule #{namespace}.Model do
+      # The model.
+      use Datumo.Model, name: "Gen"
+
+      alias #{namespace}.Slices
+    end
+    """)
+
+    %{root: root, namespace: namespace, app: app, model_file: model_file}
+  end
+
+  defp lend_book(ctx) do
+    {:ok, command} = Gen.parse_element("LendBook loan_id:string book_id:string member_id:string")
+
+    {:ok, event} =
+      Gen.parse_element("BookLent loan_id:string book_id:string:tag member_id:string:tag")
+
+    Gen.state_change("Lend book",
+      app: ctx.app,
+      namespace: ctx.namespace,
+      chapter: "Lending",
+      command: command,
+      events: [event],
+      access: :member
+    )
+  end
+
+  # Writes the spec's files and its model entry, compiles the app, returns
+  # the model.
+  defp generate(ctx, spec) do
+    for {path, source} <- Gen.files(spec) do
+      file = Path.join(ctx.root, path)
+      File.mkdir_p!(Path.dirname(file))
+      File.write!(file, Code.format_string!(source, @format) |> IO.iodata_to_binary())
+    end
+
+    model = File.read!(ctx.model_file)
+    entry = Gen.model_entry(spec, Gen.prefix(model, ctx.namespace))
+    {:ok, model} = Gen.insert(model, spec.chapter, entry)
+    File.write!(ctx.model_file, Code.format_string!(model, @format) |> IO.iodata_to_binary())
+
+    compile(ctx)
+  end
+
+  defp compile(ctx) do
+    files = Path.wildcard(Path.join(ctx.root, "lib/**/*.ex"))
+
+    # A module already loaded would be found as it was: the model would read
+    # the old scenarios. Unload the app first, as a fresh compile would.
+    for {module, _} <- :code.all_loaded(),
+        String.starts_with?(Atom.to_string(module), "Elixir.#{ctx.namespace}.") do
+      :code.purge(module)
+      :code.delete(module)
+    end
+
+    # The protocol is consolidated in tests: its implementations for these
+    # events warn and go unused. The model reads `spec/0` directly.
+    {{:ok, _modules, _warnings}, _io} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Kernel.ParallelCompiler.compile(files, return_diagnostics: true)
+      end)
+
+    Module.concat([ctx.namespace, "Model"]).__datumo_model__()
+  end
+
+  defp slice!(model, name) do
+    {:ok, slice} = Status.slice(model, name)
+    slice
+  end
+
+  defp file(ctx, slice_folder, name),
+    do: Path.join(ctx.root, "lib/#{ctx.app}/slices/#{slice_folder}/#{name}")
+
+  describe "parse_element/1" do
+    test "a name, then fields; `:tag` marks a tag; arrays" do
+      assert Gen.parse_element("BookLent book_id:string:tag labels:array:string due_on:date") ==
+               {:ok,
+                %{
+                  name: "BookLent",
+                  fields: [book_id: :string, labels: {:array, :string}, due_on: :date],
+                  tags: [:book_id]
+                }}
+    end
+
+    test "refuses what isn't a name or a type" do
+      assert {:error, msg} = Gen.parse_element("bookLent book_id:string")
+      assert msg =~ "isn't a module name"
+      assert {:error, msg} = Gen.parse_element("BookLent book_id:uuid")
+      assert msg =~ "uuid isn't a type"
+      assert {:error, _} = Gen.parse_element("Book Lent book_id:string")
+      assert {:error, _} = Gen.parse_element("BookLent book_id")
+    end
+  end
+
+  test "module_name/1 turns a title into a module name" do
+    assert Gen.module_name("Lend book") == "LendBook"
+    assert Gen.module_name("Añadir el correo del comprador") == "AnadirElCorreoDelComprador"
+    assert Gen.module_name("TODO · Evaluar ABRAE") == "TODOEvaluarABRAE"
+  end
+
+  describe "a state change" do
+    test "is added to the model with its files, and compiles", ctx do
+      model = generate(ctx, lend_book(ctx))
+      source = File.read!(ctx.model_file)
+
+      assert source =~ "# The model."
+      assert source =~ ~s|chapter "Lending" do|
+      assert source =~ "command Slices.LendBook.LendBook,"
+      assert source =~ "tags: [:book_id, :member_id]"
+
+      slice = slice!(model, "Lend book")
+      assert slice.access == :member
+      assert slice.command.fields == [loan_id: :string, book_id: :string, member_id: :string]
+      assert [%{name: "BookLent", tags: ["book", "member"]}] = slice.produces
+      assert [%{name: "Happy path", draft: true}] = slice.scenarios
+    end
+
+    test "starts with every leaf unwritten and a draft that fails", ctx do
+      slice = slice!(generate(ctx, lend_book(ctx)), "Lend book")
+
+      leaves = Status.leaves(slice)
+
+      assert Enum.map(leaves.unwritten, &{&1.function, &1.arity}) ==
+               [query: 1, initial_state: 0, apply_event: 2, execute: 2]
+
+      assert [%{name: "Happy path", draft: true, passes: false, message: message}] =
+               leaves.scenarios
+
+      assert message =~ "Datumo.NotWritten"
+      assert Status.shape(slice) == []
+    end
+
+    test "is done once the leaves are written and the draft approved", ctx do
+      model = generate(ctx, lend_book(ctx))
+      problems = Status.done(slice!(model, "Lend book"), model)
+
+      assert Enum.any?(problems, &(&1 =~ "is a draft"))
+      assert Enum.any?(problems, &(&1 =~ "fails"))
+      assert Enum.any?(problems, &(&1 =~ "Decider.execute/2 isn't written"))
+
+      write_decider(ctx)
+      approve(ctx, "lend_book")
+      model = compile(ctx)
+
+      assert Status.done(slice!(model, "Lend book"), model) == []
+    end
+
+    test "a public function, or a changed struct, isn't the generators' shape", ctx do
+      generate(ctx, lend_book(ctx))
+      write_decider(ctx, "\n  def helper, do: :ok\n")
+
+      # Same keys, another order: the model's fields still match, the shape doesn't.
+      event = file(ctx, "lend_book", "book_lent.ex")
+
+      File.write!(
+        event,
+        String.replace(
+          File.read!(event),
+          "defstruct [:loan_id, :book_id, :member_id]",
+          "defstruct [:book_id, :loan_id, :member_id]"
+        )
+      )
+
+      slice = slice!(compile(ctx), "Lend book")
+      messages = Status.shape(slice)
+      assert Enum.any?(messages, &(&1 =~ "`def helper/0` isn't the generators'"))
+
+      assert Enum.any?(
+               messages,
+               &(&1 =~ "`defstruct [:book_id, :loan_id, :member_id]` isn't the generators'")
+             )
+
+      assert Enum.any?(
+               messages,
+               &(&1 =~ "`defstruct [:loan_id, :book_id, :member_id]` is missing")
+             )
+    end
+
+    test "only the leaves may change after it's generated", ctx do
+      model = generate(ctx, lend_book(ctx))
+      slice = slice!(model, "Lend book")
+      folder = Status.folder(slice)
+
+      changed = [
+        Path.join(folder, "decider.ex"),
+        Path.join(folder, "lending_rules.ex"),
+        Path.join(folder, "scenarios.ex"),
+        ctx.model_file,
+        "lib/elsewhere.ex"
+      ]
+
+      problems = Status.done(slice, model, changed: changed, model_file: ctx.model_file)
+      assert Enum.any?(problems, &(&1 =~ "scenarios.ex changed: the scenarios are the spec"))
+
+      assert Enum.any?(
+               problems,
+               &(&1 =~ "model.ex changed: the model changes through the generators")
+             )
+
+      assert Enum.any?(problems, &(&1 =~ "lib/elsewhere.ex changed, outside the slice's folder"))
+      refute Enum.any?(problems, &(&1 =~ "decider.ex changed"))
+      refute Enum.any?(problems, &(&1 =~ "lending_rules.ex"))
+    end
+  end
+
+  describe "a state view and an automation" do
+    test "read the model's events, and the automation works the view", ctx do
+      model = generate(ctx, lend_book(ctx))
+      [{_, lend}] = Enum.filter(Model.slices(model), fn {_, s} -> s.name == "Lend book" end)
+      [event] = lend.produces
+
+      view =
+        Gen.state_view("Loans",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Lending",
+          reads: [%{type: event.name, module: inspect(event.module), fields: event.fields}]
+        )
+
+      assert Gen.problems(view, model) == []
+      model = generate(ctx, view)
+      loans = slice!(model, "Loans")
+      assert loans.reads == ["BookLent"]
+
+      scenarios = File.read!(file(ctx, "loans", "scenarios.ex"))
+      assert scenarios =~ ~s|given [%BookLent{loan_id: "loan_id-1"|
+      assert scenarios =~ "read nil"
+
+      {:ok, command} = Gen.parse_element("SendReminder loan_id:string")
+      {:ok, sent} = Gen.parse_element("ReminderSent loan_id:string:tag sent_on:date")
+
+      automation =
+        Gen.automation("Remind loans",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Reminders",
+          processor_name: "Reminder",
+          todo: "Loans",
+          command: command,
+          events: [sent]
+        )
+
+      assert Gen.problems(automation, model) == []
+      model = generate(ctx, automation)
+      remind = slice!(model, "Remind loans")
+      assert remind.todo == "Loans"
+      assert remind.processor.name == "Reminder"
+
+      assert Enum.map(Status.unwritten(remind), &{inspect(&1.module), &1.function}) |> List.last() ==
+               {"#{ctx.namespace}.Slices.RemindLoans.Processor", :work}
+
+      assert File.read!(file(ctx, "remind_loans", "scenarios.ex")) =~
+               "expect {:ok, [%ReminderSent{loan_id: \"loan_id-1\", sent_on: ~D[2026-01-01]}]}"
+
+      assert Status.shape(loans) == []
+      assert Status.shape(remind) == []
+
+      {problems, not_checked} = Status.check(model)
+      assert not_checked == []
+      assert Enum.any?(problems, &(&1 =~ ~s|Loans: scenario "Happy path" is a draft|))
+    end
+  end
+
+  describe "problems/2" do
+    test "a taken name, a known event, an unknown read or to-do, a file that exists", ctx do
+      model = generate(ctx, lend_book(ctx))
+      spec = lend_book(ctx)
+
+      problems = Gen.problems(spec, model, &File.exists?(Path.join(ctx.root, &1)))
+      assert ~s|slice "Lend book" exists, in chapter "Lending"| in problems
+      assert Enum.any?(problems, &(&1 =~ "the event type BookLent exists"))
+      assert Enum.any?(problems, &(&1 =~ "lend_book/decider.ex exists"))
+
+      view =
+        Gen.state_view("Reservations",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Lending",
+          reads: [%{type: "BookReserved", module: nil, fields: nil}]
+        )
+
+      assert Gen.problems(view, model, fn _ -> false end) ==
+               ["the view reads BookReserved, which no slice of the model produces"]
+
+      {:ok, command} = Gen.parse_element("Remind loan_id:string")
+
+      automation =
+        Gen.automation("Remind",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Lending",
+          processor_name: "Reminder",
+          todo: "Nowhere",
+          command: command,
+          events: []
+        )
+
+      assert Gen.problems(automation, model, fn _ -> false end) ==
+               [~s|the to-do list "Nowhere" isn't a state view of the model|]
+    end
+  end
+
+  test "a draft goes through JSON; `draft:` is the only option", ctx do
+    model = generate(ctx, lend_book(ctx))
+    map = Model.to_map(model)
+    [slice] = map["chapters"] |> hd() |> Map.fetch!("slices")
+    assert [%{"name" => "Happy path", "draft" => true}] = slice["scenarios"]
+    assert [%{draft: true}] = slice!(Model.from_map(map), "Lend book").scenarios
+
+    error =
+      assert_raise CompileError, fn ->
+        Code.compile_string("""
+        defmodule #{ctx.namespace}.BadScenarios do
+          use Datumo.Model.Scenarios, slice: "Lend book"
+          scenario "x", wip: true do
+            read nil
+            expect _
+          end
+        end
+        """)
+      end
+
+    assert error.description =~ "the only one is `draft: true`"
+  end
+
+  test "insert/3 adds to an existing chapter, keeping the rest of the file" do
+    source = """
+    defmodule App.Model do
+      use Datumo.Model, name: "App"
+
+      # Lending, as the board has it.
+      chapter "Lending" do
+        state_change "Add book" do
+          command Slices.AddBook.AddBook
+        end
+      end
+
+      chapter "Other" do
+      end
+    end
+    """
+
+    {:ok, new} = Gen.insert(source, "Lending", ~s|state_view "Loans" do\nend\n|)
+    assert new =~ "# Lending, as the board has it."
+
+    [lending, _] = String.split(new, ~s|chapter "Other"|)
+    assert lending =~ ~s|state_view "Loans" do|
+    assert Gen.prefix(source, "App") == "App.Slices."
+  end
+
+  defp write_decider(ctx, extra \\ "") do
+    File.write!(file(ctx, "lend_book", "decider.ex"), """
+    defmodule #{ctx.namespace}.Slices.LendBook.Decider do
+      use Datumo.StateChange
+
+      alias #{ctx.namespace}.Slices.LendBook.{BookLent, LendBook}
+
+      @impl true
+      def query(%LendBook{book_id: book_id}) do
+        Datumo.Query.types(["BookLent"]) |> Datumo.Query.tags(["book:\#{book_id}"])
+      end
+
+      @impl true
+      def initial_state, do: %{lent: false}
+
+      @impl true
+      def apply_event(state, %{"event_type" => "BookLent"}), do: %{state | lent: true}
+      def apply_event(state, _event), do: state
+
+      @impl true
+      def execute(%LendBook{}, %{lent: true}), do: {:error, :book_already_lent}
+
+      def execute(%LendBook{} = c, _state),
+        do: {:ok, [%BookLent{loan_id: c.loan_id, book_id: c.book_id, member_id: c.member_id}]}
+    #{extra}
+    end
+    """)
+  end
+
+  defp approve(ctx, folder) do
+    scenarios = file(ctx, folder, "scenarios.ex")
+    File.write!(scenarios, String.replace(File.read!(scenarios), ", draft: true", ""))
+  end
+end

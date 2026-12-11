@@ -275,6 +275,48 @@ a view there now, with the arguments you give. Both only read
 one small script for the canvas (no framework, no build). It needs `:plug`
 and `:bandit`.
 
+## Generating a slice
+
+Generators write everything about a slice that can be derived; what can't
+(the bodies of its functions) is left to write, by hand or by an agent, and
+nothing else:
+
+```
+mix datumo.gen.state_change "Lend book" --chapter "Lending" \
+  --command "LendBook loan_id:string book_id:string member_id:string" \
+  --event "BookLent loan_id:string book_id:string:tag member_id:string:tag"
+
+mix datumo.gen.state_view "Loans" --chapter "Lending" --reads BookLent
+
+mix datumo.gen.automation "Remind loans" --chapter "Reminders" \
+  --processor "Reminder" --todo "Loans" \
+  --command "SendReminder loan_id:string" \
+  --event "ReminderSent loan_id:string:tag sent_on:date"
+```
+
+Each adds the slice to the model, fields and tags included, and writes its
+files in `lib/<app>/slices/<slice>/`: the command, the events, the decider
+(or the read model, or the processor) and the scenarios. Then:
+
+1. **The spec.** `scenarios.ex` has the happy path, guessed from the fields
+   and marked `draft: true`. A person makes it true, adds the failure cases
+   and takes `draft: true` out.
+2. **`mix datumo.leaves "Lend book"`** lists what's left: the functions that
+   raise `Datumo.NotWritten`, and how each scenario runs.
+3. **The leaves.** Only those functions, and helper modules in the slice's
+   folder. Nothing calls a slice (slices meet through events), so whatever
+   is written there stays there.
+4. **`mix datumo.done "Lend book"`** passes when the scenarios pass (none a
+   draft), no leaf is left, the code still has the generators' shape apart
+   from the leaves, and the rules hold. With `--since <commit>` it also
+   fails if anything outside the slice's folder changed, or the model, or
+   the scenarios: those are a person's.
+
+`mix datumo.check` does the same for every slice, for CI. Slices whose
+fields the model doesn't declare (written before the generators) are listed,
+not checked. The generators never overwrite a file: a slice, an event type or
+a file that exists stops them before anything is written.
+
 ## Ways in
 
 Everything goes through the model: `MyApp.Model.execute(slice, params,

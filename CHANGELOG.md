@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.30 (2026-12-11)
+
+Slice generators. The generators write everything about a slice that can be
+derived; what can't is left to write, and checked. Nothing in your app has to
+change.
+
+- `mix datumo.gen.state_change`, `mix datumo.gen.state_view` and
+  `mix datumo.gen.automation` add a slice to the model (fields and tags
+  included, in its chapter or a new one) and write its files: command,
+  events, decider, read model, processor, scenarios. Elements are given as
+  `"BookLent loan_id:string book_id:string:tag"`. They write nothing when the
+  slice's name, an event type or a file exists, or a read or to-do list
+  isn't in the model.
+- What can't be derived raises `Datumo.NotWritten` (new): a decider's, a read
+  model's and a processor's functions.
+- `scenario "…", draft: true do`: a scenario nobody has approved. The
+  generators write the happy path that way, guessed from the fields. It runs
+  like any scenario; the model and its JSON carry `draft`.
+- `mix datumo.leaves [slice] [--json]`: the leaves left and each scenario's
+  result.
+- `mix datumo.done slice [--since REF]`: scenarios (none a draft) pass, no
+  leaf left, the generators' shape apart from the leaves (`Datumo.Gen.Shape`),
+  the rules in its folder; with `--since`, nothing changed outside the
+  slice's folder, nor the model, nor the scenarios.
+- `mix datumo.check`: drafts, unwritten leaves and shape for every slice, for
+  CI. Slices without fields in the model are listed, not checked.
+- `.formatter.exs` exports `scenario/3`.
+
 ## 0.7.29 (2026-12-11)
 
 Fields in the model, the first step of phase F (generators). Nothing in your

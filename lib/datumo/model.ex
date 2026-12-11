@@ -186,17 +186,19 @@ defmodule Datumo.Model do
     A slice's scenario, as the model knows it: its name, the events it's
     `given` (their names; `nil` when not known), the command it decides
     (`when`, `nil` for a view), the events it expects (`then`, `nil` when it
-    expects no `{:ok, events}`) and the error it expects (`error`, the reason
-    of `{:error, reason}`). See `Datumo.Model.Scenarios`.
+    expects no `{:ok, events}`), the error it expects (`error`, the reason
+    of `{:error, reason}`), and whether it's still a `draft`. See
+    `Datumo.Model.Scenarios`.
     """
-    defstruct name: nil, given: nil, when: nil, then: nil, error: nil
+    defstruct name: nil, given: nil, when: nil, then: nil, error: nil, draft: false
 
     @type t :: %__MODULE__{
             name: String.t(),
             given: [String.t()] | nil,
             when: String.t() | nil,
             then: [String.t()] | nil,
-            error: String.t() | nil
+            error: String.t() | nil,
+            draft: boolean()
           }
   end
 
@@ -242,6 +244,7 @@ defmodule Datumo.Model do
     retired: 2,
     # Datumo.Model.Scenarios
     scenario: 2,
+    scenario: 3,
     given: 1,
     decide: 1,
     read: 1,
@@ -797,7 +800,8 @@ defmodule Datumo.Model do
       given: given,
       when: command,
       then: then,
-      error: meta.error
+      error: meta.error,
+      draft: Map.get(meta, :draft, false)
     }
 
     {scenario, problems ++ action ++ command_problems ++ given_problems ++ then_problems}
@@ -985,21 +989,13 @@ defmodule Datumo.Model do
           do: [],
           else: [
             "the tags of #{inspect(module)} differ from the model's: " <>
-              "#{inspect(tags)} in the model, #{inspect(Enum.map(code, &derive_tag/1))} in the code"
+              "#{inspect(tags)} in the model, #{inspect(Datumo.Event.Any.derive_tags(code))} in the code"
           ]
 
       :error ->
         ["#{inspect(module)}: `tags:` is a list of fields (or name: path), not #{inspect(tags)}"]
     end
   end
-
-  defp derive_tag({name, [field]} = tag) do
-    if Datumo.Event.Any.tag_name(field) == name, do: field, else: derive_tag_path(tag)
-  end
-
-  defp derive_tag(tag), do: derive_tag_path(tag)
-
-  defp derive_tag_path({name, path}), do: {String.to_atom(name), path}
 
   defp event_tags(module) when is_atom(module) do
     impl = Module.concat(Datumo.Event, module)
@@ -1324,6 +1320,7 @@ defmodule Datumo.Model do
     |> put_some("when", s.when)
     |> put_known("then", s.then)
     |> put_some("error", s.error)
+    |> put_some("draft", if(s.draft, do: true))
   end
 
   defp put_known(map, _key, nil), do: map
@@ -1345,6 +1342,13 @@ defmodule Datumo.Model do
       |> put_known("fields", fields && Enum.map(fields, &field_to_map/1))
 
   defp field_to_map({name, type}), do: %{"name" => to_string(name), "type" => type_name(type)}
+
+  @doc false
+  # A field type as the JSON and the generators write it, and back.
+  def field_type_name(type), do: type_name(type)
+
+  @doc false
+  def field_type_from_name(name), do: type_from_name(name)
 
   defp type_name({:array, type}), do: "array:" <> type_name(type)
   defp type_name(type), do: to_string(type)
@@ -1457,14 +1461,15 @@ defmodule Datumo.Model do
   defp status_from_map(other), do: raise(ArgumentError, "unknown slice status #{inspect(other)}")
 
   defp scenario_from_map(map) do
-    known!(map, ~w(name given when then error), "a scenario")
+    known!(map, ~w(name given when then error draft), "a scenario")
 
     %Scenario{
       name: map["name"],
       given: map["given"],
       when: map["when"],
       then: map["then"],
-      error: map["error"]
+      error: map["error"],
+      draft: map["draft"] == true
     }
   end
 

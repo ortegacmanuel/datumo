@@ -1,0 +1,60 @@
+defmodule Mix.Tasks.Datumo.Gen.StateView do
+  @shortdoc "Adds a state view slice to the model, with its files"
+  @moduledoc """
+  Adds a state view to the model and writes its files: the read model and
+  the scenarios.
+
+      mix datumo.gen.state_view "Loans" --chapter "Lending" \\
+        --reads BookLent,BookReturned --access librarian
+
+  `--reads` names the events the view reads, by type; each must be one the
+  model knows. Options: `--chapter` and `--reads` (required), `--name` (the
+  board's title for the read model, when it isn't the slice's), `--access`.
+
+  The read model's functions raise `Datumo.NotWritten` until they're
+  written, with one `apply_event/2` clause per event read. The draft scenario
+  is given one of each event; what the view should show is left to write.
+  """
+  use Mix.Task
+
+  alias Datumo.Model
+
+  @impl true
+  def run(args) do
+    {opts, title} =
+      OptionParser.parse!(args,
+        strict: [chapter: :string, reads: :string, name: :string, access: :string]
+      )
+
+    ctx = Mix.DatumoGen.setup()
+
+    types =
+      case opts[:reads] do
+        nil -> Mix.raise("--reads is required: the events the view reads")
+        reads -> String.split(reads, ",", trim: true) |> Enum.map(&String.trim/1)
+      end
+
+    events =
+      for {_, s} <- Model.slices(ctx.model),
+          %{module: m} = e <- s.produces,
+          is_atom(m) and m != nil,
+          into: %{},
+          do: {e.name, e}
+
+    reads =
+      for type <- types do
+        case events[type] do
+          nil -> %{type: type, module: nil, fields: nil}
+          e -> %{type: type, module: inspect(e.module), fields: e.fields}
+        end
+      end
+
+    spec =
+      Datumo.Gen.state_view(
+        Mix.DatumoGen.title!(title),
+        Mix.DatumoGen.common(ctx, opts) ++ [reads: reads, read_model_name: opts[:name]]
+      )
+
+    Mix.DatumoGen.write(spec, ctx)
+  end
+end
