@@ -23,6 +23,8 @@ jobs:
         with:
           otp-version: ${{ env.OTP }}
           elixir-version: ${{ env.ELIXIR }}
+      # mix datumo.install's tests make a Phoenix app with Igniter.
+      - run: mix archive.install hex phx_new --force
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
       - run: mix format --check-formatted
