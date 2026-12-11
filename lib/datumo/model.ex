@@ -515,19 +515,40 @@ defmodule Datumo.Model do
 
     {model, problems} = build(name, chapters, elsewhere, retired)
 
-    if problems != [] do
+    # A module the compiler calls `:unavailable` is in this build but couldn't
+    # finish compiling: its file has the real error. Raising here would stop
+    # the build on "X doesn't exist" and hide it, so the model steps aside and
+    # checks again once everything has compiled (`__after_verify__/1`).
+    stuck = if problems != [], do: stuck_modules({chapters, elsewhere, retired}), else: []
+
+    if problems != [] and stuck == [] do
       raise CompileError,
         file: env.file,
         line: 0,
-        description:
-          "the model #{inspect(env.module)} breaks #{length(problems)} check(s):\n" <>
-            Enum.map_join(problems, "\n", &("  * " <> &1))
+        description: problems_message(env.module, problems)
     end
 
     store = Module.get_attribute(env.module, :datumo_store)
     identity = Module.get_attribute(env.module, :datumo_identity)
 
+    late_check =
+      if stuck != [] do
+        quote do
+          @after_verify __MODULE__
+          @doc false
+          def __after_verify__(module) do
+            Datumo.Model.__late_check__(
+              module,
+              unquote(Macro.escape({name, chapters, elsewhere, retired})),
+              unquote(stuck)
+            )
+          end
+        end
+      end
+
     quote do
+      unquote(late_check)
+
       @doc "The model as data."
       def __datumo_model__, do: unquote(Macro.escape(model))
 
@@ -572,6 +593,52 @@ defmodule Datumo.Model do
   ## Building and checking
 
   @doc false
+  defp problems_message(module, problems) do
+    "the model #{inspect(module)} breaks #{length(problems)} check(s):\n" <>
+      Enum.map_join(problems, "\n", &("  * " <> &1))
+  end
+
+  # The modules the declarations name that are in this build but stuck.
+  defp stuck_modules(declared) do
+    declared
+    |> modules_in()
+    |> Enum.uniq()
+    |> Enum.filter(&match?({:error, :unavailable}, Code.ensure_compiled(&1)))
+  end
+
+  defp modules_in(term) when is_atom(term) do
+    if String.starts_with?(Atom.to_string(term), "Elixir."), do: [term], else: []
+  end
+
+  defp modules_in(term) when is_struct(term), do: term |> Map.from_struct() |> modules_in()
+  defp modules_in(term) when is_map(term), do: term |> Map.values() |> modules_in()
+  defp modules_in(term) when is_list(term), do: Enum.flat_map(term, &modules_in/1)
+  defp modules_in(term) when is_tuple(term), do: term |> Tuple.to_list() |> modules_in()
+  defp modules_in(_term), do: []
+
+  @doc false
+  # Runs once the whole build has compiled, when the model stepped aside for
+  # `stuck` modules. If one of them failed, the build has stopped on its real
+  # error and this never runs. If they all compiled (one needed the model to
+  # compile: a cycle), the model is checked now, against the same declarations.
+  def __late_check__(module, {name, chapters, elsewhere, retired}, stuck) do
+    {model, problems} = build(name, chapters, elsewhere, retired)
+
+    problems =
+      if problems == [] and model != module.__datumo_model__(),
+        do: [
+          "#{Enum.map_join(stuck, ", ", &inspect/1)} needed the model while compiling, " <>
+            "so the model was built without them; a slice module mustn't use the model at compile time"
+        ],
+        else: problems
+
+    if problems != [] do
+      raise CompileError, file: "", line: 0, description: problems_message(module, problems)
+    end
+
+    :ok
+  end
+
   def build(name, declared, elsewhere, retired \\ []) do
     {retired, retired_problems} = Enum.map_reduce(retired, [], &retirement/2)
 

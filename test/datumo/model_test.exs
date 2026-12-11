@@ -110,6 +110,44 @@ defmodule Datumo.ModelTest do
     assert message =~ ~s(slice "Empty" is declared twice)
   end
 
+  @tag :tmp_dir
+  test "a slice module that fails to compile shows its own error, not the model's",
+       %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+
+    File.write!(Path.join(dir, "decider.ex"), """
+    defmodule Datumo.ModelTest.Stuck#{n}.Decider do
+      def execute(_command, _state), do: {:ok, [%BookLent{}]}
+    end
+    """)
+
+    File.write!(Path.join(dir, "model.ex"), """
+    defmodule Datumo.ModelTest.Stuck#{n}.Model do
+      use Datumo.Model, name: "Stuck"
+
+      chapter "C" do
+        state_change "Lend" do
+          command Datumo.Lending.LendBook
+          decider Datumo.ModelTest.Stuck#{n}.Decider
+          produces Datumo.Lending.BookLent
+        end
+      end
+    end
+    """)
+
+    {{:error, errors, _warnings}, _io} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Kernel.ParallelCompiler.compile(Path.wildcard(Path.join(dir, "*.ex")),
+          return_diagnostics: true
+        )
+      end)
+
+    messages = Enum.map(errors, & &1.message)
+    assert Enum.any?(errors, &(Path.basename(&1.file) == "decider.ex"))
+    assert Enum.any?(messages, &(&1 =~ "cannot expand struct BookLent"))
+    refute Enum.any?(messages, &(&1 =~ "doesn't exist"))
+  end
+
   test "a processor runs one automation" do
     error =
       assert_raise CompileError, fn ->

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A slice module that fails to compile now shows its own error. Before, the
+  model stopped the build first with "X doesn't exist" and the real error
+  (an unaliased struct in a decider, say) never printed. When a module the
+  model names is in the build but can't finish compiling, the model steps
+  aside and checks again once everything has compiled. A module that truly
+  doesn't exist is still the model's error.
+
 ## 0.7.32 (2026-12-11)
 
 A new app in one command. Nothing in your app has to change.
