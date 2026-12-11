@@ -99,6 +99,14 @@ defmodule Mix.Tasks.Datumo.InstallTest do
     """)
   end
 
+  test "Datumo's block in AGENTS.md" do
+    igniter = installed() |> apply_igniter!()
+    content = igniter.rewrite |> Rewrite.source!("AGENTS.md") |> Rewrite.Source.get(:content)
+    assert content =~ "<!-- datumo-start -->"
+    assert content =~ "deps/datumo/usage-rules.md"
+    assert Datumo.Agents.current?(content)
+  end
+
   test "a second run changes nothing" do
     installed()
     |> apply_igniter!()

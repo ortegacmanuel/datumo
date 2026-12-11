@@ -1,7 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.7.33 (2026-12-11)
 
+Guidance for agents, pinned by `mix.lock`. Nothing in your app has to change.
+
+- `usage-rules.md` and `usage-rules/*.md` ship in the package: who writes
+  what (the generators, a person, the agent: only the leaves), the three
+  kinds of slice and their leaves, scenarios, generators, and why a deployed
+  event never changes. In an app they're in `deps/datumo/`, at the locked
+  version. They follow the `usage_rules` package's layout.
+- `mix datumo.agents` writes Datumo's block in `AGENTS.md`, inside the
+  `usage-rules` region Phoenix writes, or in a new file; run again, it
+  replaces only the block. `--check` fails while the block is out of date.
+  `mix datumo.install` writes it too.
+- `datumo_new` 0.7.33: `AGENTS.md` with the block. With Phoenix it goes into
+  the file `mix phx.new` writes; without, `AGENTS.md` is Datumo's alone.
+  `--no-agents` leaves both out (it passes `--no-agents-md` to `phx.new`).
 - A slice module that fails to compile now shows its own error. Before, the
   model stopped the build first with "X doesn't exist" and the real error
   (an unaliased struct in a decider, say) never printed. When a module the

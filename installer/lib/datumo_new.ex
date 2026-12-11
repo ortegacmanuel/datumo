@@ -30,6 +30,7 @@ defmodule DatumoNew do
       web: Keyword.fetch!(opts, :web),
       mcp: Keyword.fetch!(opts, :mcp),
       ci: Keyword.fetch!(opts, :ci),
+      agents: Keyword.get(opts, :agents, true),
       datumo_dep: datumo_dep(opts[:datumo_path]),
       elixir: System.version() |> Version.parse!() |> then(&"#{&1.major}.#{&1.minor}"),
       otp: System.otp_release()
@@ -81,6 +82,43 @@ defmodule DatumoNew do
     |> Kernel.++(if a.ci, do: [{".github/workflows/ci.yml", "common/ci.yml"}], else: [])
     |> Enum.map(fn {path, name} -> {path, render(name, a)} end)
   end
+
+  ## AGENTS.md
+
+  # A copy of `Datumo.Agents` (the archive has no dependencies). Datumo's
+  # tests hold the two together.
+
+  @start "<!-- datumo-start -->"
+  @stop "<!-- datumo-end -->"
+  @region_start "<!-- usage-rules-start -->"
+  @region_stop "<!-- usage-rules-end -->"
+
+  @doc "Datumo's block for `AGENTS.md`, markers included."
+  def agents_block, do: Map.fetch!(@templates, "common/agents_block.md")
+
+  @doc "`content` (an `AGENTS.md`, or `nil`) with Datumo's block in its place."
+  def put_agents(nil), do: agents_region()
+
+  def put_agents(content) when is_binary(content) do
+    block = agents_block()
+
+    cond do
+      String.contains?(content, @start) and String.contains?(content, @stop) ->
+        [before, rest] = String.split(content, @start, parts: 2)
+        [_old, rest] = String.split(rest, @stop, parts: 2)
+        before <> String.trim_trailing(block, "\n") <> rest
+
+      String.contains?(content, @region_stop) ->
+        [before, rest] = String.split(content, @region_stop, parts: 2)
+        String.trim_trailing(before) <> "\n\n" <> block <> "\n" <> @region_stop <> rest
+
+      true ->
+        String.trim_trailing(content) <> "\n\n" <> agents_region()
+    end
+  end
+
+  defp agents_region,
+    do: @region_start <> "\n\n" <> agents_block() <> "\n" <> @region_stop <> "\n"
 
   ## Datumo on a `mix phx.new` app
 

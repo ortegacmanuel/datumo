@@ -56,6 +56,23 @@ and append goes through `Datumo.Store`. FACT is the store Datumo supports;
 the behaviour exists so another one can be added if FACT ever reaches a
 limit, and `Datumo.Store.Memory` keeps it honest in tests.
 
+## Agents
+
+Datumo's rules for agents ship in the package: `usage-rules.md` and
+`usage-rules/` (slices, scenarios, generators, events). In an app they're in
+`deps/datumo/`, so they're always the rules of the version `mix.lock` pins.
+
+`mix datumo.agents` writes Datumo's block in the app's `AGENTS.md`: write
+only a slice's leaves (`mix datumo.leaves`), never the model, the scenarios,
+the commands or the events; stop and name the generator call when the slice
+needs more; done is `mix datumo.done`. It goes between `<!-- datumo-start
+-->` and `<!-- datumo-end -->`, inside the `usage-rules` region Phoenix and
+the [usage_rules](https://hexdocs.pm/usage_rules) package use, and nothing
+else in the file changes. With no `AGENTS.md`, it writes one. `mix
+datumo.new` and `mix datumo.install` write the block too; after upgrading
+Datumo, run `mix datumo.agents` again (`--check` in CI fails while it's
+out of date).
+
 ## Installation
 
 In a Phoenix app (`mix phx.new my_app --no-ecto`):
@@ -285,9 +302,9 @@ cd library && mix setup && mix test
 
 The skeleton and the infrastructure every Datumo app needs, and no slices:
 the FACT store, an empty `model.ex`, an identity to start from, the
-scenarios and the rules as tests, an empty events lock, CI, and Phoenix
-with `Datumo.Web` and `Datumo.MCP` mounted (`--no-phoenix`, `--no-web`,
-`--no-mcp`, `--no-ci`). With Phoenix, `mix phx.new` writes Phoenix's files,
+scenarios and the rules as tests, an empty events lock, CI, `AGENTS.md`
+with Datumo's block, and Phoenix with `Datumo.Web` and `Datumo.MCP` mounted
+(`--no-phoenix`, `--no-web`, `--no-mcp`, `--no-ci`, `--no-agents`). With Phoenix, `mix phx.new` writes Phoenix's files,
 so its archive must be installed too. For an app that exists, `mix
 igniter.install datumo` adds the same infrastructure.
 

@@ -33,6 +33,8 @@ defmodule Mix.Tasks.Datumo.Install.Docs do
       * `priv/datumo/events.lock.json`: the deployed events, none yet
         (`mix datumo.freeze`).
       * `/data/` in `.gitignore`.
+      * Datumo's block in `AGENTS.md` (`Datumo.Agents`): what an agent may
+        write, and where the rules of the locked Datumo version are.
     """
   end
 end
@@ -63,6 +65,7 @@ if Code.ensure_loaded?(Igniter) do
       |> aliases()
       |> rules(app, prefix)
       |> gitignore()
+      |> agents()
       # The model's DSL (`chapter`, `state_change`…) formats without parentheses.
       |> Igniter.Project.Formatter.import_dep(:datumo)
       |> Igniter.add_notice("""
@@ -203,6 +206,17 @@ if Code.ensure_loaded?(Igniter) do
         ~s|{\n  "datumo_events_lock": 1,\n  "events": {}\n}\n|,
         on_exists: :skip
       )
+    end
+
+    # What an agent may write, and where the locked version's rules are.
+    defp agents(igniter) do
+      Igniter.create_or_update_file(igniter, "AGENTS.md", Datumo.Agents.put(nil), fn source ->
+        Rewrite.Source.update(
+          source,
+          :content,
+          Datumo.Agents.put(Rewrite.Source.get(source, :content))
+        )
+      end)
     end
 
     defp gitignore(igniter) do

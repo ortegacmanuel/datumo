@@ -1,0 +1,128 @@
+# Datumo slices
+
+A slice is one step of the event model. It lives in
+`lib/<app>/slices/<slice>/`, its modules under `<App>.Slices.<Slice>`. The
+generators write every file. You write the leaves: the bodies that raise
+`Datumo.NotWritten`.
+
+## Events as a leaf sees them
+
+`apply_event/2` gets the event as the store returns it, a map with string
+keys:
+
+```elixir
+%{
+  "event_type" => "BookLent",
+  "event_tags" => ["book:b1"],
+  "event_data" => %{"loan_id" => "l1", "book_id" => "b1", "due_on" => "2026-01-15"}
+}
+```
+
+`"event_data"` is decoded JSON: its keys are strings, and a date or an instant
+is a string. Match on `"event_type"`; keep the generated catch-all clause
+(`def apply_event(state, _event), do: state`).
+
+A tag is `"<name>:<value>"`. A field `book_id` tagged in the event gives
+`"book:<value>"`: the `_id` suffix goes.
+
+## Queries
+
+`query/1` says which events to read: by type, and narrowed by tags. An event
+matches when it has one of the types and every tag.
+
+```elixir
+def query(%LendBook{book_id: book_id}) do
+  Datumo.Query.types(["BookAdded", "BookLent", "BookReturned"])
+  |> Datumo.Query.tags(["book:#{book_id}"])
+end
+```
+
+`next_query/1` (optional) is what else to read once the state is folded: the
+lot's plots can't be named before the lot is read. It returns the follow-up
+queries the state implies, or `nil`.
+
+## State change: a command, a decision, events
+
+Files: the command (`<command>.ex`), its events (`<event>.ex`), `decider.ex`,
+`scenarios.ex`.
+
+The decider (`use Datumo.StateChange`):
+
+- `query(command)`: the events this decision reads.
+- `initial_state()`, `apply_event(state, event)`: fold them into the state the
+  decision needs, no more.
+- `execute(command, state)`: the decision. `{:ok, [%Event{}, ...]}` with the
+  slice's event structs, or `{:error, reason}` with an atom the scenarios
+  name (`{:error, :book_already_lent}`).
+- `append_condition(command)` (optional): which concurrent events invalidate
+  the decision. It defaults to `query/1`, which is the safe value.
+
+The decision is made again if another append changed what it read: write it
+as a pure function of the command and the state.
+
+The command (`use Datumo.Command`) is an `embedded_schema`; every field is
+required unless it's in `optional:`. Two leaves may exist on it:
+
+- `generated(actor)`: when the command declares `generated: [...]`, the
+  fields the server fills (ids, instants, who's calling). This is where an id
+  or the time is made, never in the decider.
+
+  ```elixir
+  def generated(actor),
+    do: %{loan_id: Ecto.UUID.generate(), member_id: actor.user,
+          lent_at: DateTime.utc_now() |> DateTime.to_iso8601()}
+  ```
+
+- `changeset(params, generated)`: an override for validations the board
+  states (a closed list, a format). Keep `super/2`:
+
+  ```elixir
+  def changeset(params, generated),
+    do: super(params, generated) |> validate_inclusion(:unit, ~w(kg t))
+  ```
+
+## State view: events folded into what a screen shows
+
+Files: `read_model.ex`, `scenarios.ex`. No table: the view is computed on
+every read.
+
+The read model (`@behaviour Datumo.StateView`):
+
+- `query(args)`: the events to read, from the read's arguments.
+- `initial_state()`, `apply_event(state, event)`: the fold, one clause per
+  event the view reads.
+- `project(state, args)` (optional): what the caller gets. Without it, the
+  state is the view.
+- `scope(actor)` (optional): the arguments the caller's identity imposes
+  (only their own rows).
+- `visible?(view, actor)` (optional): for a view of one record read by id,
+  whether this actor may see it.
+- `args(params)` (optional): a web request's query params (string keys) as
+  the view's arguments.
+
+## Automation: a to-do view worked by a processor
+
+Files: `processor.ex`, the command and events, `decider.ex`, `scenarios.ex`.
+The to-do view is another slice: a state view whose rows are the work left.
+
+The processor (`use Datumo.Processor`):
+
+- `work(row)`: one row of the to-do view in, the command out
+  (`{:ok, %Command{}}` or `{:error, reason}`). Effects (an email, a call to
+  another system) happen here, before the command. Datumo decides the command
+  with the slice's decider and writes the events.
+- `todo_args()` (optional): the to-do view's arguments, read on every pass.
+- `key(row)` (optional): what tells two rows apart.
+- `pass()` and `work(row, pass)` (optional), instead of `work/1`: a costly
+  input every row of a pass shares.
+
+A row stays in the to-do view until an event takes it out: that event is the
+one the decider writes. A failure the business must see is a fact too: an
+event the decider writes, not an error.
+
+## Access
+
+A state change or a view is served by the transports (`Datumo.Web`,
+`Datumo.MCP`, the CLI) only when the model gives it `access <role>`. The app's
+identity module decides who holds a role (`allowed?/2`). An automation acts as
+`:system`. Access is in the model: change it with a person, not in a leaf.

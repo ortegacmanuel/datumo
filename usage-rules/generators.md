@@ -1,0 +1,69 @@
+# Datumo generators
+
+The generators change the model and write the files that follow from it.
+Everything that can be derived is generated; the leaves are left to write
+(`mix datumo.leaves`). A generator writes nothing when its checks fail, and
+says why.
+
+Fields are `name:type`, `:tag` marks a tag (`book_id:string:tag`). Types:
+`string`, `integer`, `float`, `boolean`, `decimal`, `date`, `time`,
+`utc_datetime`, `naive_datetime`, `map`, `array:type`.
+
+## New slices
+
+```sh
+mix datumo.gen.state_change "Lend book" --chapter "Lending" \
+  --command "LendBook loan_id:string book_id:string member_id:string" \
+  --event "BookLent loan_id:string book_id:string:tag member_id:string:tag" \
+  --access member
+
+mix datumo.gen.state_view "Loans" --chapter "Lending" \
+  --reads BookLent,BookReturned --access librarian
+
+mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
+  --processor "Reminder" --todo "Overdue loans" \
+  --command "SendReminder loan_id:string" \
+  --event "ReminderSent loan_id:string:tag sent_on:date"
+```
+
+- `--chapter` is created at the end of the model when it doesn't exist.
+- `--event` may be given more than once.
+- `--access <role>` makes a state change or a view served by the transports.
+  Without it, nothing serves the slice.
+- `--todo none` makes an automation that runs when the app starts.
+
+## Changing a slice
+
+```sh
+mix datumo.gen.event "Lend book" "LoanRefused book_id:string:tag reason:string"
+mix datumo.gen.fields LendBook due_on:date
+mix datumo.gen.reads "Loans" LoanRefused
+mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
+```
+
+- `gen.event`: a new event the slice produces. The decider isn't touched:
+  producing it is a leaf.
+- `gen.fields`: fields on a command or an event (by module name or event
+  type). A frozen event refuses.
+- `gen.reads`: an event a view reads, with a new `apply_event/2` leaf.
+- `gen.scenario`: a draft scenario.
+
+## A slice's life
+
+```sh
+mix datumo.deprecate "Lend book" --since 2026-12-11 --sunset 2027-03-01
+mix datumo.retire "Reserve book" --because dropped
+```
+
+- `deprecate`: the slice runs as before, marked deprecated.
+- `retire`: the slice becomes a tombstone in the model and its folder keeps
+  only its events' modules. `--because` (`fields`, `tags`, `meaning`,
+  `dropped`) says why its events are retired.
+
+## Reading the model
+
+- `mix datumo.leaves ["<slice>"] [--json]`: what's left to write.
+- `mix datumo.done "<slice>" [--since <commit>]`: whether a slice is done.
+- `mix datumo.check`: every slice, for CI.
+- `mix datumo.model --format json|html|mermaid`: the model as data.
+- `mix datumo.ide`: the model in the browser, verified against the code.

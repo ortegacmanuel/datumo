@@ -116,6 +116,24 @@ defmodule DatumoNewTest do
       end
     end
 
+    test "Datumo's block goes into Phoenix's AGENTS.md, inside its region" do
+      dir = tmp("phx_agents")
+
+      {_, 0} =
+        System.cmd(
+          "mix",
+          ~w(phx.new #{dir}/shelf --no-ecto --no-mailer --no-dashboard --no-install),
+          stderr_to_stdout: true
+        )
+
+      phoenix = File.read!(Path.join([dir, "shelf", "AGENTS.md"]))
+      agents = DatumoNew.put_agents(phoenix)
+
+      assert agents =~ "<!-- phoenix:elixir-start -->"
+      assert agents =~ ~r/<!-- datumo-end -->\n\n<!-- usage-rules-end -->\n*\z/
+      assert DatumoNew.put_agents(agents) == agents
+    end
+
     test "a patch that doesn't find its place says what" do
       a = assigns(phoenix: true, web: true, mcp: true, ci: true)
       {_, patch} = Enum.find(DatumoNew.phoenix_patches(a), &(elem(&1, 0) == "mix.exs"))
@@ -130,7 +148,8 @@ defmodule DatumoNewTest do
     for {name, flags} <- [
           phoenix: [],
           bare: ["--no-phoenix"],
-          none: ["--no-phoenix", "--no-web", "--no-mcp"]
+          none: ["--no-phoenix", "--no-web", "--no-mcp"],
+          no_agents: ["--no-agents"]
         ] do
       test "#{name}: compiles without warnings, and its tests, check and freeze pass" do
         dir = tmp(unquote(name))
@@ -141,14 +160,17 @@ defmodule DatumoNewTest do
         )
 
         app = Path.join(dir, "shelf")
+        agents? = "--no-agents" not in unquote(flags)
+        assert File.exists?(Path.join(app, "AGENTS.md")) == agents?
 
-        for args <- [
-              ~w(compile --warnings-as-errors),
-              ~w(test),
-              ~w(datumo.check),
-              ~w(datumo.freeze --check),
-              ~w(format --check-formatted)
-            ] do
+        for args <-
+              [
+                ~w(compile --warnings-as-errors),
+                ~w(test),
+                ~w(datumo.check),
+                ~w(datumo.freeze --check),
+                ~w(format --check-formatted)
+              ] ++ if(agents?, do: [~w(datumo.agents --check)], else: []) do
           {out, status} = System.cmd("mix", args, cd: app, stderr_to_stdout: true)
           assert status == 0, "mix #{Enum.join(args, " ")}:\n#{out}"
         end

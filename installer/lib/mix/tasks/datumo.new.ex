@@ -26,6 +26,10 @@ defmodule Mix.Tasks.Datumo.New do
     * `Datumo.MCP`, the model as MCP tools (`--no-mcp`).
     * CI: `mix test`, `mix datumo.check`, `mix datumo.freeze --check`
       (`--no-ci`).
+    * `AGENTS.md` with Datumo's block: what an agent may write (a slice's
+      leaves), and where the rules of the app's Datumo version are
+      (`deps/datumo/usage-rules.md`). With Phoenix, the block goes into the
+      `AGENTS.md` Phoenix writes. `--no-agents` leaves out both.
 
   Other options:
 
@@ -47,6 +51,7 @@ defmodule Mix.Tasks.Datumo.New do
     web: :boolean,
     mcp: :boolean,
     ci: :boolean,
+    agents: :boolean,
     install: :boolean,
     datumo_path: :string
   ]
@@ -57,8 +62,13 @@ defmodule Mix.Tasks.Datumo.New do
 
     path =
       case argv do
-        [path] -> path
-        _ -> Mix.raise("mix datumo.new PATH [--no-phoenix] [--no-web] [--no-mcp] [--no-ci]")
+        [path] ->
+          path
+
+        _ ->
+          Mix.raise(
+            "mix datumo.new PATH [--no-phoenix] [--no-web] [--no-mcp] [--no-ci] [--no-agents]"
+          )
       end
 
     app = opts[:app] || Path.basename(Path.expand(path))
@@ -87,11 +97,13 @@ defmodule Mix.Tasks.Datumo.New do
         web: Keyword.get(opts, :web, true),
         mcp: Keyword.get(opts, :mcp, true),
         ci: Keyword.get(opts, :ci, true),
+        agents: Keyword.get(opts, :agents, true),
         datumo_path: opts[:datumo_path]
       )
 
     if a.phoenix, do: phoenix!(path, a), else: write(path, DatumoNew.bare_files(a))
     write(path, DatumoNew.common_files(a))
+    if a.agents, do: agents(path)
 
     installed? =
       case Keyword.fetch(opts, :install) do
@@ -123,7 +135,8 @@ defmodule Mix.Tasks.Datumo.New do
 
     args =
       [path, "--app", a.app, "--module", a.mod] ++
-        ~w(--no-ecto --no-mailer --no-dashboard --no-install)
+        ~w(--no-ecto --no-mailer --no-dashboard --no-install) ++
+        if(a.agents, do: [], else: ["--no-agents-md"])
 
     case System.cmd("mix", ["phx.new" | args], stderr_to_stdout: true) do
       {_, 0} -> :ok
@@ -146,6 +159,14 @@ defmodule Mix.Tasks.Datumo.New do
           """)
       end
     end
+  end
+
+  # Into Phoenix's AGENTS.md, or a new one.
+  defp agents(root) do
+    full = Path.join(root, "AGENTS.md")
+    existing = if File.exists?(full), do: File.read!(full)
+    File.write!(full, DatumoNew.put_agents(existing))
+    Mix.shell().info([:green, if(existing, do: "* updating ", else: "* creating "), :reset, full])
   end
 
   defp write(root, files) do

@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.32"
+  @version "0.7.33"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -43,7 +43,9 @@ defmodule Datumo.MixProject do
   defp package do
     [
       licenses: ["MIT"],
-      links: %{"GitHub" => @source_url}
+      links: %{"GitHub" => @source_url},
+      files:
+        ~w(lib priv .formatter.exs mix.exs README.md LICENSE CHANGELOG.md usage-rules.md usage-rules)
     ]
   end
 
