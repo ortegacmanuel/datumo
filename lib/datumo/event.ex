@@ -26,16 +26,7 @@ defimpl Datumo.Event, for: Any do
   defmacro __deriving__(module, _struct, opts) do
     type = Keyword.fetch!(opts, :type)
 
-    tags =
-      for tag <- Keyword.get(opts, :tags, []) do
-        case tag do
-          {name, [_ | _] = path} ->
-            {to_string(name), path}
-
-          field when is_atom(field) ->
-            {field |> to_string() |> String.replace_suffix("_id", ""), [field]}
-        end
-      end
+    {:ok, tags} = Datumo.Event.Any.tag_paths(Keyword.get(opts, :tags, []))
 
     quote do
       defimpl Datumo.Event, for: unquote(module) do
@@ -58,6 +49,27 @@ defimpl Datumo.Event, for: Any do
   end
 
   def to_event(event), do: raise(Protocol.UndefinedError, protocol: Datumo.Event, value: event)
+
+  @doc false
+  # The tags as `@derive` (and the model's `event … tags:`) write them, as
+  # `{name, [field | path]}`: `:plot_id` → `{"plot", [:plot_id]}`.
+  def tag_paths(tags) when is_list(tags) do
+    paths =
+      for tag <- tags do
+        case tag do
+          {name, [_ | _] = path} when is_atom(name) or is_binary(name) -> {to_string(name), path}
+          field when is_atom(field) -> {tag_name(field), [field]}
+          _ -> :error
+        end
+      end
+
+    if :error in paths, do: :error, else: {:ok, paths}
+  end
+
+  def tag_paths(_tags), do: :error
+
+  @doc false
+  def tag_name(field), do: field |> to_string() |> String.replace_suffix("_id", "")
 
   @doc false
   def tags(event, specs) do

@@ -137,6 +137,33 @@ slice produces, an automation whose to-do list isn't a view of the model:
 each is a `CompileError` naming its chapter and slice. `mix datumo.model`
 prints it as JSON (or draws it: see below).
 
+### Fields
+
+A command and an event can say what they carry, and an event its tags:
+
+```elixir
+state_change "Lend book" do
+  command LendBook.LendBook,
+    fields: [loan_id: :string, book_id: :string, member_id: :string]
+
+  decider LendBook.Decider
+
+  event LendBook.BookLent,
+    fields: [loan_id: :string, book_id: :string, member_id: :string],
+    tags: [:book_id, :member_id]
+end
+```
+
+`event` adds the event to what the slice produces; `produces` still works for
+events declared elsewhere. Both are optional. Declared, the model is the
+truth and the code has to follow it: the command's schema fields and types,
+the event's struct keys and its `@derive {Datumo.Event, tags: …}`. A
+difference is a `CompileError`. The types are Ecto's (`:string`, `:integer`,
+`:float`, `:boolean`, `:decimal`, `:date`, `:time`, `:utc_datetime`,
+`:naive_datetime`, `:map`, `{:array, type}`); an event's struct has none, so
+for events only names are checked. A model with fields prints as JSON
+version 2.
+
 Datumo knows only its own model, not the tool you model in. A **reference
 model** (the same JSON) is what a translator writes from your modelling tool's
 board; the build kit below does it for eventmodelers.ai, and another kit could

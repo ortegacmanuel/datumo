@@ -8,6 +8,8 @@ locals_without_parens = [
   command: 2,
   decider: 1,
   produces: 1,
+  event: 1,
+  event: 2,
   read_model: 1,
   read_model: 2,
   reads: 1,

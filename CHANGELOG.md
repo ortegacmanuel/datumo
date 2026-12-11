@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.29 (2026-12-11)
+
+Fields in the model, the first step of phase F (generators). Nothing in your
+app has to change: a model without fields behaves and prints as before.
+
+- `command Module, fields: [book_id: :string, …]` and a new
+  `event Module, fields: […], tags: […]` inside a slice (it adds the event
+  to `produces`, which still works).
+- Declared fields and tags are the truth and the code must follow, checked
+  when the model compiles: a command's schema fields and their types (names
+  only for a plain struct), an event's struct keys, its `@derive
+  {Datumo.Event, tags: …}`. Unknown options, unknown types, fields that
+  aren't a keyword list and fields declared twice are errors too.
+- Types are Ecto's: `:string`, `:integer`, `:float`, `:boolean`,
+  `:decimal`, `:date`, `:time`, `:utc_datetime`, `:naive_datetime`, `:map`
+  and `{:array, type}`.
+- The model JSON: a model with fields is version 2 (`"fields"`: a list of
+  `{"name", "type"}`, arrays as `"array:string"`); one without stays version
+  1. `from_map/1` reads both, and refuses fields in a version 1 file.
+- `Datumo.Model.diff/2` compares fields when both the model and the
+  reference declare them.
+- `produces` adds to a slice's events instead of replacing them.
+- `.formatter.exs` exports `event`.
+
 ## 0.7.28 (2026-12-10)
 
 Deprecated and retired slices. Nothing in your app has to change: a slice

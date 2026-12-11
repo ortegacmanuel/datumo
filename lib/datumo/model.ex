@@ -9,9 +9,14 @@ defmodule Datumo.Model do
 
         chapter "Lending library" do
           state_change "Lend book" do
-            command LendBook.LendBook
+            command LendBook.LendBook,
+              fields: [loan_id: :string, book_id: :string, member_id: :string]
+
             decider LendBook.Decider
-            produces LendBook.BookLent
+
+            event LendBook.BookLent,
+              fields: [loan_id: :string, book_id: :string, member_id: :string],
+              tags: [:book_id, :member_id]
           end
 
           state_view "Catalogue" do
@@ -60,7 +65,21 @@ defmodule Datumo.Model do
       `expect` names events the slice produces, `given` events some slice
       produces (or `produced_elsewhere`), each name once;
     * each `retired` entry names an event no slice produces any more, and
-      why: `:fields`, `:tags`, `:meaning` or `:dropped`.
+      why: `:fields`, `:tags`, `:meaning` or `:dropped`;
+    * where the model declares a command's or an event's `fields` (and an
+      event's `tags`), the code has the same: the command's schema fields and
+      their types (names only for a plain struct), the event's struct keys,
+      the tags its `@derive {Datumo.Event, tags: …}` names. The model is the
+      truth; the code follows it.
+
+  ## Fields
+
+  Fields are optional, and so are an event's tags. Declared, they make the
+  model the whole description of a slice's data, which is what `mix
+  datumo.gen.*` writes code from. The types are Ecto's: `:string`,
+  `:integer`, `:float`, `:boolean`, `:decimal`, `:date`, `:time`,
+  `:utc_datetime`, `:naive_datetime`, `:map` and `{:array, type}`. An event's
+  struct has no types, so for events only the names are checked.
 
   ## The entry point
 
@@ -123,14 +142,16 @@ defmodule Datumo.Model do
     A model element bound to code: its name in the model and its module (`nil`
     in a reference model). An event also carries its `tags` (as
     `Datumo.Event` names them: `plot_id` → `"plot"`), unique and sorted; `nil` when not
-    known.
+    known. A command or an event may carry its `fields`, as the model declares
+    them (`[{name, type}]`, in order); `nil` when the model doesn't say.
     """
-    defstruct name: nil, module: nil, tags: nil
+    defstruct name: nil, module: nil, tags: nil, fields: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
             module: module() | nil,
-            tags: [String.t()] | nil
+            tags: [String.t()] | nil,
+            fields: [{atom(), Datumo.Model.field_type()}] | nil
           }
   end
 
@@ -181,6 +202,22 @@ defmodule Datumo.Model do
 
   @kinds [:state_change, :state_view, :automation]
 
+  @field_types [
+    :string,
+    :integer,
+    :float,
+    :boolean,
+    :decimal,
+    :date,
+    :time,
+    :utc_datetime,
+    :naive_datetime,
+    :map
+  ]
+
+  @typedoc "A field's type in the model: one of Ecto's, or `{:array, type}`."
+  @type field_type :: atom() | {:array, field_type()}
+
   @locals_without_parens [
     chapter: 2,
     state_change: 2,
@@ -190,6 +227,8 @@ defmodule Datumo.Model do
     command: 2,
     decider: 1,
     produces: 1,
+    event: 1,
+    event: 2,
     read_model: 1,
     read_model: 2,
     reads: 1,
@@ -249,6 +288,8 @@ defmodule Datumo.Model do
           command: 2,
           decider: 1,
           produces: 1,
+          event: 1,
+          event: 2,
           read_model: 1,
           read_model: 2,
           reads: 1,
@@ -307,14 +348,37 @@ defmodule Datumo.Model do
     end
   end
 
-  @doc "The slice's command struct. `name:` is its board title (default: the module's last segment)."
+  @doc """
+  The slice's command struct. `name:` is its board title (default: the
+  module's last segment); `fields:` its fields, in order
+  (`fields: [book_id: :string, due_on: :date]`), checked against the
+  command's schema.
+  """
   defmacro command(module, opts \\ []), do: put(:command, element(module, opts))
 
   @doc "The slice's decider (`use Datumo.StateChange`)."
   defmacro decider(module), do: put(:decider, module)
 
-  @doc "The event(s) the slice's command produces: a module or a list."
-  defmacro produces(modules), do: put(:produces, modules)
+  @doc """
+  The event(s) the slice's command produces: a module or a list. Adds to the
+  events declared with `event/2`.
+  """
+  defmacro produces(modules), do: add(:produces, quote(do: List.wrap(unquote(modules))))
+
+  @doc """
+  An event the slice produces, with its fields and tags; it adds the event to
+  `produces`:
+
+      event Slices.LendBook.BookLent,
+        fields: [loan_id: :string, book_id: :string, member_id: :string],
+        tags: [:book_id, :member_id]
+
+  Both options are optional. Given, they must match the event's struct and
+  its `@derive {Datumo.Event, tags: …}` (same syntax: `region: [:address,
+  "regionId"]` for a nested tag).
+  """
+  defmacro event(module, opts \\ []),
+    do: add(:produces, quote(do: [{:element, unquote(module), unquote(opts)}]))
 
   @doc "The slice's read model (`Datumo.StateView`). `name:` is its board title (default: the slice's)."
   defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
@@ -428,6 +492,15 @@ defmodule Datumo.Model do
         do: raise(ArgumentError, "#{unquote(key)} outside a slice")
 
       @datumo_slice Map.put(@datumo_slice, unquote(key), unquote(value))
+    end
+  end
+
+  defp add(key, list) do
+    quote do
+      unless @datumo_slice,
+        do: raise(ArgumentError, "#{unquote(key)} outside a slice")
+
+      @datumo_slice Map.update!(@datumo_slice, unquote(key), &(List.wrap(&1) ++ unquote(list)))
     end
   end
 
@@ -598,12 +671,12 @@ defmodule Datumo.Model do
 
   defp resolve(%Slice{} = slice) do
     {slice, p0} = resolve_status(slice)
-    {command, p1} = resolve_element(slice.command, :struct, nil)
+    {command, p1} = resolve_element(slice.command, :struct, nil, [:name, :fields])
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
-    {read_model, p4} = resolve_element(slice.read_model, Datumo.StateView, slice.name)
+    {read_model, p4} = resolve_element(slice.read_model, Datumo.StateView, slice.name, [:name])
     {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
-    {processor, p6} = resolve_element(slice.processor, :module, nil)
+    {processor, p6} = resolve_element(slice.processor, :module, nil, [:name])
 
     slice = %{
       slice
@@ -759,12 +832,101 @@ defmodule Datumo.Model do
     end)
   end
 
-  defp resolve_element(nil, _kind, _default), do: {nil, []}
+  defp resolve_element(nil, _kind, _default, _allowed), do: {nil, []}
 
-  defp resolve_element({:element, module, opts}, kind, default) do
+  defp resolve_element({:element, module, opts}, kind, default, allowed) do
     {module, problems} = resolve_module(module, kind)
+    {opts, option_problems} = options(module, opts, allowed)
+    {fields, field_problems} = declared_fields(module, opts)
     default = default || module |> Module.split() |> List.last()
-    {%Element{name: Keyword.get(opts, :name, default), module: module}, problems}
+
+    drift =
+      if problems == [] and fields != nil, do: field_drift(module, fields), else: []
+
+    {%Element{name: Keyword.get(opts, :name, default), module: module, fields: fields},
+     problems ++ option_problems ++ field_problems ++ drift}
+  end
+
+  defp options(module, opts, allowed) do
+    if Keyword.keyword?(opts) do
+      unknown = Keyword.keys(opts) -- allowed
+
+      {opts,
+       if(unknown != [],
+         do: ["#{inspect(module)}: unknown option(s) #{inspect(unknown)}"],
+         else: []
+       )}
+    else
+      {[], ["#{inspect(module)}: options are a keyword list, not #{inspect(opts)}"]}
+    end
+  end
+
+  defp declared_fields(module, opts) do
+    case Keyword.fetch(opts, :fields) do
+      :error ->
+        {nil, []}
+
+      {:ok, fields} ->
+        if Keyword.keyword?(fields) do
+          names = Keyword.keys(fields)
+
+          {fields,
+           for(
+             {name, type} <- fields,
+             not field_type?(type),
+             do:
+               "#{inspect(module)}: field #{name} has the type #{inspect(type)}; " <>
+                 "a field's type is one of #{inspect(@field_types)} or {:array, type}"
+           ) ++
+             for(
+               name <- Enum.uniq(names -- Enum.uniq(names)),
+               do: "#{inspect(module)}: field #{name} is declared twice"
+             )}
+        else
+          {nil,
+           [
+             "#{inspect(module)}: `fields:` is a keyword list (name: type), not #{inspect(fields)}"
+           ]}
+        end
+    end
+  end
+
+  defp field_type?({:array, type}), do: field_type?(type)
+  defp field_type?(type), do: type in @field_types
+
+  # The model's fields against the code's: names always, types where the code
+  # has them (an Ecto schema's; a plain struct has none).
+  defp field_drift(module, declared) do
+    code = code_fields(module)
+    model = Map.new(declared)
+    only_model = for {name, _} <- declared, not Map.has_key?(code, name), do: name
+    only_code = code |> Map.keys() |> Enum.reject(&Map.has_key?(model, &1)) |> Enum.sort()
+
+    types =
+      for {name, type} <- declared,
+          Map.has_key?(code, name),
+          code[name] != :any,
+          code[name] != type,
+          do: "#{name} is #{inspect(type)} in the model, #{inspect(code[name])} in the code"
+
+    parts =
+      if(only_model != [], do: ["only in the model: #{Enum.join(only_model, ", ")}"], else: []) ++
+        if(only_code != [], do: ["only in the code: #{Enum.join(only_code, ", ")}"], else: []) ++
+        types
+
+    if parts == [],
+      do: [],
+      else: [
+        "the fields of #{inspect(module)} differ from the model's: #{Enum.join(parts, "; ")}"
+      ]
+  end
+
+  defp code_fields(module) do
+    if Datumo.Exported.exported?(module, :__schema__, 1) do
+      Map.new(module.__schema__(:fields), &{&1, module.__schema__(:type, &1)})
+    else
+      module.__struct__() |> Map.from_struct() |> Map.new(fn {key, _} -> {key, :any} end)
+    end
   end
 
   defp resolve_module(nil, _kind), do: {nil, []}
@@ -793,10 +955,51 @@ defmodule Datumo.Model do
       else: ["#{inspect(module)} doesn't implement #{inspect(behaviour)}"]
   end
 
+  defp event_element({:element, module, opts}, problems) do
+    {element, found} = event_element(module, [])
+    {opts, option_problems} = options(module, opts, [:fields, :tags])
+    {fields, field_problems} = declared_fields(module, opts)
+    event? = found == [] and is_atom(module)
+
+    drift =
+      if(event? and fields != nil, do: field_drift(module, fields), else: []) ++
+        if(event? and Keyword.has_key?(opts, :tags),
+          do: tag_drift(module, Keyword.fetch!(opts, :tags)),
+          else: []
+        )
+
+    {%{element | fields: fields}, problems ++ found ++ option_problems ++ field_problems ++ drift}
+  end
+
   defp event_element(module, problems) do
     {name, problems} = event_name(module, problems)
     {%Element{name: name, module: module, tags: event_tags(module)}, problems}
   end
+
+  defp tag_drift(module, tags) do
+    case Datumo.Event.Any.tag_paths(tags) do
+      {:ok, paths} ->
+        code = Module.concat(Datumo.Event, module).spec().paths
+
+        if Enum.sort(paths) == Enum.sort(code),
+          do: [],
+          else: [
+            "the tags of #{inspect(module)} differ from the model's: " <>
+              "#{inspect(tags)} in the model, #{inspect(Enum.map(code, &derive_tag/1))} in the code"
+          ]
+
+      :error ->
+        ["#{inspect(module)}: `tags:` is a list of fields (or name: path), not #{inspect(tags)}"]
+    end
+  end
+
+  defp derive_tag({name, [field]} = tag) do
+    if Datumo.Event.Any.tag_name(field) == name, do: field, else: derive_tag_path(tag)
+  end
+
+  defp derive_tag(tag), do: derive_tag_path(tag)
+
+  defp derive_tag_path({name, path}), do: {String.to_atom(name), path}
 
   defp event_tags(module) when is_atom(module) do
     impl = Module.concat(Datumo.Event, module)
@@ -994,6 +1197,7 @@ defmodule Datumo.Model do
     ]
     |> Enum.reject(&is_nil/1)
     |> Kernel.++(tag_differences(c.produces, r.produces))
+    |> Kernel.++(field_differences([c.command | c.produces], [r.command | r.produces]))
     |> Kernel.++(scenario_differences(c.scenarios, r.scenarios))
   end
 
@@ -1040,6 +1244,19 @@ defmodule Datumo.Model do
             "#{inspect(tags |> Enum.uniq() |> Enum.sort())} in the reference"
   end
 
+  # Compared only when both sides declare them, like scenarios.
+  defp field_differences(code, reference) do
+    code = for %Element{fields: f} = e <- code, f != nil, into: %{}, do: {e.name, f}
+
+    for %Element{name: name, fields: fields} <- reference,
+        fields != nil,
+        Map.has_key?(code, name),
+        Enum.sort(fields) != Enum.sort(code[name]),
+        do:
+          "#{name}: fields #{inspect(code[name])} in the model, " <>
+            "#{inspect(fields)} in the reference"
+  end
+
   defp same(_what, value, value), do: nil
 
   defp same(what, code, reference),
@@ -1060,10 +1277,15 @@ defmodule Datumo.Model do
   @doc """
   The model as plain maps with string keys, ready for `Jason.encode!/1`.
   Modules are written as their names (`"Library.Slices.LendBook.Decider"`).
+
+  A model that declares fields is written as version 2: an element's
+  `"fields"` is a list of `{"name", "type"}` maps, in order, the type as a
+  string (`"string"`, `"array:string"`). One that doesn't is written as
+  version 1, exactly as before.
   """
   def to_map(%__MODULE__{} = model) do
     %{
-      "datumo_model" => 1,
+      "datumo_model" => if(fields?(model), do: 2, else: 1),
       "name" => model.name,
       "produced_elsewhere" => model.produced_elsewhere,
       "chapters" =>
@@ -1115,20 +1337,60 @@ defmodule Datumo.Model do
 
   defp element_to_map(nil), do: nil
 
-  defp element_to_map(%Element{name: name, module: module, tags: tags}),
-    do: %{"name" => name} |> put_some("module", module_name(module)) |> put_tags(tags)
+  defp element_to_map(%Element{name: name, module: module, tags: tags, fields: fields}),
+    do:
+      %{"name" => name}
+      |> put_some("module", module_name(module))
+      |> put_tags(tags)
+      |> put_known("fields", fields && Enum.map(fields, &field_to_map/1))
+
+  defp field_to_map({name, type}), do: %{"name" => to_string(name), "type" => type_name(type)}
+
+  defp type_name({:array, type}), do: "array:" <> type_name(type)
+  defp type_name(type), do: to_string(type)
+
+  defp type_from_name("array:" <> type), do: {:array, type_from_name(type)}
+
+  defp type_from_name(name) do
+    case Enum.find(@field_types, &(to_string(&1) == name)) do
+      nil -> raise ArgumentError, "unknown field type #{inspect(name)}"
+      type -> type
+    end
+  end
+
+  defp fields?(model) do
+    Enum.any?(all_slices(model), fn {_, s} ->
+      Enum.any?([s.command | s.produces], &(is_struct(&1, Element) and &1.fields != nil))
+    end)
+  end
 
   defp module_name(nil), do: nil
   defp module_name(module), do: inspect(module)
 
   @doc """
   The inverse of `to_map/1`. Raises `ArgumentError` on an unknown key, an
-  unknown slice type or a version other than 1, so a hand-edited file can't
-  drift silently. Modules come back as atoms; they aren't checked to exist.
+  unknown slice type or field type, or a version other than 1 or 2 (fields
+  only in 2), so a hand-edited file can't drift silently. Modules come back as
+  atoms; they aren't checked to exist.
   """
-  def from_map(%{"datumo_model" => 1} = map) do
+  def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
     known!(map, ~w(datumo_model name produced_elsewhere retired chapters), "the model")
+    model = model_from_map(map)
 
+    if version == 1 and fields?(model),
+      do: raise(ArgumentError, "fields need a version 2 model, this one says version 1")
+
+    model
+  end
+
+  def from_map(map),
+    do:
+      raise(
+        ArgumentError,
+        "not a Datumo model (version 1 or 2): #{inspect(Map.take(map, ["datumo_model"]))}"
+      )
+
+  defp model_from_map(map) do
     %__MODULE__{
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
@@ -1156,13 +1418,6 @@ defmodule Datumo.Model do
         end
     }
   end
-
-  def from_map(map),
-    do:
-      raise(
-        ArgumentError,
-        "not a Datumo model (version 1): #{inspect(Map.take(map, ["datumo_model"]))}"
-      )
 
   defp slice_from_map(map) do
     known!(
@@ -1216,8 +1471,19 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module tags), "an element")
-    %Element{name: map["name"], module: module_from_name(map["module"]), tags: map["tags"]}
+    known!(map, ~w(name module tags fields), "an element")
+
+    %Element{
+      name: map["name"],
+      module: module_from_name(map["module"]),
+      tags: map["tags"],
+      fields: map["fields"] && Enum.map(map["fields"], &field_from_map/1)
+    }
+  end
+
+  defp field_from_map(map) do
+    known!(map, ~w(name type), "a field")
+    {String.to_atom(map["name"]), type_from_name(map["type"])}
   end
 
   defp module_from_name(nil), do: nil
