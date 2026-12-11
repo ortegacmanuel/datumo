@@ -1,0 +1,406 @@
+defmodule Datumo.Gen.Edit do
+  @moduledoc """
+  Edits to files that exist: the model and a slice's generated modules. Each
+  takes a source and returns `{:ok, source}` or `{:error, message}`.
+
+  The source is parsed with its comments and printed back the way `mix
+  format` does, so an edit changes only what it's for: comments, leaves and
+  the rest of the file stay as they are. `locals_without_parens` is the
+  app's (its formatter's), so the DSL prints without parentheses.
+  """
+
+  @parse [
+    literal_encoder: &__MODULE__.encode/2,
+    token_metadata: true,
+    unescape: false,
+    columns: true
+  ]
+
+  @doc false
+  def encode(literal, meta), do: {:ok, {:__block__, meta, [literal]}}
+
+  @doc "Parses, applies `fun` to the AST (`{:ok, ast}` or `{:error, m}`), prints."
+  def edit(source, fun, locals_without_parens \\ []) do
+    with {:ok, ast, comments} <- parse(source),
+         {:ok, ast} <- fun.(ast) do
+      {:ok, print(ast, comments, locals_without_parens)}
+    end
+  end
+
+  defp parse(source) do
+    case Code.string_to_quoted_with_comments(source, @parse) do
+      {:ok, ast, comments} -> {:ok, ast, comments}
+      {:error, {meta, message, token}} -> {:error, "line #{meta[:line]}: #{message}#{token}"}
+    end
+  end
+
+  defp print(ast, comments, lwp) do
+    lwp = Datumo.Model.locals_without_parens() ++ [field: 2, field: 3] ++ lwp
+
+    ast
+    |> Code.quoted_to_algebra(comments: comments, escape: false, locals_without_parens: lwp)
+    |> Inspect.Algebra.format(98)
+    |> IO.iodata_to_binary()
+    |> Kernel.<>("\n")
+  end
+
+  @doc "A snippet of code as a node, encoded as the parsed source is."
+  def quoted(snippet) do
+    {:ok, ast} = Code.string_to_quoted(snippet, Keyword.delete(@parse, :columns))
+    ast
+  end
+
+  defp lit({:__block__, _, [value]}), do: value
+  defp lit(value), do: value
+
+  defp statements({:__block__, _, list}) when is_list(list) and length(list) != 1, do: list
+  defp statements({:__block__, _, [one]} = node) when not is_tuple(one), do: [node]
+  defp statements({:__block__, _, [one]}), do: [one]
+  defp statements(nil), do: []
+  defp statements(node), do: [node]
+
+  defp block([one]), do: one
+  defp block(list), do: {:__block__, [], list}
+
+  defp do_body([{key, body}]) do
+    if lit(key) == :do, do: {:ok, key, body}, else: :error
+  end
+
+  defp do_body(_), do: :error
+
+  ## The model
+
+  @kinds [:state_change, :state_view, :automation]
+
+  @doc "Applies `fun` to the statements of the slice called `title`."
+  def update_slice(ast, title, fun) do
+    {ast, found} =
+      Macro.prewalk(ast, :none, fn
+        {kind, meta, [name, opts]} = node, :none when kind in @kinds ->
+          with true <- lit(name) == title,
+               {:ok, key, body} <- do_body(opts) do
+            case fun.(statements(body)) do
+              {:ok, list} -> {{kind, meta, [name, [{key, block(list)}]]}, :ok}
+              {:error, _} = error -> {node, error}
+            end
+          else
+            _ -> {node, :none}
+          end
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    case found do
+      :ok -> {:ok, ast}
+      :none -> {:error, "no slice #{inspect(title)} in the model's source"}
+      error -> error
+    end
+  end
+
+  @doc "Applies `fun` to the top-level statements of the module named `module`."
+  def update_module(ast, module, fun) do
+    {ast, found} =
+      Macro.prewalk(ast, :none, fn
+        {:defmodule, meta, [{:__aliases__, _, parts} = name, opts]} = node, :none ->
+          with true <- Module.concat(parts) == module,
+               {:ok, key, body} <- do_body(opts) do
+            case fun.(statements(body)) do
+              {:ok, list} -> {{:defmodule, meta, [name, [{key, block(list)}]]}, :ok}
+              {:error, _} = error -> {node, error}
+            end
+          else
+            _ -> {node, :none}
+          end
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    case found do
+      :ok -> {:ok, ast}
+      :none -> {:error, "no module #{inspect(module)} in the source"}
+      error -> error
+    end
+  end
+
+  @doc "The model with `statement` added to the slice, after its `after` statements."
+  def add_to_slice(source, title, statement, after_words, lwp \\ []) do
+    edit(
+      source,
+      &update_slice(&1, title, fn list ->
+        {:ok, insert_after(list, after_words, quoted(statement))}
+      end),
+      lwp
+    )
+  end
+
+  defp insert_after(list, words, node) do
+    index =
+      list
+      |> Enum.with_index()
+      |> Enum.filter(fn {s, _} -> word(s) in words end)
+      |> List.last()
+
+    case index do
+      nil -> list ++ [node]
+      {_, i} -> List.insert_at(list, i + 1, node)
+    end
+  end
+
+  defp word({w, _, args}) when is_atom(w) and is_list(args), do: w
+  defp word(_), do: nil
+
+  @doc """
+  The model with the `fields:` (and `tags:`, unless `nil`) of the slice's
+  command or event whose module ends in `name` replaced.
+  """
+  def set_element(source, title, element, name, fields, tags, lwp \\ []) do
+    edit(
+      source,
+      &update_slice(&1, title, fn list ->
+        {list, found} =
+          Enum.map_reduce(list, false, fn
+            {^element, meta, [alias_node, opts]} = s, false ->
+              if last(alias_node) == name,
+                do:
+                  {{element, meta,
+                    [
+                      alias_node,
+                      put_opts(opts, fields: fields_text(fields), tags: tags && inspect(tags))
+                    ]}, true},
+                else: {s, false}
+
+            {^element, meta, [alias_node]} = s, false ->
+              if last(alias_node) == name,
+                do:
+                  {{element, meta,
+                    [
+                      alias_node,
+                      put_opts([], fields: fields_text(fields), tags: tags && inspect(tags))
+                    ]}, true},
+                else: {s, false}
+
+            s, found ->
+              {s, found}
+          end)
+
+        if found,
+          do: {:ok, list},
+          else:
+            {:error,
+             "the slice #{inspect(title)} has no #{element} #{name} in the model's source"}
+      end),
+      lwp
+    )
+  end
+
+  defp last({:__aliases__, _, parts}), do: parts |> List.last() |> to_string()
+  defp last(_), do: nil
+
+  defp fields_text(fields),
+    do: "[#{Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end)}]"
+
+  # Replaces or adds keyword options, keeping the others where they are.
+  defp put_opts(opts, values) do
+    opts = if is_list(opts), do: opts, else: lit(opts)
+
+    Enum.reduce(values, opts, fn
+      {_key, nil}, acc ->
+        acc
+
+      {key, text}, acc ->
+        [{k, v}] = quoted("x(#{key}: #{text})") |> elem(2) |> hd()
+
+        case Enum.find_index(acc, fn {k2, _} -> lit(k2) == key end) do
+          nil -> acc ++ [{k, v}]
+          i -> List.replace_at(acc, i, {elem(Enum.at(acc, i), 0), v})
+        end
+    end)
+  end
+
+  @doc "The model with `ref` added to the reads of the view `title`."
+  def add_read(source, title, ref, lwp \\ []) do
+    edit(
+      source,
+      &update_slice(&1, title, fn list ->
+        case Enum.split_with(list, fn s -> word(s) == :reads end) do
+          {[{:reads, meta, [items]}], _} ->
+            items = List.wrap(lit(items)) ++ [quoted(ref)]
+
+            {:ok,
+             Enum.map(list, fn
+               {:reads, _, _} -> {:reads, meta, [{:__block__, [], [items]}]}
+               s -> s
+             end)}
+
+          _ ->
+            {:error, "the view #{inspect(title)} has no `reads` in the model's source"}
+        end
+      end),
+      lwp
+    )
+  end
+
+  @doc "The model with the slice's `status` replaced by `statement` (`nil` removes it)."
+  def set_status(source, title, statement, lwp \\ []) do
+    edit(
+      source,
+      &update_slice(&1, title, fn list ->
+        list = Enum.reject(list, fn s -> word(s) == :status end)
+        {:ok, if(statement, do: list ++ [quoted(statement)], else: list)}
+      end),
+      lwp
+    )
+  end
+
+  @doc """
+  The model with the slice a tombstone: its events (`event`, `produces`) and
+  `statement` (its `status :retired`), nothing else; and `retired` lines added
+  at the end of the model.
+  """
+  def tombstone(source, title, statement, retired, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        with {:ok, ast} <-
+               update_slice(ast, title, fn list ->
+                 {:ok,
+                  Enum.filter(list, fn s -> word(s) in [:event, :produces] end) ++
+                    [quoted(statement)]}
+               end) do
+          add_to_model(ast, retired)
+        end
+      end,
+      lwp
+    )
+  end
+
+  defp add_to_model(ast, []), do: {:ok, ast}
+
+  defp add_to_model({:defmodule, _, [{:__aliases__, _, parts} | _]} = ast, lines) do
+    update_module(ast, Module.concat(parts), fn list ->
+      {:ok, list ++ Enum.map(lines, &quoted/1)}
+    end)
+  end
+
+  defp add_to_model(_ast, _lines), do: {:error, "the model's source isn't one `defmodule`"}
+
+  ## Generated modules
+
+  @doc "A command's source with fields added to its `embedded_schema`."
+  def add_schema_fields(source, module, fields, lwp \\ []) do
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        {list, found} =
+          Enum.map_reduce(list, false, fn
+            {:embedded_schema, meta, [opts]}, false ->
+              {:ok, key, body} = do_body(opts)
+              added = for {n, t} <- fields, do: quoted("field :#{n}, #{inspect(t)}")
+              {{:embedded_schema, meta, [[{key, block(statements(body) ++ added)}]]}, true}
+
+            s, found ->
+              {s, found}
+          end)
+
+        if found, do: {:ok, list}, else: {:error, "#{inspect(module)} has no `embedded_schema`"}
+      end),
+      lwp
+    )
+  end
+
+  @doc "An event's source with `defstruct` and `@derive` as given."
+  def set_event(source, module, type, keys, tags, lwp \\ []) do
+    derive = if tags == [], do: "", else: ", tags: #{inspect(tags)}"
+
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        {:ok,
+         Enum.map(list, fn
+           {:defstruct, _, _} ->
+             quoted("defstruct #{inspect(keys)}")
+
+           {:@, _, [{:derive, _, _}]} ->
+             quoted("@derive {Datumo.Event, type: #{inspect(type)}#{derive}}")
+
+           s ->
+             s
+         end)}
+      end),
+      lwp
+    )
+  end
+
+  @doc """
+  A read model's source with an `apply_event/2` clause for `type` that
+  raises `Datumo.NotWritten`, before its catch-all clause when it has one.
+  """
+  def add_apply_event(source, module, title, type, lwp \\ []) do
+    clause =
+      quoted("""
+      def apply_event(_state, %{"event_type" => #{inspect(type)}}),
+        do: raise(Datumo.NotWritten, "#{title}: apply_event/2 for #{type}")
+      """)
+
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        catch_all =
+          Enum.find_index(list, fn
+            {:def, _, [{:apply_event, _, [_, {var, _, ctx}]} | _]}
+            when is_atom(var) and is_atom(ctx) ->
+              true
+
+            _ ->
+              false
+          end)
+
+        {:ok, if(catch_all, do: List.insert_at(list, catch_all, clause), else: list ++ [clause])}
+      end),
+      lwp
+    )
+  end
+
+  @doc "A scenarios module's source with `scenario` (code) added at the end."
+  def add_scenario(source, module, scenario, lwp \\ []) do
+    edit(
+      source,
+      &update_module(&1, module, fn list -> {:ok, list ++ [quoted(scenario)]} end),
+      lwp
+    )
+  end
+
+  @doc "A source with `alias` lines added after the module's last alias, unless there."
+  def add_aliases(source, module, modules, lwp \\ []) do
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        present =
+          for {:alias, _, [{:__aliases__, _, parts} | _]} <- list, do: Module.concat(parts)
+
+        new = for m <- modules, Module.concat([m]) not in present, do: quoted("alias #{m}")
+        {:ok, insert_many_after(list, :alias, new)}
+      end),
+      lwp
+    )
+  end
+
+  defp insert_many_after(list, _word, []), do: list
+
+  defp insert_many_after(list, word, nodes) do
+    case list
+         |> Enum.with_index()
+         |> Enum.filter(fn {s, _} -> word(s) == word end)
+         |> List.last() do
+      nil ->
+        {uses, rest} = Enum.split_while(list, fn s -> word(s) == :use end)
+        uses ++ nodes ++ rest
+
+      {_, i} ->
+        {before, rest} = Enum.split(list, i + 1)
+        before ++ nodes ++ rest
+    end
+  end
+end

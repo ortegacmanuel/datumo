@@ -30,7 +30,14 @@ locals_without_parens = [
 ]
 
 [
-  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"],
+  # test/fixtures/gen holds the generators' output as an app formats it (Ecto's
+  # `field` without parentheses): not formatted with these rules.
+  inputs: [
+    "{mix,.formatter}.exs",
+    "{config,lib}/**/*.{ex,exs}",
+    "test/*.exs",
+    "test/{datumo,mix,support}/**/*.{ex,exs}"
+  ],
   locals_without_parens: locals_without_parens,
   export: [locals_without_parens: locals_without_parens]
 ]

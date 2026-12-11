@@ -241,7 +241,8 @@ defmodule Datumo.Gen do
 
   defp default_exists?(path), do: File.exists?(path)
 
-  defp known_types(model) do
+  @doc false
+  def known_types(model) do
     MapSet.new(
       for({_, s} <- Model.all_slices(model), e <- s.produces, do: e.name) ++
         model.produced_elsewhere ++ Enum.map(model.retired, & &1.type)
@@ -443,6 +444,9 @@ defmodule Datumo.Gen do
         expect {:ok, [#{Enum.join(events, ", ")}]}
     """
   end
+
+  @doc false
+  def example_values(fields, side), do: values(fields, side)
 
   defp values(fields, side) do
     fields

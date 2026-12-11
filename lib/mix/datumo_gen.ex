@@ -16,7 +16,53 @@ defmodule Mix.DatumoGen do
         {:error, message} -> Mix.raise(message)
       end
 
-    %{config: config, model: model, model_file: model_file, app: to_string(config.app)}
+    lock = Datumo.Rules.path(config, config.freeze_lock)
+    frozen = (Datumo.Freeze.read(lock) || %{}) |> Map.keys() |> MapSet.new()
+    {_, formatter_opts} = Mix.Tasks.Format.formatter_for_file(model_file)
+
+    %{
+      config: config,
+      model: model,
+      model_file: model_file,
+      app: to_string(config.app),
+      namespace: config.namespace,
+      frozen: frozen,
+      lwp: Keyword.get(formatter_opts, :locals_without_parens, [])
+    }
+  end
+
+  @doc false
+  # Applies a change's ops (`Datumo.Gen.Change`), formatted, then compiles.
+  def apply_change({:error, problems}, _next) do
+    Mix.raise("nothing changed:\n" <> Enum.map_join(problems, "\n", &"  * #{&1}"))
+  end
+
+  def apply_change({:ok, ops}, next) do
+    for op <- ops do
+      case op do
+        {:write, path, source} ->
+          verb = if File.exists?(path), do: "* updating ", else: "* creating "
+          File.mkdir_p!(Path.dirname(path))
+          File.write!(path, format(path, source))
+          Mix.shell().info([:green, verb, :reset, path])
+
+        {:delete, path} ->
+          File.rm!(path)
+          Mix.shell().info([:red, "* deleting ", :reset, path])
+      end
+    end
+
+    Mix.Task.rerun("compile")
+    if next, do: Mix.shell().info("\n" <> next)
+  end
+
+  def date!(nil, _flag), do: nil
+
+  def date!(string, flag) do
+    case Date.from_iso8601(string) do
+      {:ok, date} -> date
+      _ -> Mix.raise("--#{flag} is a date: 2026-12-11")
+    end
   end
 
   def common(ctx, opts) do
@@ -81,7 +127,7 @@ defmodule Mix.DatumoGen do
     """)
   end
 
-  defp format(path, source) do
+  def format(path, source) do
     {formatter, _opts} = Mix.Tasks.Format.formatter_for_file(path)
     formatter.(source)
   end

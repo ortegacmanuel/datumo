@@ -312,6 +312,23 @@ files in `lib/<app>/slices/<slice>/`: the command, the events, the decider
    fails if anything outside the slice's folder changed, or the model, or
    the scenarios: those are a person's.
 
+A slice that exists changes through generators too, so its shape stays the
+model's:
+
+```
+mix datumo.gen.event "Lend book" "LoanRefused book_id:string:tag reason:string"
+mix datumo.gen.fields LendBook due_on:date      # a frozen event refuses
+mix datumo.gen.reads "Loans" LoanRefused        # and a new apply_event leaf
+mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
+mix datumo.deprecate "Lend book" --sunset 2027-03-01
+mix datumo.retire "Reserve book" --because dropped
+```
+
+They edit the model and the slice's modules in place, keeping comments and
+leaves, and change nothing when something doesn't hold. `retire` makes the
+slice a tombstone, declares the events nothing else produces `retired`, and
+deletes the slice's files but its events'.
+
 `mix datumo.check` does the same for every slice, for CI. Slices whose
 fields the model doesn't declare (written before the generators) are listed,
 not checked. The generators never overwrite a file: a slice, an event type or

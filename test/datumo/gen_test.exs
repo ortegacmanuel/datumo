@@ -349,6 +349,52 @@ defmodule Datumo.GenTest do
     assert error.description =~ "the only one is `draft: true`"
   end
 
+  describe "golden files" do
+    # The generators' output, as reviewed. A change to a template shows here:
+    # update test/fixtures/gen when it's meant.
+    @golden "test/fixtures/gen"
+
+    defp golden_specs do
+      {:ok, cmd} = Gen.parse_element("LendBook loan_id:string book_id:string due_on:date")
+      {:ok, ev} = Gen.parse_element("BookLent loan_id:string book_id:string:tag due_on:date")
+      {:ok, remind} = Gen.parse_element("SendReminder loan_id:string")
+      {:ok, sent} = Gen.parse_element("ReminderSent loan_id:string:tag")
+      opts = [app: "golden", namespace: "Golden", chapter: "Lending"]
+
+      [
+        Gen.state_change("Lend book", opts ++ [command: cmd, events: [ev], access: :member]),
+        Gen.state_view(
+          "Loans",
+          opts ++
+            [
+              reads: [
+                %{type: "BookLent", module: "Golden.Slices.LendBook.BookLent", fields: ev.fields}
+              ]
+            ]
+        ),
+        Gen.automation(
+          "Remind loans",
+          opts ++
+            [processor_name: "Reminder", todo: "Loans", command: remind, events: [sent]]
+        )
+      ]
+    end
+
+    defp formatted(source), do: IO.iodata_to_binary(Code.format_string!(source, @format))
+
+    test "each file is as reviewed" do
+      for spec <- golden_specs(), {path, source} <- Gen.files(spec) do
+        golden = Path.join(@golden, String.replace_prefix(path, "lib/golden/slices/", ""))
+        assert formatted(source) == formatted(File.read!(golden)), "#{golden} differs"
+      end
+    end
+
+    test "the model entries are as reviewed" do
+      entries = Enum.map_join(golden_specs(), "\n", &Gen.model_entry(&1, "Slices."))
+      assert formatted(entries) == formatted(File.read!(Path.join(@golden, "model_entries.exs")))
+    end
+  end
+
   test "insert/3 adds to an existing chapter, keeping the rest of the file" do
     source = """
     defmodule App.Model do

@@ -11,7 +11,8 @@ defmodule Datumo.Gen.Shape do
       of `use`;
     * the leaves: a decider's, a read model's and a processor's callbacks
       (`query`, `apply_event`, `execute`, `work`…), and a command's
-      `changeset` (its validations).
+      `changeset` (its validations) and `generated/1` (the fields the server
+      fills).
 
   What's left must be equal: a command's `embedded_schema`, an event's
   `@derive` and `defstruct`, a decider's `use Datumo.StateChange`, and no
@@ -23,7 +24,7 @@ defmodule Datumo.Gen.Shape do
     decider: ~w(query next_query append_condition initial_state apply_event execute)a,
     read_model: ~w(query next_query initial_state apply_event project scope args visible?)a,
     processor: ~w(work pass todo_args key)a,
-    command: [:changeset],
+    command: [:changeset, :generated],
     event: []
   }
 

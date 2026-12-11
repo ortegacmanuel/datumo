@@ -1,0 +1,242 @@
+defmodule Datumo.GenChangeTest do
+  # Compiles generated apps into the VM: not async, modules are redefined.
+  use ExUnit.Case, async: false
+
+  alias Datumo.Gen
+  alias Datumo.Gen.{Change, Status}
+  alias Datumo.Model
+
+  @format [locals_without_parens: Datumo.Model.locals_without_parens() ++ [field: 2]]
+
+  setup do
+    Code.put_compiler_option(:ignore_module_conflict, true)
+    on_exit(fn -> Code.put_compiler_option(:ignore_module_conflict, false) end)
+
+    n = System.unique_integer([:positive])
+    root = Path.join(System.tmp_dir!(), "datumo_gen_change_#{n}")
+    File.rm_rf!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    namespace = "ChangeApp#{n}"
+    app = "change_app#{n}"
+    model_file = Path.join(root, "lib/#{app}/model.ex")
+    File.mkdir_p!(Path.dirname(model_file))
+
+    File.write!(model_file, """
+    defmodule #{namespace}.Model do
+      use Datumo.Model, name: "Change"
+
+      alias #{namespace}.Slices
+
+      # Lending, as the board has it.
+      chapter "Lending" do
+      end
+    end
+    """)
+
+    ctx = %{
+      root: root,
+      app: app,
+      namespace: namespace,
+      model_file: model_file,
+      frozen: MapSet.new(),
+      lwp: []
+    }
+
+    {:ok, command} = Gen.parse_element("LendBook loan_id:string book_id:string")
+    {:ok, lent} = Gen.parse_element("BookLent loan_id:string book_id:string:tag")
+    opts = [app: app, namespace: namespace, chapter: "Lending"]
+    generate(ctx, Gen.state_change("Lend book", opts ++ [command: command, events: [lent]]))
+
+    model = compile(ctx)
+    [lent] = slice!(model, "Lend book").produces
+
+    generate(
+      ctx,
+      Gen.state_view("Loans",
+        app: app,
+        namespace: namespace,
+        chapter: "Lending",
+        reads: [%{type: "BookLent", module: inspect(lent.module), fields: lent.fields}]
+      )
+    )
+
+    {:ok, Map.put(ctx, :model, compile(ctx))}
+  end
+
+  defp generate(ctx, spec) do
+    for {path, source} <- Gen.files(spec), do: write(Path.join(ctx.root, path), source)
+    model = File.read!(ctx.model_file)
+
+    {:ok, model} =
+      Gen.insert(model, spec.chapter, Gen.model_entry(spec, Gen.prefix(model, ctx.namespace)))
+
+    write(ctx.model_file, model)
+  end
+
+  defp write(file, source) do
+    File.mkdir_p!(Path.dirname(file))
+    File.write!(file, IO.iodata_to_binary(Code.format_string!(source, @format)) <> "\n")
+  end
+
+  defp compile(ctx) do
+    for {module, _} <- :code.all_loaded(),
+        String.starts_with?(Atom.to_string(module), "Elixir.#{ctx.namespace}.") do
+      :code.purge(module)
+      :code.delete(module)
+    end
+
+    files = Path.wildcard(Path.join(ctx.root, "lib/**/*.ex"))
+
+    {{:ok, _, _}, _io} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Kernel.ParallelCompiler.compile(files, return_diagnostics: true)
+      end)
+
+    Module.concat([ctx.namespace, "Model"]).__datumo_model__()
+  end
+
+  # Applies a change, compiles, returns the new model.
+  defp change!(ctx, {:ok, ops}) do
+    for op <- ops do
+      case op do
+        {:write, path, source} -> write(path, source)
+        {:delete, path} -> File.rm!(path)
+      end
+    end
+
+    compile(ctx)
+  end
+
+  defp slice!(model, name) do
+    {_, s} = Enum.find(Model.all_slices(model), fn {_, s} -> s.name == name end)
+    s
+  end
+
+  defp folder(ctx, name), do: Path.join(ctx.root, "lib/#{ctx.app}/slices/#{name}")
+
+  test "an event: in the model and its module; the decider isn't touched", ctx do
+    decider = File.read!(Path.join(folder(ctx, "lend_book"), "decider.ex"))
+    {:ok, refused} = Gen.parse_element("LoanRefused book_id:string:tag reason:string")
+    model = change!(ctx, Change.add_event(ctx, "Lend book", refused))
+
+    assert [
+             %{name: "BookLent"},
+             %{name: "LoanRefused", fields: [book_id: :string, reason: :string]}
+           ] =
+             slice!(model, "Lend book").produces
+
+    assert File.read!(Path.join(folder(ctx, "lend_book"), "loan_refused.ex")) =~
+             ~s|@derive {Datumo.Event, type: "LoanRefused", tags: [:book_id]}|
+
+    assert File.read!(Path.join(folder(ctx, "lend_book"), "decider.ex")) == decider
+    assert File.read!(ctx.model_file) =~ "# Lending, as the board has it."
+    assert Status.shape(slice!(model, "Lend book")) == []
+
+    assert {:error, ["the event type LoanRefused exists in the model"]} =
+             Change.add_event(%{ctx | model: model}, "Lend book", refused)
+
+    assert {:error, ["Loans is a state view: it has no command to produce events"]} =
+             Change.add_event(%{ctx | model: model}, "Loans", refused)
+  end
+
+  test "fields: a command's schema, an event's struct and tags", ctx do
+    model = change!(ctx, Change.add_fields(ctx, "LendBook", [due_on: :date], []))
+
+    assert slice!(model, "Lend book").command.fields == [
+             loan_id: :string,
+             book_id: :string,
+             due_on: :date
+           ]
+
+    ctx = %{ctx | model: model}
+    model = change!(ctx, Change.add_fields(ctx, "BookLent", [member_id: :string], [:member_id]))
+    [lent] = slice!(model, "Lend book").produces
+    assert lent.fields == [loan_id: :string, book_id: :string, member_id: :string]
+    assert lent.tags == ["book", "member"]
+    assert Status.shape(slice!(model, "Lend book")) == []
+
+    ctx = %{ctx | model: model}
+
+    assert {:error, ["LendBook has due_on already" <> _]} =
+             Change.add_fields(ctx, "LendBook", [due_on: :date], [])
+             |> then(fn {:error, [m]} ->
+               {:error, [String.replace(m, ~r/^\S+\.LendBook/, "LendBook")]}
+             end)
+
+    frozen = %{ctx | frozen: MapSet.new(["BookLent"])}
+    assert {:error, [message]} = Change.add_fields(frozen, "BookLent", [note: :string], [])
+    assert message =~ "BookLent is frozen (deployed)"
+  end
+
+  test "a read: in the model, and a new leaf before the catch-all", ctx do
+    {:ok, refused} = Gen.parse_element("LoanRefused book_id:string:tag")
+    model = change!(ctx, Change.add_event(ctx, "Lend book", refused))
+    ctx = %{ctx | model: model}
+    model = change!(ctx, Change.add_read(ctx, "Loans", "LoanRefused"))
+
+    assert slice!(model, "Loans").reads == ["BookLent", "LoanRefused"]
+    source = File.read!(Path.join(folder(ctx, "loans"), "read_model.ex"))
+    [before, _] = String.split(source, "def apply_event(state, _event)")
+    assert before =~ ~s|"LoanRefused"|
+
+    loans = slice!(model, "Loans")
+    assert Enum.count(Status.unwritten(loans), &(&1.function == :apply_event)) == 1
+    assert {:error, [_]} = Change.add_read(%{ctx | model: model}, "Loans", "LoanRefused")
+
+    assert {:error, ["no slice of the model produces Nope"]} =
+             Change.add_read(ctx, "Loans", "Nope")
+  end
+
+  test "a scenario: a draft with the command's example values", ctx do
+    model = change!(ctx, Change.add_scenario(ctx, "Lend book", "A lent book can't be lent again"))
+
+    assert ["Happy path", "A lent book can't be lent again"] =
+             Enum.map(slice!(model, "Lend book").scenarios, & &1.name)
+
+    assert Enum.all?(slice!(model, "Lend book").scenarios, & &1.draft)
+
+    assert File.read!(Path.join(folder(ctx, "lend_book"), "scenarios.ex")) =~
+             ~s|decide %LendBook{loan_id: "loan_id-1", book_id: "book_id-1"}|
+
+    model =
+      change!(
+        %{ctx | model: model},
+        Change.add_scenario(%{ctx | model: model}, "Loans", "Nothing lent")
+      )
+
+    assert Enum.map(slice!(model, "Loans").scenarios, & &1.name) == ["Happy path", "Nothing lent"]
+  end
+
+  test "deprecate: status and dates; again replaces them", ctx do
+    model = change!(ctx, Change.deprecate(ctx, "Lend book", ~D[2026-12-11], ~D[2027-03-01]))
+    s = slice!(model, "Lend book")
+    assert {s.status, s.since, s.sunset} == {:deprecated, ~D[2026-12-11], ~D[2027-03-01]}
+
+    model =
+      change!(
+        %{ctx | model: model},
+        Change.deprecate(%{ctx | model: model}, "Lend book", ~D[2026-12-12], nil)
+      )
+
+    s = slice!(model, "Lend book")
+    assert {s.since, s.sunset} == {~D[2026-12-12], nil}
+
+    assert {:error, ["--sunset comes before --since"]} =
+             Change.deprecate(ctx, "Loans", ~D[2027-01-01], ~D[2026-01-01])
+  end
+
+  test "retire: a tombstone, its events kept and declared, its other files deleted", ctx do
+    assert {:error, [message]} = Change.retire(ctx, "Lend book", ~D[2026-12-11], nil)
+    assert message =~ "BookLent: no live slice will produce it"
+
+    # The view reads BookLent: it keeps reading it, as a retired event.
+    model = change!(ctx, Change.retire(ctx, "Lend book", ~D[2026-12-11], :dropped))
+    s = slice!(model, "Lend book")
+    assert s.status == :retired
+    assert [%{name: "BookLent"}] = s.produces
+    assert [%{type: "BookLent", because: :dropped}] = model.retired
+    assert Enum.sort(File.ls!(folder(ctx, "lend_book"))) == ["book_lent.ex"]
+    assert slice!(model, "Loans").reads == ["BookLent"]
+  end
+end

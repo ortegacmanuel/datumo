@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.31 (2026-12-11)
+
+Changing a slice that exists, through generators. Nothing in your app has to
+change.
+
+- `mix datumo.gen.event "Lend book" "LoanRefused …"`: another event a state
+  change or an automation produces, in the model and its module.
+- `mix datumo.gen.fields LendBook due_on:date`: fields for a command (its
+  `embedded_schema`) or an event (its `defstruct`, and `@derive` for `:tag`
+  fields), in the model too. A frozen event refuses: a new fact is a new
+  event type.
+- `mix datumo.gen.reads "Loans" LoanRefused`: another event a view reads, with
+  an `apply_event/2` clause for it that raises `Datumo.NotWritten`.
+- `mix datumo.gen.scenario "Lend book" "…"`: a draft scenario with the
+  command's example values, to write.
+- `mix datumo.deprecate` writes `status :deprecated` (dates); `mix
+  datumo.retire` makes the slice a tombstone, declares `retired` the events
+  no live slice produces (`--because`), and deletes its files but its
+  events'. A view an automation works can't be retired first.
+- They edit the files in place, the way `mix format` prints them (comments
+  and leaves kept), and write nothing unless every check holds.
+- The shape check counts a command's `generated/1` (the fields the server
+  fills) as a leaf, like `changeset`.
+- Golden files of the generators' output (`test/fixtures/gen`). The lending
+  library app, rebuilt from nine generator calls, has the same files as the
+  hand-written one, the same events, and the same commands but for the
+  server-filled fields; its hand-written code passes `mix datumo.check`.
+
 ## 0.7.30 (2026-12-11)
 
 Slice generators. The generators write everything about a slice that can be
