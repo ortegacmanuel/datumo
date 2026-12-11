@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.34 (2026-12-11)
+
+A command's fields the server fills, in the model. Nothing in your app has
+to change.
+
+- The model says which of a command's fields the server fills and which may
+  be left out, as an event says its tags:
+  `command M, fields: [...], generated: [:loan_id, :lent_at], optional: [:note]`.
+  The model checks them against the command's `use Datumo.Command,
+  generated: …, optional: …`, the JSON carries them, and `Model.diff/2`
+  compares them with a reference that says them.
+- Generators: a command field marked `:generated` or `:optional`
+  (`loan_id:string:generated`) goes into the model and the command, and a
+  generated field gives the command a `generated/1` leaf, listed by `mix
+  datumo.leaves`. `mix datumo.gen.fields` takes the same marks. A `:tag` on a
+  command, or `:generated` on an event, is refused.
+- `datumo_new` 0.7.34: depends on Datumo 0.7.34.
+
 ## 0.7.33 (2026-12-11)
 
 Guidance for agents, pinned by `mix.lock`. Nothing in your app has to change.

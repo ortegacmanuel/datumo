@@ -188,6 +188,50 @@ defmodule Datumo.GenChangeTest do
     assert message =~ "BookLent is frozen (deployed)"
   end
 
+  test "fields the server fills: in the model, the `use` line and a generated/1 leaf", ctx do
+    model =
+      change!(
+        ctx,
+        Change.add_fields(ctx, "LendBook", [lent_at: :utc_datetime, note: :string], [], %{
+          generated: [:lent_at],
+          optional: [:note]
+        })
+      )
+
+    slice = slice!(model, "Lend book")
+    assert slice.command.generated == [:lent_at]
+    assert slice.command.optional == [:note]
+    assert Status.shape(slice) == []
+    assert {:generated, 1} in Enum.map(Status.unwritten(slice), &{&1.function, &1.arity})
+
+    command = File.read!(Path.join(folder(ctx, "lend_book"), "lend_book.ex"))
+    assert command =~ "use Datumo.Command, generated: [:lent_at], optional: [:note]"
+    assert command =~ "def generated(_actor)"
+
+    # A second generated field: the list grows, the leaf stays one.
+    ctx = %{ctx | model: model}
+
+    model =
+      change!(
+        ctx,
+        Change.add_fields(ctx, "LendBook", [loan_ref: :string], [], %{generated: [:loan_ref]})
+      )
+
+    assert slice!(model, "Lend book").command.generated == [:lent_at, :loan_ref]
+    command = File.read!(Path.join(folder(ctx, "lend_book"), "lend_book.ex"))
+    assert length(String.split(command, "def generated(")) == 2
+  end
+
+  test "marks only where they mean something", ctx do
+    assert {:error, [msg]} =
+             Change.add_fields(ctx, "BookLent", [at: :date], [], %{generated: [:at]})
+
+    assert msg =~ "only a command's fields"
+
+    assert {:error, [msg]} = Change.add_fields(ctx, "LendBook", [x: :string], [:x])
+    assert msg =~ "a command has no tags"
+  end
+
   test "a read: in the model, and a new leaf before the catch-all", ctx do
     {:ok, refused} = Gen.parse_element("LoanRefused book_id:string:tag")
     model = change!(ctx, Change.add_event(ctx, "Lend book", refused))

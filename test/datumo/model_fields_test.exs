@@ -134,6 +134,55 @@ defmodule Datumo.ModelFieldsTest do
     end
   end
 
+  describe "a command's generated and optional fields" do
+    test "are [] when the command declares fields and says none" do
+      s = slice(compile(lend(@command)))
+      assert s.command.generated == []
+      assert s.command.optional == []
+      assert slice(compile(lend(""))).command.generated == nil
+    end
+
+    test "name fields of the command" do
+      assert problems(lend(@command <> ", generated: [:nope]")) =~
+               "`generated:` names :nope, not a field"
+
+      assert problems(lend(@command <> ", optional: :loan_id")) =~
+               "`optional:` is a list of field names"
+
+      assert problems(lend(", generated: [:loan_id]")) =~
+               "`generated:` needs the command's `fields:`"
+    end
+
+    test "are the code's: `use Datumo.Command, generated: …, optional: …`" do
+      message = problems(lend(@command <> ", generated: [:loan_id], optional: [:member_id]"))
+
+      assert message =~
+               "the generated fields of Datumo.Lending.LendBook differ from the model's: " <>
+                 "[:loan_id] in the model, [] in the code"
+
+      assert message =~ "the optional fields of Datumo.Lending.LendBook differ"
+    end
+
+    test "are an event's option nowhere" do
+      assert problems(lend("", ~s|, fields: [book_id: :string], generated: [:book_id]|)) =~
+               "Datumo.Lending.BookLent: unknown option(s) [:generated]"
+    end
+
+    test "are compared with a reference that says them" do
+      code = compile(lend(@command))
+      reference = Model.from_map(Model.to_map(code))
+
+      reference =
+        update_in(reference.chapters, fn [chapter] ->
+          [s] = chapter.slices
+          [%{chapter | slices: [put_in(s.command.generated, [:loan_id])]}]
+        end)
+
+      assert [{"Lend book", message}] = Model.diff(code, reference)
+      assert message =~ "LendBook: generated [] in the model, [:loan_id] in the reference"
+    end
+  end
+
   describe "JSON" do
     test "a model with fields is version 2 and comes back the same" do
       model = compile(lend(@command, @event))

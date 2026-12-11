@@ -5,7 +5,9 @@ Everything that can be derived is generated; the leaves are left to write
 (`mix datumo.leaves`). A generator writes nothing when its checks fail, and
 says why.
 
-Fields are `name:type`, `:tag` marks a tag (`book_id:string:tag`). Types:
+Fields are `name:type`. After the type, marks: `:tag` for an event's tag
+(`book_id:string:tag`); for a command's field, `:generated` (the server fills
+it: an id, an instant, who's calling) or `:optional`. Types:
 `string`, `integer`, `float`, `boolean`, `decimal`, `date`, `time`,
 `utc_datetime`, `naive_datetime`, `map`, `array:type`.
 
@@ -13,7 +15,7 @@ Fields are `name:type`, `:tag` marks a tag (`book_id:string:tag`). Types:
 
 ```sh
 mix datumo.gen.state_change "Lend book" --chapter "Lending" \
-  --command "LendBook loan_id:string book_id:string member_id:string" \
+  --command "LendBook loan_id:string:generated book_id:string member_id:string" \
   --event "BookLent loan_id:string book_id:string:tag member_id:string:tag" \
   --access member
 
@@ -44,7 +46,7 @@ mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
 - `gen.event`: a new event the slice produces. The decider isn't touched:
   producing it is a leaf.
 - `gen.fields`: fields on a command or an event (by module name or event
-  type). A frozen event refuses.
+  type), with the same marks. A frozen event refuses.
 - `gen.reads`: an event a view reads, with a new `apply_event/2` leaf.
 - `gen.scenario`: a draft scenario.
 

@@ -63,9 +63,11 @@ as a pure function of the command and the state.
 The command (`use Datumo.Command`) is an `embedded_schema`; every field is
 required unless it's in `optional:`. Two leaves may exist on it:
 
-- `generated(actor)`: when the command declares `generated: [...]`, the
-  fields the server fills (ids, instants, who's calling). This is where an id
-  or the time is made, never in the decider.
+- `generated(actor)`: when the model says the command has `generated:`
+  fields, the server fills them (ids, instants, who's calling) with this
+  function. This is where an id or the time is made, never in the decider.
+  Which fields they are is the model's (`generated:` on the command), not the
+  leaf's.
 
   ```elixir
   def generated(actor),

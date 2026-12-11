@@ -104,8 +104,24 @@ defmodule Datumo.GenTest do
                 %{
                   name: "BookLent",
                   fields: [book_id: :string, labels: {:array, :string}, due_on: :date],
-                  tags: [:book_id]
+                  tags: [:book_id],
+                  generated: [],
+                  optional: []
                 }}
+    end
+
+    test "`:generated` and `:optional` mark a command's fields, in any order with `:tag`" do
+      assert {:ok, parsed} =
+               Gen.parse_element(
+                 "LendBook loan_id:string:generated note:string:optional at:utc_datetime:generated"
+               )
+
+      assert parsed.fields == [loan_id: :string, note: :string, at: :utc_datetime]
+      assert parsed.generated == [:loan_id, :at]
+      assert parsed.optional == [:note]
+
+      assert {:ok, %{fields: [ids: {:array, :string}], tags: [:ids], optional: [:ids]}} =
+               Gen.parse_element("X ids:array:string:optional:tag")
     end
 
     test "refuses what isn't a name or a type" do
@@ -226,6 +242,80 @@ defmodule Datumo.GenTest do
       assert Enum.any?(problems, &(&1 =~ "lib/elsewhere.ex changed, outside the slice's folder"))
       refute Enum.any?(problems, &(&1 =~ "decider.ex changed"))
       refute Enum.any?(problems, &(&1 =~ "lending_rules.ex"))
+    end
+  end
+
+  describe "a command with fields the server fills" do
+    defp lend_book_filled(ctx) do
+      {:ok, command} =
+        Gen.parse_element(
+          "LendBook loan_id:string:generated book_id:string note:string:optional lent_at:utc_datetime:generated"
+        )
+
+      {:ok, event} = Gen.parse_element("BookLent loan_id:string book_id:string:tag")
+
+      Gen.state_change("Lend book",
+        app: ctx.app,
+        namespace: ctx.namespace,
+        chapter: "Lending",
+        command: command,
+        events: [event]
+      )
+    end
+
+    test "the model says which, the command declares them, and generated/1 is a leaf", ctx do
+      model = generate(ctx, lend_book_filled(ctx))
+      source = File.read!(ctx.model_file)
+      assert source =~ "generated: [:loan_id, :lent_at]"
+      assert source =~ "optional: [:note]"
+
+      command = File.read!(file(ctx, "lend_book", "lend_book.ex"))
+      assert command =~ "use Datumo.Command, generated: [:loan_id, :lent_at], optional: [:note]"
+
+      slice = slice!(model, "Lend book")
+      assert slice.command.generated == [:loan_id, :lent_at]
+      assert slice.command.optional == [:note]
+      assert Status.shape(slice) == []
+
+      assert {:generated, 1} in Enum.map(
+               Status.leaves(slice).unwritten,
+               &{&1.function, &1.arity}
+             )
+
+      # The JSON carries them, and back.
+      map = Model.to_map(model)
+      assert Model.from_map(map) |> Model.to_map() == map
+    end
+
+    test "the model and the code must agree", ctx do
+      generate(ctx, lend_book_filled(ctx))
+      path = file(ctx, "lend_book", "lend_book.ex")
+
+      File.write!(
+        path,
+        String.replace(
+          File.read!(path),
+          "generated: [:loan_id, :lent_at]",
+          "generated: [:loan_id]"
+        )
+      )
+
+      # As `compile/1` does: the loaded modules go, so the model reads the new ones.
+      for {module, _} <- :code.all_loaded(),
+          String.starts_with?(Atom.to_string(module), "Elixir.#{ctx.namespace}.") do
+        :code.purge(module)
+        :code.delete(module)
+      end
+
+      {{:error, [error | _], _}, _io} =
+        ExUnit.CaptureIO.with_io(:stderr, fn ->
+          Kernel.ParallelCompiler.compile(Path.wildcard(Path.join(ctx.root, "lib/**/*.ex")),
+            return_diagnostics: true
+          )
+        end)
+
+      assert error.message =~ "the generated fields of"
+      assert error.message =~ "[:loan_id, :lent_at] in the model, [:loan_id] in the code"
     end
   end
 

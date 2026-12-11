@@ -153,9 +153,10 @@ defmodule Datumo.Gen.Edit do
 
   @doc """
   The model with the `fields:` (and `tags:`, unless `nil`) of the slice's
-  command or event whose module ends in `name` replaced.
+  command or event whose module ends in `name` replaced. `marks` (a command's
+  `generated:` and `optional:`) are set when given, and dropped when `[]`.
   """
-  def set_element(source, title, element, name, fields, tags, lwp \\ []) do
+  def set_element(source, title, element, name, fields, tags, lwp \\ [], marks \\ []) do
     edit(
       source,
       &update_slice(&1, title, fn list ->
@@ -167,7 +168,9 @@ defmodule Datumo.Gen.Edit do
                   {{element, meta,
                     [
                       alias_node,
-                      put_opts(opts, fields: fields_text(fields), tags: tags && inspect(tags))
+                      opts
+                      |> put_opts(fields: fields_text(fields), tags: tags && inspect(tags))
+                      |> put_marks(marks)
                     ]}, true},
                 else: {s, false}
 
@@ -177,7 +180,9 @@ defmodule Datumo.Gen.Edit do
                   {{element, meta,
                     [
                       alias_node,
-                      put_opts([], fields: fields_text(fields), tags: tags && inspect(tags))
+                      []
+                      |> put_opts(fields: fields_text(fields), tags: tags && inspect(tags))
+                      |> put_marks(marks)
                     ]}, true},
                 else: {s, false}
 
@@ -200,6 +205,13 @@ defmodule Datumo.Gen.Edit do
 
   defp fields_text(fields),
     do: "[#{Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end)}]"
+
+  defp put_marks(opts, marks) do
+    Enum.reduce(marks, opts, fn
+      {key, []}, acc -> Enum.reject(acc, fn {k, _} -> lit(k) == key end)
+      {key, names}, acc -> put_opts(acc, [{key, inspect(names)}])
+    end)
+  end
 
   # Replaces or adds keyword options, keeping the others where they are.
   defp put_opts(opts, values) do
@@ -305,6 +317,50 @@ defmodule Datumo.Gen.Edit do
           end)
 
         if found, do: {:ok, list}, else: {:error, "#{inspect(module)} has no `embedded_schema`"}
+      end),
+      lwp
+    )
+  end
+
+  @doc """
+  A command's source with `use Datumo.Command, generated: …, optional: …`
+  as given, and a `generated/1` leaf (raising `Datumo.NotWritten`) when it
+  has generated fields and no `generated/1` yet.
+  """
+  def set_command_marks(source, module, generated, optional, lwp \\ []) do
+    opts =
+      [generated: generated, optional: optional]
+      |> Enum.reject(fn {_, names} -> names == [] end)
+      |> Enum.map_join(fn {key, names} -> ", #{key}: #{inspect(names)}" end)
+
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        list =
+          Enum.map(list, fn
+            {:use, _, [{:__aliases__, _, [:Datumo, :Command]} | _]} ->
+              quoted("use Datumo.Command#{opts}")
+
+            s ->
+              s
+          end)
+
+        has_leaf? =
+          Enum.any?(list, fn statement ->
+            match?({:def, _, [{:generated, _, [_]} | _]}, statement)
+          end)
+
+        leaf =
+          if generated != [] and not has_leaf?,
+            do: [
+              quoted("""
+              def generated(_actor),
+                do: raise(Datumo.NotWritten, "#{module |> Module.split() |> List.last()}: generated/1, #{Enum.join(generated, ", ")}")
+              """)
+            ],
+            else: []
+
+        {:ok, list ++ leaf}
       end),
       lwp
     )

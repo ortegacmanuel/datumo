@@ -10,7 +10,10 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
         --access member
 
   A command or an event is its module name, then its fields as `name:type`;
-  `:tag` marks a tag (`book_id:string:tag`). Types: `string`, `integer`,
+  `:tag` marks an event's tag (`book_id:string:tag`). A command's field may
+  be marked `:generated` (the server fills it: an id, an instant, who's
+  calling; `loan_id:string:generated`) or `:optional`; the command then gets a
+  `generated/1` leaf. Types: `string`, `integer`,
   `float`, `boolean`, `decimal`, `date`, `time`, `utc_datetime`,
   `naive_datetime`, `map`, `array:type`. `--event` may be given more than
   once.

@@ -30,8 +30,12 @@ defmodule Datumo.Gen do
   @doc """
   Parses a command or an event as the command line gives it:
   `"BookLent loan_id:string book_id:string:tag"` →
-  `{:ok, %{name: "BookLent", fields: [loan_id: :string, book_id: :string], tags: [:book_id]}}`.
+  `{:ok, %{name: "BookLent", fields: [loan_id: :string, book_id: :string], tags: [:book_id],
+  generated: [], optional: []}}`.
   A type is the model's (`Datumo.Model`), `array:string` for `{:array, :string}`.
+  After the type, marks: `:tag` (an event's tag), `:generated` (a command's
+  field the server fills) and `:optional` (a command's field that may be left
+  out), in any order.
   """
   def parse_element(string) do
     {names, tokens} =
@@ -43,7 +47,9 @@ defmodule Datumo.Gen do
        %{
          name: name,
          fields: Enum.map(parsed, fn {field, type, _} -> {field, type} end),
-         tags: for({field, _, true} <- parsed, do: field)
+         tags: for({field, _, marks} <- parsed, :tag in marks, do: field),
+         generated: for({field, _, marks} <- parsed, :generated in marks, do: field),
+         optional: for({field, _, marks} <- parsed, :optional in marks, do: field)
        }}
     end
   end
@@ -69,9 +75,7 @@ defmodule Datumo.Gen do
 
   defp field(token) do
     [name | type] = String.split(token, ":")
-
-    {tag?, type} =
-      if List.last(type) == "tag", do: {true, Enum.drop(type, -1)}, else: {false, type}
+    {marks, type} = marks(Enum.reverse(type), [])
 
     cond do
       not Regex.match?(~r/^[a-z_][a-z0-9_]*$/, name) ->
@@ -82,7 +86,7 @@ defmodule Datumo.Gen do
 
       true ->
         try do
-          {:ok, {String.to_atom(name), Model.field_type_from_name(Enum.join(type, ":")), tag?}}
+          {:ok, {String.to_atom(name), Model.field_type_from_name(Enum.join(type, ":")), marks}}
         rescue
           ArgumentError ->
             {:error,
@@ -90,6 +94,14 @@ defmodule Datumo.Gen do
         end
     end
   end
+
+  @marks %{"tag" => :tag, "generated" => :generated, "optional" => :optional}
+
+  # The marks at the end of `name:type:mark…`, read from the end.
+  defp marks([word | rest], acc) when is_map_key(@marks, word),
+    do: marks(rest, [Map.fetch!(@marks, word) | acc])
+
+  defp marks(reversed_type, acc), do: {Enum.uniq(acc), Enum.reverse(reversed_type)}
 
   defp types,
     do: ~w(string integer float boolean decimal date time utc_datetime naive_datetime map)
@@ -173,7 +185,9 @@ defmodule Datumo.Gen do
       | command: %{
           module: "#{spec.base}.#{command.name}",
           name: Keyword.get(opts, :command_name),
-          fields: command.fields
+          fields: command.fields,
+          generated: Map.get(command, :generated, []),
+          optional: Map.get(command, :optional, [])
         },
         events:
           for event <- Keyword.fetch!(opts, :events) do
@@ -284,15 +298,33 @@ defmodule Datumo.Gen do
   end
 
   @doc false
-  def command_source(%{module: module, fields: fields}) do
+  def command_source(%{module: module, fields: fields} = command) do
+    generated = Map.get(command, :generated) || []
+    optional = Map.get(command, :optional) || []
+
+    opts =
+      [generated: generated, optional: optional]
+      |> Enum.reject(fn {_, names} -> names == [] end)
+      |> Enum.map_join(fn {key, names} -> ", #{key}: #{inspect(names)}" end)
+
+    leaf =
+      if generated == [],
+        do: "",
+        else: """
+
+          # The fields the server fills, whoever calls (`Datumo.Entry`).
+          def generated(_actor),
+            do: raise(Datumo.NotWritten, "#{last(module)}: generated/1, #{Enum.join(generated, ", ")}")
+        """
+
     """
     defmodule #{module} do
-      use Datumo.Command
+      use Datumo.Command#{opts}
 
       embedded_schema do
     #{Enum.map_join(fields, "\n", fn {name, type} -> "    field :#{name}, #{inspect(type)}" end)}
       end
-    end
+    #{leaf}end
     """
   end
 
@@ -533,7 +565,8 @@ defmodule Datumo.Gen do
     command = spec.command
 
     [
-      "command #{name.(command.module)}#{opt_name(command.name)}, fields: #{fields(command.fields, :model)}",
+      "command #{name.(command.module)}#{opt_name(command.name)}, fields: #{fields(command.fields, :model)}" <>
+        marks_opts(command),
       "decider #{name.(spec.decider)}"
     ] ++
       for e <- spec.events do
@@ -543,6 +576,13 @@ defmodule Datumo.Gen do
 
   defp fields(fields, :model),
     do: "[#{Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end)}]"
+
+  defp marks_opts(command) do
+    for key <- [:generated, :optional],
+        (names = Map.get(command, key) || []) != [],
+        into: "",
+        do: ", #{key}: #{inspect(names)}"
+  end
 
   defp opt_name(nil), do: ""
   defp opt_name(name), do: ", name: #{inspect(name)}"

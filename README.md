@@ -316,7 +316,7 @@ nothing else:
 
 ```
 mix datumo.gen.state_change "Lend book" --chapter "Lending" \
-  --command "LendBook loan_id:string book_id:string member_id:string" \
+  --command "LendBook loan_id:string:generated book_id:string member_id:string" \
   --event "BookLent loan_id:string book_id:string:tag member_id:string:tag"
 
 mix datumo.gen.state_view "Loans" --chapter "Lending" --reads BookLent
@@ -326,6 +326,9 @@ mix datumo.gen.automation "Remind loans" --chapter "Reminders" \
   --command "SendReminder loan_id:string" \
   --event "ReminderSent loan_id:string:tag sent_on:date"
 ```
+
+A field's marks: `:tag` on an event's, `:generated` (the server fills it:
+an id, an instant, who's calling) and `:optional` on a command's.
 
 Each adds the slice to the model, fields and tags included, and writes its
 files in `lib/<app>/slices/<slice>/`: the command, the events, the decider

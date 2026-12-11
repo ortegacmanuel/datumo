@@ -81,6 +81,18 @@ defmodule Datumo.Model do
   `:utc_datetime`, `:naive_datetime`, `:map` and `{:array, type}`. An event's
   struct has no types, so for events only the names are checked.
 
+  A command with fields also says which of them the server fills
+  (`generated:`, ids, instants, who's calling) and which may be left out
+  (`optional:`), as an event says its `tags:`:
+
+      command Slices.LendBook.LendBook,
+        fields: [loan_id: :string, book_id: :string, note: :string, lent_at: :utc_datetime],
+        generated: [:loan_id, :lent_at],
+        optional: [:note]
+
+  The command's `use Datumo.Command, generated: …, optional: …` must say the
+  same (`Datumo.Command`). Left out, they're none.
+
   ## The entry point
 
   Declared with a store and an identity, the model is how the app runs its
@@ -143,15 +155,19 @@ defmodule Datumo.Model do
     in a reference model). An event also carries its `tags` (as
     `Datumo.Event` names them: `plot_id` → `"plot"`), unique and sorted; `nil` when not
     known. A command or an event may carry its `fields`, as the model declares
-    them (`[{name, type}]`, in order); `nil` when the model doesn't say.
+    them (`[{name, type}]`, in order); `nil` when the model doesn't say. A
+    command with fields also carries which the server fills (`generated`) and
+    which may be left out (`optional`), `[]` when none.
     """
-    defstruct name: nil, module: nil, tags: nil, fields: nil
+    defstruct name: nil, module: nil, tags: nil, fields: nil, generated: nil, optional: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
             module: module() | nil,
             tags: [String.t()] | nil,
-            fields: [{atom(), Datumo.Model.field_type()}] | nil
+            fields: [{atom(), Datumo.Model.field_type()}] | nil,
+            generated: [atom()] | nil,
+            optional: [atom()] | nil
           }
   end
 
@@ -741,7 +757,10 @@ defmodule Datumo.Model do
 
   defp resolve(%Slice{} = slice) do
     {slice, p0} = resolve_status(slice)
-    {command, p1} = resolve_element(slice.command, :struct, nil, [:name, :fields])
+
+    {command, p1} =
+      resolve_element(slice.command, :struct, nil, [:name, :fields, :generated, :optional])
+
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
     {read_model, p4} = resolve_element(slice.read_model, Datumo.StateView, slice.name, [:name])
@@ -909,13 +928,68 @@ defmodule Datumo.Model do
     {module, problems} = resolve_module(module, kind)
     {opts, option_problems} = options(module, opts, allowed)
     {fields, field_problems} = declared_fields(module, opts)
+    {marks, mark_problems} = declared_marks(module, opts, fields, allowed)
     default = default || module |> Module.split() |> List.last()
 
     drift =
-      if problems == [] and fields != nil, do: field_drift(module, fields), else: []
+      if problems == [] and fields != nil,
+        do: field_drift(module, fields) ++ mark_drift(module, marks),
+        else: []
 
-    {%Element{name: Keyword.get(opts, :name, default), module: module, fields: fields},
-     problems ++ option_problems ++ field_problems ++ drift}
+    {%Element{
+       name: Keyword.get(opts, :name, default),
+       module: module,
+       fields: fields,
+       generated: marks[:generated],
+       optional: marks[:optional]
+     }, problems ++ option_problems ++ field_problems ++ mark_problems ++ drift}
+  end
+
+  # A command's `generated:` and `optional:`: field names the model declares.
+  # With `fields:` and without them, they are `[]`; without `fields:`, unknown.
+  defp declared_marks(module, opts, fields, allowed) do
+    for key <- [:generated, :optional], key in allowed, reduce: {%{}, []} do
+      {marks, problems} ->
+        say = &"#{inspect(module)}: `#{key}:` #{&1}"
+
+        case {Keyword.fetch(opts, key), fields} do
+          {:error, nil} ->
+            {marks, problems}
+
+          {:error, _} ->
+            {Map.put(marks, key, []), problems}
+
+          {{:ok, names}, fields} ->
+            cond do
+              not (is_list(names) and Enum.all?(names, &is_atom/1)) ->
+                {marks, problems ++ [say.("is a list of field names, not #{inspect(names)}")]}
+
+              fields == nil ->
+                {marks, problems ++ [say.("needs the command's `fields:`")]}
+
+              (unknown = names -- Keyword.keys(fields)) != [] ->
+                {marks,
+                 problems ++
+                   [say.("names #{Enum.map_join(unknown, ", ", &inspect/1)}, not a field")]}
+
+              true ->
+                {Map.put(marks, key, names), problems}
+            end
+        end
+    end
+  end
+
+  # The code's `use Datumo.Command, generated: …, optional: …` against the
+  # model's (a plain struct has neither).
+  defp mark_drift(module, marks) do
+    for {key, declared} <- Enum.sort(marks),
+        fun = :"__datumo_#{key}__",
+        Datumo.Exported.exported?(module, fun, 0),
+        code = apply(module, fun, []),
+        Enum.sort(code) != Enum.sort(declared),
+        do:
+          "the #{key} fields of #{inspect(module)} differ from the model's: " <>
+            "#{inspect(declared)} in the model, #{inspect(code)} in the code"
   end
 
   defp options(module, opts, allowed) do
@@ -1308,16 +1382,26 @@ defmodule Datumo.Model do
   end
 
   # Compared only when both sides declare them, like scenarios.
-  defp field_differences(code, reference) do
-    code = for %Element{fields: f} = e <- code, f != nil, into: %{}, do: {e.name, f}
+  defp field_differences(elements, reference) do
+    code = for %Element{fields: f} = e <- elements, f != nil, into: %{}, do: {e.name, f}
+    marks = for %Element{} = e <- elements, e.fields != nil, into: %{}, do: {e.name, e}
 
-    for %Element{name: name, fields: fields} <- reference,
-        fields != nil,
-        Map.has_key?(code, name),
-        Enum.sort(fields) != Enum.sort(code[name]),
-        do:
-          "#{name}: fields #{inspect(code[name])} in the model, " <>
-            "#{inspect(fields)} in the reference"
+    for(
+      %Element{name: name, fields: fields} <- reference,
+      fields != nil,
+      Map.has_key?(code, name),
+      Enum.sort(fields) != Enum.sort(code[name]),
+      do:
+        "#{name}: fields #{inspect(code[name])} in the model, #{inspect(fields)} in the reference"
+    ) ++
+      for %Element{name: name} = r <- reference,
+          r.fields != nil,
+          Map.has_key?(marks, name),
+          key <- [:generated, :optional],
+          Enum.sort(Map.get(r, key) || []) != Enum.sort(Map.get(marks[name], key) || []),
+          do:
+            "#{name}: #{key} #{inspect(Map.get(marks[name], key) || [])} in the model, " <>
+              "#{inspect(Map.get(r, key) || [])} in the reference"
   end
 
   defp same(_what, value, value), do: nil
@@ -1401,12 +1485,14 @@ defmodule Datumo.Model do
 
   defp element_to_map(nil), do: nil
 
-  defp element_to_map(%Element{name: name, module: module, tags: tags, fields: fields}),
+  defp element_to_map(%Element{name: name, module: module, tags: tags, fields: fields} = e),
     do:
       %{"name" => name}
       |> put_some("module", module_name(module))
       |> put_tags(tags)
       |> put_known("fields", fields && Enum.map(fields, &field_to_map/1))
+      |> put_some("generated", e.generated && Enum.map(e.generated, &to_string/1))
+      |> put_some("optional", e.optional && Enum.map(e.optional, &to_string/1))
 
   defp field_to_map({name, type}), do: %{"name" => to_string(name), "type" => type_name(type)}
 
@@ -1543,13 +1629,17 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module tags fields), "an element")
+    known!(map, ~w(name module tags fields generated optional), "an element")
+    fields = map["fields"] && Enum.map(map["fields"], &field_from_map/1)
+    marks = &(map[&1] && Enum.map(map[&1], fn name -> String.to_atom(name) end))
 
     %Element{
       name: map["name"],
       module: module_from_name(map["module"]),
       tags: map["tags"],
-      fields: map["fields"] && Enum.map(map["fields"], &field_from_map/1)
+      fields: fields,
+      generated: marks.("generated") || if(fields, do: []),
+      optional: marks.("optional") || if(fields, do: [])
     }
   end
 

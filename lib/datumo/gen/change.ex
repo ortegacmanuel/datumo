@@ -64,8 +64,12 @@ defmodule Datumo.Gen.Change do
   frozen event refuses: a deployed event never changes; a new fact is a new
   event type.
   """
-  def add_fields(ctx, name, new_fields, new_tags) do
+  def add_fields(ctx, name, new_fields, new_tags, new_marks \\ %{}) do
+    new_generated = Map.get(new_marks, :generated, [])
+    new_optional = Map.get(new_marks, :optional, [])
+
     with {:ok, {s, kind, element}} <- element(ctx, name),
+         :ok <- marks_fit(kind, new_tags, new_generated ++ new_optional),
          :ok <- not_frozen(ctx, kind, element),
          :ok <- declared(element),
          :ok <- new_names(element, new_fields),
@@ -82,6 +86,14 @@ defmodule Datumo.Gen.Change do
 
       model_tags = if kind == :event and new_tags != [], do: tags
 
+      marks =
+        if kind == :command and new_generated ++ new_optional != [],
+          do: [
+            generated: (element.generated || []) ++ new_generated,
+            optional: (element.optional || []) ++ new_optional
+          ],
+          else: []
+
       with {:ok, model} <-
              Edit.set_element(
                File.read!(ctx.model_file),
@@ -90,14 +102,38 @@ defmodule Datumo.Gen.Change do
                last,
                fields,
                model_tags,
-               ctx.lwp
+               ctx.lwp,
+               marks
              ),
-           {:ok, source} <- module_edit(ctx, kind, element, file, fields, tags, new_fields) do
+           {:ok, source} <- module_edit(ctx, kind, element, file, fields, tags, new_fields),
+           {:ok, source} <- command_marks(ctx, element, source, marks) do
         {:ok, [{:write, file, source}, {:write, ctx.model_file, model}]}
       end
     end
     |> errors()
   end
+
+  defp command_marks(_ctx, _element, source, []), do: {:ok, source}
+
+  defp command_marks(ctx, element, source, marks),
+    do:
+      Edit.set_command_marks(
+        source,
+        element.module,
+        marks[:generated],
+        marks[:optional],
+        ctx.lwp
+      )
+
+  defp marks_fit(:command, [_ | _], _marks),
+    do: {:error, "a command has no tags (`:tag` is an event's)"}
+
+  defp marks_fit(:event, _tags, [_ | _]),
+    do:
+      {:error,
+       "only a command's fields are `:generated` or `:optional`; an event records what was"}
+
+  defp marks_fit(_kind, _tags, _marks), do: :ok
 
   defp module_edit(ctx, :command, element, file, _fields, _tags, new_fields),
     do: Edit.add_schema_fields(File.read!(file), element.module, new_fields, ctx.lwp)

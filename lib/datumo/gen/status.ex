@@ -80,7 +80,12 @@ defmodule Datumo.Gen.Status do
           Shape.compare(
             s.command.module,
             :command,
-            Gen.command_source(%{module: inspect(s.command.module), fields: s.command.fields})
+            Gen.command_source(%{
+              module: inspect(s.command.module),
+              fields: s.command.fields,
+              generated: s.command.generated,
+              optional: s.command.optional
+            })
           ),
         else: []
 
@@ -126,7 +131,10 @@ defmodule Datumo.Gen.Status do
 
   @doc "The leaves still raising `Datumo.NotWritten`, with their module."
   def unwritten(%Slice{} = s) do
-    for {_, module} <- leaf_modules(s),
+    # The command's `generated/1` too, when the model says the server fills fields.
+    command = if s.command && s.command.module, do: [{:command, s.command.module}], else: []
+
+    for {_, module} <- leaf_modules(s) ++ command,
         leaf <- Shape.unwritten(module),
         do: Map.put(leaf, :module, module)
   end

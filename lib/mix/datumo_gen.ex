@@ -77,12 +77,30 @@ defmodule Mix.DatumoGen do
 
   def element!(nil, flag), do: Mix.raise("--#{flag} is required")
 
-  def element!(string, _flag) do
+  def element!(string, flag) do
     case Gen.parse_element(string) do
-      {:ok, element} -> element
+      {:ok, element} -> marks!(element, string, flag)
       {:error, message} -> Mix.raise(message)
     end
   end
+
+  # A command has no tags; only a command's fields are generated or optional.
+  defp marks!(element, string, "command") do
+    if element.tags != [],
+      do: Mix.raise("#{inspect(string)}: a command has no tags (`:tag` is an event's)"),
+      else: element
+  end
+
+  defp marks!(element, string, "event") do
+    if element.generated != [] or element.optional != [],
+      do:
+        Mix.raise(
+          "#{inspect(string)}: only a command's fields are `:generated` or `:optional`; an event records what was"
+        ),
+      else: element
+  end
+
+  defp marks!(element, _string, _flag), do: element
 
   def title!([title]), do: title
   def title!(_), do: Mix.raise(~s|give the slice's title, once: "Lend book"|)
