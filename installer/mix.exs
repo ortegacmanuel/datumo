@@ -25,7 +25,7 @@ defmodule DatumoNew.MixProject do
 
   def application, do: [extra_applications: [:eex]]
 
-  defp deps, do: [{:ex_doc, "~> 0.34", only: :docs, runtime: false}]
+  defp deps, do: [{:ex_doc, "~> 0.34", only: :dev, runtime: false}]
 
   defp package do
     [
