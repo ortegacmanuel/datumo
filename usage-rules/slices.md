@@ -37,6 +37,24 @@ def query(%LendBook{book_id: book_id}) do
 end
 ```
 
+A decision over two things (a course's seats and a student's courses) reads
+both in one query: a list of items, `join/1`, matches an event that matches
+any item. The write is guarded by the same query.
+
+```elixir
+import Datumo.Query
+
+def query(%EnrollStudent{course_id: course, student_id: student}) do
+  join([
+    types(["CourseOpened", "StudentEnrolled"]) |> tags(["course:#{course}"]),
+    types(["StudentEnrolled"]) |> tags(["student:#{student}"])
+  ])
+end
+```
+
+A decider or a view reads other slices' events too: add an `apply_event/2`
+clause for each event its query reads, before the catch-all.
+
 `next_query/1` (optional) is what else to read once the state is folded: the
 lot's plots can't be named before the lot is read. It returns the follow-up
 queries the state implies, or `nil`.

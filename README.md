@@ -7,6 +7,10 @@ You describe the system as slices: commands that record events, and views
 that read them. Datumo runs that model on [FACT](https://github.com/evntd/fact),
 a file-based event store, so there's no database server.
 
+New to it? [The Datumo Way](guides/the-datumo-way.md) is the doctrine,
+[Building Courses](guides/building-courses.md) builds a small domain from an
+empty app, and [Fifteen minutes](guides/fifteen-minutes.md) is the short tour.
+
 What 1.0 stands for:
 
 - **The event model is the code.** `model.ex` declares the app's chapters

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.35 (2026-12-11)
+
+Guides. Nothing in your app has to change.
+
+- Three guides on HexDocs: **The Datumo Way** (the doctrine), **Building
+  Courses** (a domain with a rule over two things, a waitlist and an
+  automation, from `mix datumo.new` to HTTP, MCP and a frozen event) and
+  **Fifteen minutes** (the timed tour).
+- Usage rules: a decision over two things reads both with `join/1`; a
+  decider or view adds an `apply_event/2` clause for each other slice's event
+  it reads.
+- `datumo_new` 0.7.35: depends on Datumo 0.7.35.
+
 ## 0.7.34 (2026-12-11)
 
 A command's fields the server fills, in the model. Nothing in your app has
