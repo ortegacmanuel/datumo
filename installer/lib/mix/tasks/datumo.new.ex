@@ -1,0 +1,188 @@
+defmodule Mix.Tasks.Datumo.New do
+  @shortdoc "Creates a new Datumo app, its event model empty"
+  @moduledoc """
+  Creates a new Datumo app: the skeleton and the infrastructure every Datumo
+  app needs, and no slices. The model is empty; slices come in through
+  `mix datumo.gen.state_change`, `…state_view` and `…automation`.
+
+      mix archive.install hex datumo_new
+      mix datumo.new library
+      cd library && mix test
+
+  Everything is on unless you turn it off:
+
+    * The FACT event store (files, no database), started by the app, with
+      its path per environment, and `/data/` ignored by git.
+    * `lib/<app>/model.ex`, empty, and `lib/<app>/identity.ex`, a starting
+      point for who may call what.
+    * Tests: every scenario of the model, and the architecture rules.
+    * `priv/datumo/events.lock.json`, the deployed events (none yet).
+    * Aliases: the store made before anything reads it; the test store
+      emptied before each run.
+    * Phoenix (`--no-phoenix` for a supervised app without it). Phoenix's
+      files come from `mix phx.new <app> --no-ecto --no-mailer
+      --no-dashboard`: the `phx_new` archive must be installed.
+    * `Datumo.Web`, the model as JSON with its OpenAPI (`--no-web`).
+    * `Datumo.MCP`, the model as MCP tools (`--no-mcp`).
+    * CI: `mix test`, `mix datumo.check`, `mix datumo.freeze --check`
+      (`--no-ci`).
+
+  Other options:
+
+    * `--app` and `--module`: the OTP app's name and the base module, when
+      not the path's.
+    * `--install` / `--no-install`: fetch the dependencies without asking,
+      or don't.
+    * `--datumo-path PATH`: Datumo as a path dependency (working on Datumo).
+
+  The app depends on the Datumo this archive was released with (both have
+  the same version).
+  """
+  use Mix.Task
+
+  @switches [
+    app: :string,
+    module: :string,
+    phoenix: :boolean,
+    web: :boolean,
+    mcp: :boolean,
+    ci: :boolean,
+    install: :boolean,
+    datumo_path: :string
+  ]
+
+  @impl true
+  def run(args) do
+    {opts, argv} = OptionParser.parse!(args, strict: @switches)
+
+    path =
+      case argv do
+        [path] -> path
+        _ -> Mix.raise("mix datumo.new PATH [--no-phoenix] [--no-web] [--no-mcp] [--no-ci]")
+      end
+
+    app = opts[:app] || Path.basename(Path.expand(path))
+
+    unless app =~ ~r/^[a-z][a-z0-9_]*$/ do
+      Mix.raise(
+        "#{inspect(app)} isn't an app name: lower case letters, digits and _, starting with a letter (or --app)"
+      )
+    end
+
+    mod = opts[:module] || Macro.camelize(app)
+
+    unless mod =~ ~r/^[A-Z]\w*(\.[A-Z]\w*)*$/ do
+      Mix.raise("#{inspect(mod)} isn't a module name (--module)")
+    end
+
+    if File.exists?(path) and File.ls!(path) != [] do
+      Mix.raise("#{path} exists and isn't empty")
+    end
+
+    a =
+      DatumoNew.assigns(
+        app: app,
+        module: mod,
+        phoenix: Keyword.get(opts, :phoenix, true),
+        web: Keyword.get(opts, :web, true),
+        mcp: Keyword.get(opts, :mcp, true),
+        ci: Keyword.get(opts, :ci, true),
+        datumo_path: opts[:datumo_path]
+      )
+
+    if a.phoenix, do: phoenix!(path, a), else: write(path, DatumoNew.bare_files(a))
+    write(path, DatumoNew.common_files(a))
+
+    installed? =
+      case Keyword.fetch(opts, :install) do
+        {:ok, install} -> install
+        :error -> Mix.shell().yes?("\nFetch and install dependencies?")
+      end
+
+    if installed?, do: install(path)
+    next_steps(path, a, installed?)
+  end
+
+  defp phoenix!(path, a) do
+    version =
+      case System.cmd("mix", ["phx.new", "--version"], stderr_to_stdout: true) do
+        {out, 0} ->
+          String.trim(out)
+
+        _ ->
+          Mix.raise("""
+          Phoenix's files come from mix phx.new, and it isn't installed:
+
+              mix archive.install hex phx_new
+
+          or make the app without Phoenix: mix datumo.new #{path} --no-phoenix
+          """)
+      end
+
+    Mix.shell().info([:green, "* running ", :reset, "mix phx.new (#{version})"])
+
+    args =
+      [path, "--app", a.app, "--module", a.mod] ++
+        ~w(--no-ecto --no-mailer --no-dashboard --no-install)
+
+    case System.cmd("mix", ["phx.new" | args], stderr_to_stdout: true) do
+      {_, 0} -> :ok
+      {out, _} -> Mix.raise("mix phx.new failed:\n" <> out)
+    end
+
+    for {file, patch} <- DatumoNew.phoenix_patches(a) do
+      full = Path.join(path, file)
+
+      case patch.(File.read!(full)) do
+        {:ok, source} ->
+          File.write!(full, source)
+          Mix.shell().info([:green, "* updating ", :reset, full])
+
+        {:error, what} ->
+          Mix.raise("""
+          #{file}, as #{version} wrote it, isn't as datumo.new #{DatumoNew.version()} expects: #{what}.
+          The app at #{path} is incomplete. Make it with --no-phoenix, or with the
+          phx_new datumo.new knows, and report it.
+          """)
+      end
+    end
+  end
+
+  defp write(root, files) do
+    for {file, source} <- files do
+      full = Path.join(root, file)
+      File.mkdir_p!(Path.dirname(full))
+      File.write!(full, source)
+      Mix.shell().info([:green, "* creating ", :reset, full])
+    end
+  end
+
+  defp install(path) do
+    for args <- [["deps.get"], ["format"]] do
+      Mix.shell().info([:green, "* running ", :reset, "mix #{Enum.join(args, " ")}"])
+
+      case System.cmd("mix", args, cd: path, stderr_to_stdout: true) do
+        {_, 0} -> :ok
+        {out, _} -> Mix.raise("mix #{Enum.join(args, " ")} failed in #{path}:\n" <> out)
+      end
+    end
+  end
+
+  defp next_steps(path, a, installed?) do
+    Mix.shell().info("""
+
+    #{a.title} is ready: a Datumo app with an empty model (lib/#{a.app}/model.ex).
+
+        cd #{path}
+        #{if installed?, do: "", else: "mix deps.get\n    "}mix setup
+        mix test
+
+    Then the first slice:
+
+        mix datumo.gen.state_change "Add book" --chapter "Lending" \\
+          --command "AddBook book_id:string title:string" \\
+          --event "BookAdded book_id:string:tag title:string" \\
+          --access member
+    """)
+  end
+end

@@ -275,6 +275,22 @@ a view there now, with the arguments you give. Both only read
 one small script for the canvas (no framework, no build). It needs `:plug`
 and `:bandit`.
 
+## A new app
+
+```
+mix archive.install hex datumo_new
+mix datumo.new library
+cd library && mix setup && mix test
+```
+
+The skeleton and the infrastructure every Datumo app needs, and no slices:
+the FACT store, an empty `model.ex`, an identity to start from, the
+scenarios and the rules as tests, an empty events lock, CI, and Phoenix
+with `Datumo.Web` and `Datumo.MCP` mounted (`--no-phoenix`, `--no-web`,
+`--no-mcp`, `--no-ci`). With Phoenix, `mix phx.new` writes Phoenix's files,
+so its archive must be installed too. For an app that exists, `mix
+igniter.install datumo` adds the same infrastructure.
+
 ## Generating a slice
 
 Generators write everything about a slice that can be derived; what can't

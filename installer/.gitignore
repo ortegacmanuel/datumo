@@ -1,0 +1,5 @@
+/_build/
+/deps/
+/doc/
+*.ez
+datumo_new-*.tar

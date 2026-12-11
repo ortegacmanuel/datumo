@@ -19,15 +19,19 @@ defmodule Mix.Tasks.Datumo.Install.Docs do
         `:fact_path`, `Datumo.App` (it runs every automation of the model;
         idle in tests), and `fact_db/0`, the id every slice's `Context`
         passes to Datumo.
-      * `lib/<app>/model.ex`, the event model (`Datumo.Model`), empty until
-        the first slice is declared in it.
+      * `lib/<app>/model.ex`, the event model (`Datumo.Model`) with the store,
+        empty until the first slice comes in (`mix datumo.gen.state_change`…).
       * Sets `:fact_path`: `data/fact_db` in dev, `data/test/fact_db` in test,
         `FACT_PATH` (or `/opt/<app>/data/fact_db`) in production.
       * The aliases: `datumo.setup` in `setup`, `test` and `phx.server`, so the
         store exists before anything reads it; `datumo.reset` first in `test`,
         so every run starts from an empty store.
-      * `config :<app>, Datumo.Rules` and `test/<app>/rules_test.exs`, the
-        architecture rules (`Datumo.Rules`).
+      * `config :<app>, Datumo.Rules` with `model:`, what the Datumo tasks
+        read, and `test/<app>/rules_test.exs`, the architecture rules
+        (`Datumo.Rules`).
+      * `test/<app>/model_test.exs`: every scenario of the model, as a test.
+      * `priv/datumo/events.lock.json`: the deployed events, none yet
+        (`mix datumo.freeze`).
       * `/data/` in `.gitignore`.
     """
   end
@@ -63,8 +67,8 @@ if Code.ensure_loaded?(Igniter) do
       |> Igniter.Project.Formatter.import_dep(:datumo)
       |> Igniter.add_notice("""
       Datumo is installed. `mix setup` creates the FACT store; `mix test` runs
-      the architecture rules. Build slices with the Elixir FACT build kit:
-      https://github.com/ortegacmanuel/eventmodelers-elixir-fact-kit
+      the scenarios and the architecture rules. Add slices with
+      `mix datumo.gen.state_change`, `…state_view` and `…automation`.
       """)
     end
 
@@ -119,7 +123,9 @@ if Code.ensure_loaded?(Igniter) do
           (`Datumo.Model`), checked when it compiles. `Datumo.App` runs its
           automations.
           \"""
-          use Datumo.Model, name: #{inspect(to_string(app))}
+          use Datumo.Model,
+            name: #{inspect(to_string(app))},
+            store: {#{inspect(Module.concat(prefix, Application))}, :fact_db, []}
         end
         """,
         on_exists: :skip
@@ -164,6 +170,12 @@ if Code.ensure_loaded?(Igniter) do
 
     defp rules(igniter, app, prefix) do
       igniter
+      |> Igniter.Project.Config.configure_new(
+        "config.exs",
+        app,
+        [Datumo.Rules, :model],
+        Module.concat(prefix, Model)
+      )
       |> Igniter.Project.Config.configure_new("config.exs", app, [Datumo.Rules, :domain], [])
       |> Igniter.Project.Config.configure_new("config.exs", app, [Datumo.Rules, :pending], [])
       |> Igniter.create_new_file(
@@ -173,6 +185,22 @@ if Code.ensure_loaded?(Igniter) do
           use Datumo.Rules.Test, app: #{inspect(app)}
         end
         """,
+        on_exists: :skip
+      )
+      |> Igniter.create_new_file(
+        "test/#{app}/model_test.exs",
+        """
+        defmodule #{inspect(Module.concat(prefix, ModelTest))} do
+          # Every scenario of the model, as a test.
+          use Datumo.Model.Test, model: #{inspect(Module.concat(prefix, Model))}
+        end
+        """,
+        on_exists: :skip
+      )
+      # The deployed events: none yet (`mix datumo.freeze`).
+      |> Igniter.create_new_file(
+        "priv/datumo/events.lock.json",
+        ~s|{\n  "datumo_events_lock": 1,\n  "events": {}\n}\n|,
         on_exists: :skip
       )
     end

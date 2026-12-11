@@ -395,12 +395,24 @@ defmodule Datumo.Gen.Edit do
          |> Enum.filter(fn {s, _} -> word(s) == word end)
          |> List.last() do
       nil ->
-        {uses, rest} = Enum.split_while(list, fn s -> word(s) == :use end)
-        uses ++ nodes ++ rest
+        # After the last `use` (and the @moduledoc above it), else first.
+        case list |> Enum.with_index() |> Enum.filter(fn {s, _} -> word(s) == :use end) do
+          [] ->
+            {docs, rest} = Enum.split_while(list, &moduledoc?/1)
+            docs ++ nodes ++ rest
+
+          uses ->
+            {_, i} = List.last(uses)
+            {before, rest} = Enum.split(list, i + 1)
+            before ++ nodes ++ rest
+        end
 
       {_, i} ->
         {before, rest} = Enum.split(list, i + 1)
         before ++ nodes ++ rest
     end
   end
+
+  defp moduledoc?({:@, _, [{:moduledoc, _, _}]}), do: true
+  defp moduledoc?(_statement), do: false
 end

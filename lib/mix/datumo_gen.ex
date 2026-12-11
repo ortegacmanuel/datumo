@@ -93,7 +93,7 @@ defmodule Mix.DatumoGen do
       problems -> Mix.raise("nothing written:\n" <> Enum.map_join(problems, "\n", &"  * #{&1}"))
     end
 
-    source = File.read!(ctx.model_file)
+    source = slices_alias(File.read!(ctx.model_file), ctx, spec.namespace)
     entry = Gen.model_entry(spec, Gen.prefix(source, spec.namespace))
 
     model =
@@ -125,6 +125,26 @@ defmodule Mix.DatumoGen do
       3. Write the leaves (by hand or by an agent: only those).
       4. mix datumo.done #{inspect(spec.title)}     done when it passes
     """)
+
+    if spec.kind != :automation and is_nil(spec[:access]) do
+      Mix.shell().info(
+        "It has no `access`, so no transport serves it (`Datumo.Web`, `Datumo.MCP`): " <>
+          "add `access :role` to its entry when callers should reach it."
+      )
+    end
+  end
+
+  # The first slice of a new app's model: `alias <App>.Slices`, so entries
+  # read `Slices.AddBook.…` (an empty model can't have it: an unused alias).
+  defp slices_alias(source, ctx, namespace) do
+    if Gen.prefix(source, namespace) == "Slices." do
+      source
+    else
+      case Datumo.Gen.Edit.add_aliases(source, ctx.config.model, ["#{namespace}.Slices"], ctx.lwp) do
+        {:ok, source} -> source
+        {:error, message} -> Mix.raise("nothing written: #{message}")
+      end
+    end
   end
 
   def format(path, source) do

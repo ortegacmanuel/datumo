@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.32 (2026-12-11)
+
+A new app in one command. Nothing in your app has to change.
+
+- `datumo_new`, a Mix archive released with Datumo (same version):
+  `mix archive.install hex datumo_new`, then `mix datumo.new library`. The
+  app has the FACT store, an empty model, an identity to start from, the
+  scenarios and the architecture rules as tests, an empty events lock, the
+  aliases, CI (`mix test`, `mix datumo.check`, `mix datumo.freeze --check`),
+  and Phoenix with `Datumo.Web` at `/api` and `Datumo.MCP` at `/mcp`.
+  Phoenix's own files come from `mix phx.new … --no-ecto --no-mailer
+  --no-dashboard`. `--no-phoenix` makes a supervised app serving the
+  transports with Bandit; `--no-web`, `--no-mcp`, `--no-ci` leave them out.
+  The made app compiles without warnings and its tests pass, with Phoenix,
+  without, and without transports (the archive's integration tests).
+- `mix datumo.install` adds what it lacked: `model:` in the rules config,
+  `test/<app>/model_test.exs`, an empty events lock, and the store in the
+  model.
+- The first slice generated into a model without `alias <App>.Slices` adds
+  it (after the `use`), so a new app's empty model has no unused alias.
+- A slice generated without `--access` says no transport serves it.
+- Datumo compiles as a dependency without warnings when the app has no
+  Bandit, or doesn't start `:public_key`.
+
 ## 0.7.31 (2026-12-11)
 
 Changing a slice that exists, through generators. Nothing in your app has to

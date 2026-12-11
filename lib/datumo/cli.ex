@@ -35,6 +35,9 @@ defmodule Datumo.CLI do
   | 64 | the command line is wrong |
   """
 
+  # Started when it runs (`:ssl`); not one of Datumo's applications.
+  @compile {:no_warn_undefined, [:public_key]}
+
   @usage """
   usage: datumo list
          datumo call <command> [key=value | key:=json]…

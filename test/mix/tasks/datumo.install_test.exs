@@ -64,15 +64,31 @@ defmodule Mix.Tasks.Datumo.InstallTest do
     assert mix_exs =~ ~s({:fact, "~> 0.4.2"})
   end
 
-  test "the rules: config and one test file" do
+  test "the rules: config with the model, and one test file" do
     installed()
     |> assert_has_patch("config/config.exs", """
-    + |config :test, Datumo.Rules, domain: [], pending: []
+    + |config :test, Datumo.Rules, model: Test.Model, domain: [], pending: []
     """)
     |> assert_creates("test/test/rules_test.exs", """
     defmodule Test.RulesTest do
       use Datumo.Rules.Test, app: :test
     end
+    """)
+  end
+
+  test "the scenarios as tests, and an empty events lock" do
+    installed()
+    |> assert_creates("test/test/model_test.exs", """
+    defmodule Test.ModelTest do
+      # Every scenario of the model, as a test.
+      use Datumo.Model.Test, model: Test.Model
+    end
+    """)
+    |> assert_creates("priv/datumo/events.lock.json", """
+    {
+      "datumo_events_lock": 1,
+      "events": {}
+    }
     """)
   end
 

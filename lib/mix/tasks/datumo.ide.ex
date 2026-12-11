@@ -30,6 +30,9 @@ defmodule Mix.Tasks.Datumo.Ide do
   """
   use Mix.Task
 
+  # An optional dependency: the task refuses to run without it.
+  @compile {:no_warn_undefined, [Bandit]}
+
   @impl true
   def run(args) do
     {opts, _} =

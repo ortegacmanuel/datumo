@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "<%= @elixir %>"
+          otp-version: "<%= @otp %>"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('mix.lock') }}
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix format --check-formatted
+      # The scenarios and the architecture rules.
+      - run: mix test
+      # Each slice's shape is the generators' and the model's.
+      - run: mix datumo.check
+      # No deployed event changed (`priv/datumo/events.lock.json`).
+      - run: mix datumo.freeze --check

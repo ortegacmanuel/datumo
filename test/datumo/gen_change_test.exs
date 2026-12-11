@@ -115,6 +115,25 @@ defmodule Datumo.GenChangeTest do
 
   defp folder(ctx, name), do: Path.join(ctx.root, "lib/#{ctx.app}/slices/#{name}")
 
+  test "a first alias goes after the last use, below the moduledoc" do
+    source = """
+    defmodule Shelf.Model do
+      @moduledoc "The model."
+      use Datumo.Model, name: "Shelf"
+    end
+    """
+
+    assert {:ok, edited} = Datumo.Gen.Edit.add_aliases(source, Shelf.Model, ["Shelf.Slices"])
+
+    assert edited == """
+           defmodule Shelf.Model do
+             @moduledoc "The model."
+             use Datumo.Model, name: "Shelf"
+             alias Shelf.Slices
+           end
+           """
+  end
+
   test "an event: in the model and its module; the decider isn't touched", ctx do
     decider = File.read!(Path.join(folder(ctx, "lend_book"), "decider.ex"))
     {:ok, refused} = Gen.parse_element("LoanRefused book_id:string:tag reason:string")
