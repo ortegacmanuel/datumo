@@ -1,0 +1,74 @@
+# Datumo, its installer, and what they make: every push, pull request and
+# release tag. Nothing here publishes; `mix hex.publish` stays a person's.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # OTP 27.2 rejects hex.pm's certificate chain (key_usage_mismatch).
+  OTP: "27.3"
+  ELIXIR: "1.18.1"
+
+jobs:
+  datumo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix format --check-formatted
+      - run: mix test
+
+  # A new app on a clean machine, for each of datumo.new's shapes: it
+  # compiles without warnings, and its tests, check and freeze pass.
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: mix archive.install hex phx_new --force
+      - run: mix deps.get
+        working-directory: installer
+      - run: mix test --include integration
+        working-directory: installer
+
+  # The guide's app (github.com/ortegacmanuel/datumo-courses), rebuilt from
+  # nothing with this commit's datumo.new and Datumo: the generators must
+  # write its model.ex, and its code must still be theirs and green.
+  courses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ortegacmanuel/datumo-courses
+          path: courses
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: mix archive.install hex phx_new --force
+      - name: This commit's datumo.new
+        working-directory: installer
+        run: |
+          mix deps.get
+          MIX_ENV=prod mix archive.build -o /tmp/datumo_new.ez
+          mix archive.install /tmp/datumo_new.ez --force
+      # FACT locks its store through a Unix socket whose path is capped at
+      # ~104 characters: the app goes under a short path.
+      - run: ./rebuild.sh /tmp/rebuild
+        working-directory: courses
+        env:
+          DATUMO_NEW_ARGS: --datumo-path ${{ github.workspace }}
