@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.36 (2026-12-11)
+
+Events before their producer. Nothing in your app has to change.
+
+- An `event` in a chapter, outside any slice, is an event of the model whose
+  producing slice isn't built yet: part of the contract like any other.
+  Scenarios may be given it and views may read it, so slices can be built in
+  any order. With a module (`Slices.AddBook.BookAdded`, in its future
+  producer's folder) its `fields:` and `tags:` are checked against the
+  struct; a type string is an event brainstormed before its producer is
+  known. Each is said once, and never also produced, `produced_elsewhere` or
+  `retired`. It isn't frozen: it was never written.
+- `mix datumo.gen.event --chapter "Lending" "BookAdded …" [--by "Add book"]`
+  puts one in the contract, or changes it while no slice produces it.
+- `gen.state_change`/`gen.automation`: a slice that produces an event of the
+  contract takes it over: the entry moves into the slice, the module and its
+  file stay. Other fields, tags or module are refused.
+- `gen.state_view --reads` finds the module of an event of the contract.
+- `Datumo.Model.contract_events/1`; the JSON model carries a chapter's
+  `events`; `Datumo.Model.diff/2` compares them with the reference; the
+  inspector, `mix datumo.verify` and the IDE's status bar list them.
+- `datumo_new` 0.7.36: depends on Datumo 0.7.36.
+
 ## 0.7.35 (2026-12-11)
 
 Guides. Nothing in your app has to change.

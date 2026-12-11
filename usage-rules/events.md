@@ -14,6 +14,20 @@ end
 Renaming the module doesn't rename the fact. The generators write this file;
 change it only through them.
 
+## Events before their producer
+
+An event is part of the contract from the moment it's modelled, before the
+slice that produces it is built. Put it in its chapter with
+`mix datumo.gen.event --chapter "Lending" "BookAdded book_id:string:tag
+title:string" --by "Add book"`: the model gets `event
+Slices.AddBook.BookAdded, fields: …, tags: …` outside any slice, and the
+struct goes in Add book's folder. Other slices can then be given it in their
+scenarios and views can read it, whatever the order they're built in. When
+Add book is generated with the same fields and tags, it takes the event
+over: same module, same file. Different fields are refused: change the
+contract first. Without `--by` it's a type only (brainstormed), which a
+view can read by name but a scenario can't use until it has its module.
+
 ## Deployed events never change
 
 Once deployed, an event is frozen: its type, fields, tags and meaning stay as

@@ -127,8 +127,9 @@ defmodule Datumo.Verify do
   The slices' lifecycle, as information (none of it fails the report):
   deprecated slices with their dates and whether `sunset` has passed
   (`today`, default the UTC date), retired slices, the live views that read
-  each retired event, and the views that read only retired events. See
-  `Datumo.Model.Lifecycle`.
+  each retired event, the views that read only retired events, and the
+  events of the contract no slice produces yet (`contract`, with their
+  chapter). See `Datumo.Model.Lifecycle`.
   """
   def lifecycle(%__MODULE__{model: model}, today \\ Date.utc_today()) do
     alias Datumo.Model.Lifecycle
@@ -147,7 +148,9 @@ defmodule Datumo.Verify do
       retired:
         for({chapter, s} <- Model.tombstones(model), do: %{chapter: chapter, slice: s.name}),
       readers_of_retired: Lifecycle.readers_of_retired(model),
-      past_only_views: Lifecycle.past_only_views(model)
+      past_only_views: Lifecycle.past_only_views(model),
+      contract:
+        for({chapter, e} <- Model.contract_events(model), do: %{chapter: chapter, event: e.name})
     }
   end
 

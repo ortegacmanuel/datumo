@@ -111,7 +111,17 @@ defmodule Mix.DatumoGen do
       problems -> Mix.raise("nothing written:\n" <> Enum.map_join(problems, "\n", &"  * #{&1}"))
     end
 
-    source = slices_alias(File.read!(ctx.model_file), ctx, spec.namespace)
+    adopted = Gen.adopted(spec, ctx.model)
+
+    source =
+      Enum.reduce(adopted, File.read!(ctx.model_file), fn type, source ->
+        case Datumo.Gen.Edit.replace_contract_event(source, type, nil, ctx.lwp) do
+          {:ok, source} -> source
+          {:error, message} -> Mix.raise("nothing written: " <> message)
+        end
+      end)
+
+    source = slices_alias(source, ctx, spec.namespace)
     entry = Gen.model_entry(spec, Gen.prefix(source, spec.namespace))
 
     model =
@@ -120,7 +130,10 @@ defmodule Mix.DatumoGen do
         {:error, message} -> Mix.raise("nothing written: " <> message)
       end
 
-    files = Gen.files(spec)
+    files =
+      Enum.reject(Gen.files(spec), fn {path, _} ->
+        File.exists?(path) and adopted != [] and adopted_file?(spec, adopted, path)
+      end)
 
     for {path, source} <- files do
       File.mkdir_p!(Path.dirname(path))
@@ -132,6 +145,12 @@ defmodule Mix.DatumoGen do
     Mix.shell().info([:green, "* updating ", :reset, ctx.model_file])
 
     Mix.Task.rerun("compile")
+
+    if adopted != [] do
+      Mix.shell().info(
+        "\n#{spec.title} produces #{Enum.join(adopted, ", ")}, taken over from the contract."
+      )
+    end
 
     Mix.shell().info("""
 
@@ -152,9 +171,17 @@ defmodule Mix.DatumoGen do
     end
   end
 
+  defp adopted_file?(spec, adopted, path) do
+    Enum.any?(spec.events, fn e ->
+      e.type in adopted and
+        path ==
+          "#{spec.folder}/#{e.module |> String.split(".") |> List.last() |> Macro.underscore()}.ex"
+    end)
+  end
+
   # The first slice of a new app's model: `alias <App>.Slices`, so entries
   # read `Slices.AddBook.…` (an empty model can't have it: an unused alias).
-  defp slices_alias(source, ctx, namespace) do
+  def slices_alias(source, ctx, namespace) do
     if Gen.prefix(source, namespace) == "Slices." do
       source
     else

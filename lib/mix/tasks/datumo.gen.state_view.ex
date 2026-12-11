@@ -35,9 +35,10 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
       end
 
     events =
-      for {_, s} <- Model.slices(ctx.model),
-          %{module: m} = e <- s.produces,
-          is_atom(m) and m != nil,
+      for e <-
+            for({_, s} <- Model.slices(ctx.model), e <- s.produces, do: e) ++
+              for({_, e} <- Model.contract_events(ctx.model), do: e),
+          is_atom(e.module) and e.module != nil,
           into: %{},
           do: {e.name, e}
 

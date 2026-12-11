@@ -144,9 +144,18 @@ defmodule Datumo.Model do
   end
 
   defmodule Chapter do
-    @moduledoc "A chapter of the model: a name and its slices, in order."
-    defstruct name: nil, slices: []
-    @type t :: %__MODULE__{name: String.t(), slices: [Datumo.Model.Slice.t()]}
+    @moduledoc """
+    A chapter of the model: a name, its slices in order, and its `events`: the
+    events of the contract no slice produces yet (`Datumo.Model.event/2` in a
+    chapter), as `Datumo.Model.Element`s, `module` `nil` for a type only.
+    """
+    defstruct name: nil, slices: [], events: []
+
+    @type t :: %__MODULE__{
+            name: String.t(),
+            slices: [Datumo.Model.Slice.t()],
+            events: [Datumo.Model.Element.t()]
+          }
   end
 
   defmodule Element do
@@ -283,6 +292,42 @@ defmodule Datumo.Model do
     for {_, slice} = pair <- all_slices(model), slice.status != :retired, do: pair
   end
 
+  @doc """
+  The events of the contract no slice produces yet (`event` in a chapter),
+  each with its chapter name.
+  """
+  def contract_events(%__MODULE__{chapters: chapters}) do
+    for chapter <- chapters, event <- chapter.events, do: {chapter.name, event}
+  end
+
+  # Each type said once: in one chapter, and not also produced, produced
+  # elsewhere or retired.
+  defp contract_problems(model, slices) do
+    events = contract_events(model)
+    types = Enum.map(events, fn {_, e} -> e.name end)
+    producers = for {_, s} <- slices, e <- s.produces, into: %{}, do: {e.name, s.name}
+    elsewhere = MapSet.new(model.produced_elsewhere ++ Enum.map(model.retired, & &1.type))
+
+    Enum.map(
+      Enum.uniq(types -- Enum.uniq(types)),
+      &"event #{&1} is in the contract twice (`event` in a chapter)"
+    ) ++
+      for {chapter, %Element{name: type}} <- events,
+          problem <-
+            if(Map.has_key?(producers, type),
+              do: [
+                "#{inspect(producers[type])} produces it: take it out of the chapter " <>
+                  "(the slice has it now)"
+              ],
+              else: []
+            ) ++
+              if(MapSet.member?(elsewhere, type),
+                do: ["it's also `produced_elsewhere` or `retired`; it's one of them"],
+                else: []
+              ),
+          do: "#{chapter} / event #{type}: #{problem}"
+  end
+
   @doc "The retired slices (tombstones), each with its chapter name."
   def tombstones(%__MODULE__{} = model) do
     for {_, slice} = pair <- all_slices(model), slice.status == :retired, do: pair
@@ -328,6 +373,7 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_chapters, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_retired, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -344,8 +390,13 @@ defmodule Datumo.Model do
       @datumo_chapter unquote(name)
       Module.delete_attribute(__MODULE__, :datumo_slices)
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
+      Module.delete_attribute(__MODULE__, :datumo_chapter_events)
+      Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
       unquote(block)
-      @datumo_chapters {unquote(name), Enum.reverse(@datumo_slices)}
+
+      @datumo_chapters {unquote(name), Enum.reverse(@datumo_slices),
+                        Enum.reverse(@datumo_chapter_events)}
+
       @datumo_chapter nil
     end
   end
@@ -395,9 +446,52 @@ defmodule Datumo.Model do
   Both options are optional. Given, they must match the event's struct and
   its `@derive {Datumo.Event, tags: …}` (same syntax: `region: [:address,
   "regionId"]` for a nested tag).
+
+  ## In a chapter: the contract before its producer
+
+  Outside any slice, in a chapter, `event` says an event of the system whose
+  producing slice isn't built yet. It's part of the contract like any other:
+  slices may be given it in their scenarios, views may read it, and its
+  `fields:` and `tags:` are checked against its struct.
+
+      chapter "Lending" do
+        event Slices.AddBook.BookAdded,
+          fields: [book_id: :string, title: :string],
+          tags: [:book_id]
+
+        event "BookReserved", fields: [book_id: :string, member_id: :string]
+
+        state_change "Lend book" do
+          # … its scenarios are given BookAdded
+        end
+      end
+
+  Its module lives in the folder of the slice that will produce it, so it
+  never moves: when that slice is generated, it takes the event over (`mix
+  datumo.gen.state_change` moves the entry into the slice). Brainstormed
+  before its producer is known, an event is a type string with no module;
+  it gets one (`mix datumo.gen.event --chapter … --by "Add book"`) before a
+  slice uses it. Nothing runs for an event no slice produces, and it isn't
+  frozen: it was never written.
   """
-  defmacro event(module, opts \\ []),
-    do: add(:produces, quote(do: [{:element, unquote(module), unquote(opts)}]))
+  defmacro event(module, opts \\ []) do
+    quote do
+      cond do
+        @datumo_slice ->
+          @datumo_slice Map.update!(
+                          @datumo_slice,
+                          :produces,
+                          &(List.wrap(&1) ++ [{:element, unquote(module), unquote(opts)}])
+                        )
+
+        @datumo_chapter ->
+          @datumo_chapter_events {:element, unquote(module), unquote(opts)}
+
+        true ->
+          raise ArgumentError, "event #{inspect(unquote(module))} outside a chapter"
+      end
+    end
+  end
 
   @doc "The slice's read model (`Datumo.StateView`). `name:` is its board title (default: the slice's)."
   defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
@@ -656,20 +750,30 @@ defmodule Datumo.Model do
   end
 
   def build(name, declared, elsewhere, retired \\ []) do
+    declared = Enum.map(declared, &with_events/1)
     {retired, retired_problems} = Enum.map_reduce(retired, [], &retirement/2)
 
+    contract_types =
+      for {_, _, events} <- declared, {:element, type, _} <- events, is_binary(type), do: type
+
     undeclared =
-      undeclared_types(declared, elsewhere ++ Enum.map(retired, & &1.type))
+      undeclared_types(declared, elsewhere ++ Enum.map(retired, & &1.type) ++ contract_types)
 
     {chapters, problems} =
-      Enum.map_reduce(declared, [], fn {chapter_name, slices}, problems ->
+      Enum.map_reduce(declared, [], fn {chapter_name, slices, events}, problems ->
         {slices, more} =
           Enum.map_reduce(slices, [], fn slice, acc ->
             {slice, found} = resolve(slice)
             {slice, acc ++ Enum.map(found, &"#{chapter_name} / #{slice.name}: #{&1}")}
           end)
 
-        {%Chapter{name: chapter_name, slices: slices}, problems ++ more}
+        {events, found} =
+          Enum.map_reduce(events, [], fn event, acc ->
+            {element, found} = contract_event(event)
+            {element, acc ++ Enum.map(found, &"#{chapter_name} / event #{element.name}: #{&1}")}
+          end)
+
+        {%Chapter{name: chapter_name, slices: slices, events: events}, problems ++ more ++ found}
       end)
 
     {elsewhere, elsewhere_problems} = Enum.map_reduce(elsewhere, [], &event_name/2)
@@ -686,6 +790,36 @@ defmodule Datumo.Model do
        elsewhere_problems ++
        retired_problems ++ undeclared ++ model_problems(model) ++ retirement_problems(model)}
   end
+
+  defp with_events({chapter, slices}), do: {chapter, slices, []}
+  defp with_events({_, _, _} = chapter), do: chapter
+
+  # An event of the contract no slice produces yet: a struct, checked like a
+  # produced one, or a type string with its fields and tags as declared.
+  defp contract_event({:element, type, opts}) when is_binary(type) do
+    {opts, option_problems} = options(type, opts, [:fields, :tags])
+    {fields, field_problems} = declared_fields(type, opts)
+
+    {tags, tag_problems} =
+      case Keyword.fetch(opts, :tags) do
+        :error ->
+          {nil, []}
+
+        {:ok, tags} ->
+          case Datumo.Event.Any.tag_paths(tags) do
+            {:ok, paths} ->
+              {paths |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort(), []}
+
+            :error ->
+              {nil, ["`tags:` is a list of fields (or name: path), not #{inspect(tags)}"]}
+          end
+      end
+
+    {%Element{name: type, tags: tags, fields: fields},
+     option_problems ++ field_problems ++ tag_problems}
+  end
+
+  defp contract_event({:element, _module, _opts} = element), do: event_element(element, [])
 
   @becauses [:fields, :tags, :meaning, :dropped]
 
@@ -745,7 +879,7 @@ defmodule Datumo.Model do
   defp undeclared_types(chapters, elsewhere) do
     declared = for type <- elsewhere, is_binary(type), into: MapSet.new(), do: type
 
-    for {chapter, slices} <- chapters,
+    for {chapter, slices, _events} <- chapters,
         slice <- slices,
         type <- List.wrap(slice.reads),
         is_binary(type),
@@ -1232,7 +1366,9 @@ defmodule Datumo.Model do
     produced =
       MapSet.new(
         for({_, s} <- slices, e <- s.produces, do: e.name) ++
-          model.produced_elsewhere ++ Enum.map(model.retired, & &1.type)
+          model.produced_elsewhere ++
+          Enum.map(model.retired, & &1.type) ++
+          for({_, e} <- contract_events(model), do: e.name)
       )
 
     views = for {_, %Slice{type: :state_view} = s} <- slices, s.read_model, do: s.read_model.name
@@ -1261,6 +1397,7 @@ defmodule Datumo.Model do
       end)
 
     Enum.map(duplicated, &"slice #{inspect(&1)} is declared twice") ++
+      contract_problems(model, slices) ++
       reserved ++
       shared_processors ++
       unproduced_given ++
@@ -1314,7 +1451,21 @@ defmodule Datumo.Model do
           message <- compare(c, r),
           do: {name, "#{name}: #{message}"}
 
-    Enum.sort(missing ++ invented ++ differing)
+    # The events of the contract no slice produces yet, against the
+    # reference's event of the same type (produced or in its contract).
+    contract = for {_, e} <- contract_events(code), do: e
+
+    reference_events =
+      for({_, s} <- slices(reference), e <- s.produces, do: e) ++
+        for {_, e} <- contract_events(reference), do: e
+
+    contract_differing =
+      for message <-
+            tag_differences(contract, reference_events) ++
+              field_differences(contract, reference_events),
+          do: {"(contract)", message}
+
+    Enum.sort(missing ++ invented ++ differing ++ contract_differing)
   end
 
   defp compare(%Slice{type: t1}, %Slice{type: t2}) when t1 != t2,
@@ -1438,6 +1589,7 @@ defmodule Datumo.Model do
       "chapters" =>
         for chapter <- model.chapters do
           %{"name" => chapter.name, "slices" => Enum.map(chapter.slices, &slice_to_map/1)}
+          |> put_some("events", Enum.map(chapter.events, &element_to_map/1))
         end
     }
     |> put_some(
@@ -1518,7 +1670,7 @@ defmodule Datumo.Model do
   defp fields?(model) do
     Enum.any?(all_slices(model), fn {_, s} ->
       Enum.any?([s.command | s.produces], &(is_struct(&1, Element) and &1.fields != nil))
-    end)
+    end) or Enum.any?(contract_events(model), fn {_, e} -> e.fields != nil end)
   end
 
   defp module_name(nil), do: nil
@@ -1566,11 +1718,12 @@ defmodule Datumo.Model do
         end,
       chapters:
         for chapter <- map["chapters"] || [] do
-          known!(chapter, ~w(name slices), "a chapter")
+          known!(chapter, ~w(name slices events), "a chapter")
 
           %Chapter{
             name: chapter["name"],
-            slices: Enum.map(chapter["slices"] || [], &slice_from_map/1)
+            slices: Enum.map(chapter["slices"] || [], &slice_from_map/1),
+            events: Enum.map(chapter["events"] || [], &element_from_map/1)
           }
         end
     }

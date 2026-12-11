@@ -50,6 +50,19 @@ mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
 - `gen.reads`: an event a view reads, with a new `apply_event/2` leaf.
 - `gen.scenario`: a draft scenario.
 
+## The contract before its producer
+
+```sh
+mix datumo.gen.event --chapter "Lending" "BookAdded book_id:string:tag title:string" --by "Add book"
+```
+
+- An event of the model no slice produces yet, in its chapter. Its module is
+  in the folder of the slice that will produce it (`--by`), so other slices
+  use it now and it never moves.
+- Run again to change its fields or tags, or to give it `--by`.
+- `gen.state_change`/`gen.automation` with that event take it over (the same
+  fields and tags, or nothing is written).
+
 ## A slice's life
 
 ```sh

@@ -76,6 +76,13 @@ defmodule Mix.Tasks.Datumo.Verify do
     for view <- l.past_only_views do
       Mix.shell().info("· #{view} reads only retired events")
     end
+
+    if l.contract != [] do
+      Mix.shell().info(
+        "· #{length(l.contract)} event(s) of the contract no slice produces yet: " <>
+          Enum.map_join(l.contract, ", ", & &1.event)
+      )
+    end
   end
 
   defp indent(text), do: text |> String.split("\n") |> Enum.map_join("\n", &("    " <> &1))

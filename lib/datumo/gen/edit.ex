@@ -98,6 +98,57 @@ defmodule Datumo.Gen.Edit do
     end
   end
 
+  @doc """
+  The model with the chapter-level `event` for `type` (an event of the
+  contract no slice produces yet) taken out, or replaced by `replacement`
+  (a statement's source) when given.
+  """
+  def replace_contract_event(source, type, replacement \\ nil, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        {ast, found} =
+          Macro.prewalk(ast, false, fn
+            {:chapter, meta, [name, opts]} = node, found ->
+              with {:ok, key, body} <- do_body(opts),
+                   list = statements(body),
+                   true <- Enum.any?(list, &contract_event?(&1, type)) do
+                kept =
+                  Enum.flat_map(list, fn s ->
+                    cond do
+                      not contract_event?(s, type) -> [s]
+                      replacement -> [quoted(replacement)]
+                      true -> []
+                    end
+                  end)
+
+                {{:chapter, meta, [name, [{key, block(kept)}]]}, true}
+              else
+                _ -> {node, found}
+              end
+
+            node, found ->
+              {node, found}
+          end)
+
+        if found,
+          do: {:ok, ast},
+          else: {:error, "no `event` #{type} in a chapter of the model's source"}
+      end,
+      lwp
+    )
+  end
+
+  defp contract_event?({:event, _, [arg | _]}, type) do
+    case lit(arg) do
+      ^type -> true
+      {:__aliases__, _, parts} -> parts |> List.last() |> to_string() == type
+      _ -> false
+    end
+  end
+
+  defp contract_event?(_statement, _type), do: false
+
   @doc "Applies `fun` to the top-level statements of the module named `module`."
   def update_module(ast, module, fun) do
     {ast, found} =

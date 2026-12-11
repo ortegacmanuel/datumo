@@ -142,7 +142,8 @@ defmodule Datumo.Inspector do
           %{name: name} <- slice.produces ++ slice.reads,
           do: name
 
-    Enum.uniq(named ++ model.produced_elsewhere) |> Enum.sort()
+    contract = for {_, e} <- Datumo.Model.contract_events(model), do: e.name
+    Enum.uniq(named ++ model.produced_elsewhere ++ contract) |> Enum.sort()
   end
 
   # Asked all at once: a processor in the middle of a long pass answers when

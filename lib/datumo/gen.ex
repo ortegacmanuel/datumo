@@ -220,12 +220,22 @@ defmodule Datumo.Gen do
       end
 
     known = known_types(model)
+    contract = contract(model)
 
     types =
       for event <- spec.events,
           MapSet.member?(known, event.type),
-          do:
-            "the event type #{event.type} exists in the model; produce it with `produces`, or name the new one differently"
+          problem <-
+            (case contract[event.type] do
+               nil ->
+                 [
+                   "the event type #{event.type} exists in the model; produce it with `produces`, or name the new one differently"
+                 ]
+
+               declared ->
+                 adoption_problems(event, declared)
+             end),
+          do: problem
 
     names = Enum.map(spec.events, & &1.type)
 
@@ -247,8 +257,13 @@ defmodule Datumo.Gen do
         do: ["the to-do list #{inspect(spec.todo)} isn't a state view of the model"],
         else: []
 
+    kept = kept_files(spec, model)
+
     existing =
-      for {path, _} <- files(spec), exists?.(path), do: "#{path} exists"
+      for {path, _} <- files(spec),
+          path not in kept,
+          exists?.(path),
+          do: "#{path} exists"
 
     taken ++ types ++ twice ++ reads ++ todo ++ existing
   end
@@ -259,8 +274,64 @@ defmodule Datumo.Gen do
   def known_types(model) do
     MapSet.new(
       for({_, s} <- Model.all_slices(model), e <- s.produces, do: e.name) ++
-        model.produced_elsewhere ++ Enum.map(model.retired, & &1.type)
+        model.produced_elsewhere ++
+        Enum.map(model.retired, & &1.type) ++
+        for({_, e} <- Model.contract_events(model), do: e.name)
     )
+  end
+
+  @doc false
+  # The model's events no slice produces yet (`event` in a chapter), by type.
+  def contract(model), do: Map.new(Model.contract_events(model), fn {_, e} -> {e.name, e} end)
+
+  @doc """
+  The events of the spec the slice takes over from the contract: the types
+  in a chapter of the model, no slice producing them yet.
+  """
+  def adopted(spec, model) do
+    contract = contract(model)
+    for event <- spec.events, Map.has_key?(contract, event.type), do: event.type
+  end
+
+  # A slice takes over an event of the contract as declared: the same module
+  # (the declaration names the slice's folder), fields and tags.
+  defp adoption_problems(event, %Model.Element{} = declared) do
+    say = &"the event #{event.type} is in the contract (`event` in a chapter) #{&1}"
+    module = declared.module && inspect(declared.module)
+
+    tags =
+      case Datumo.Event.Any.tag_paths(event.tags) do
+        {:ok, paths} -> paths |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort()
+        :error -> nil
+      end
+
+    if(module != nil and module != event.module,
+      do: [say.("as #{module}; this slice would make it #{event.module}")],
+      else: []
+    ) ++
+      if(declared.fields != nil and declared.fields != event.fields,
+        do: [
+          say.(
+            "with the fields #{inspect(declared.fields)}, not #{inspect(event.fields)}; " <>
+              "change the contract first (mix datumo.gen.event --chapter …)"
+          )
+        ],
+        else: []
+      ) ++
+      if(declared.tags != nil and declared.tags != tags,
+        do: [say.("with the tags #{inspect(declared.tags)}, not #{inspect(tags)}")],
+        else: []
+      )
+  end
+
+  # The files of an adopted event whose module the contract already wrote.
+  defp kept_files(spec, model) do
+    contract = contract(model)
+
+    for e <- spec.events,
+        %Model.Element{module: m} <- [contract[e.type]],
+        m != nil,
+        do: file(spec, e.module)
   end
 
   ## Files

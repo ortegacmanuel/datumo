@@ -167,6 +167,7 @@ defmodule Datumo.IDE.Page do
       "datumo v#{version} · ",
       esc(model.name || ""),
       " · #{length(model.chapters)} chapters · #{slices} slices",
+      contract_note(model),
       if(root = opts[:root], do: [" · ", esc(root)], else: ""),
       "<span class=\"spacer\"></span>",
       ~s[<a class="chip chip-live" data-lens-link="live" title="The running app (Live lens)"></a>],
@@ -181,6 +182,23 @@ defmodule Datumo.IDE.Page do
       "<input id=\"palette-input\" placeholder=\"Search chapters, slices, commands, events, views…\" autocomplete=\"off\">",
       "<ul id=\"palette-list\"></ul></div></div>\n"
     ]
+  end
+
+  # The events of the contract no slice produces yet, named in the title.
+  defp contract_note(model) do
+    case Datumo.Model.contract_events(model) do
+      [] ->
+        ""
+
+      events ->
+        names = Enum.map_join(events, ", ", fn {_, e} -> e.name end)
+
+        [
+          ~s( · <span title="),
+          esc("Events of the contract no slice produces yet: " <> names),
+          ~s[">#{length(events)} event(s) not produced yet</span>]
+        ]
+    end
   end
 
   ## A chapter's canvas
