@@ -1,0 +1,207 @@
+defmodule Datumo.Store.Copy do
+  @moduledoc """
+  Copies every event of one store into another, empty one, in order (since
+  0.7.45): to move an app to another store, and, once, to move the personal
+  values old records hold in the clear into the vault (`adopt: true`). It is
+  the one exception to "no store rewrites", run by `mix datumo.store.copy`
+  with the app stopped, and checked event by event before anyone switches.
+
+  What changes in the copy, and nothing else:
+
+    * each event gets a new id and position (the store gives them), and its
+      metadata keeps the old ones: `"copied_from" => %{"event_id",
+      "store_position"}`, and `"recorded_at"` from the old store's time when
+      it had none (Datumo writes it since 0.7.42);
+    * with `adopt: true`, the personal values of the model's personal events
+      go to the vault through `Datumo.Store.Personal` (unique ones claimed),
+      and those events lose the tags the model no longer gives their type
+      (the tags on a personal value). The values already in the vault stay
+      as they are.
+
+  The store's own events (FACT's genesis event) aren't copied: the new
+  store has its own.
+
+  Without `adopt: true`, a personal value in the clear stops the copy: it
+  would stay in the clear.
+
+  The report holds no personal data: counts by type, the types adopted, the
+  tags dropped, the positions. Keep it as the copy's evidence.
+  """
+
+  alias Datumo.{Model, Store, Vault}
+  alias Datumo.Store.Personal
+
+  @chunk 500
+
+  @doc """
+  Copies `from` into `to`. Options: `:model` (the app's model module),
+  `:personal` (the layer over `to`, `{Datumo.Store.Personal, model}`, when
+  the model declares personal fields), `:adopt` (boolean).
+
+  `{:ok, report}`, or `{:error, reason}` with nothing switched: the target
+  may hold part of the copy, so start again from an empty one.
+  """
+  def run(from, to, opts) do
+    model_module = Keyword.fetch!(opts, :model)
+    model = model_module.__datumo_model__()
+    personal = Model.personal(model)
+    layer = Keyword.get(opts, :personal)
+    adopt? = Keyword.get(opts, :adopt, false)
+    tags = current_tags(model)
+
+    with :ok <- empty(to),
+         records = events(from),
+         {:ok, plain} <- plain_types(records, personal, adopt?),
+         :ok <- if(personal != %{} and layer == nil, do: {:error, :no_personal_layer}, else: :ok),
+         plan = Enum.map(records, &event(&1, personal, plain, tags)),
+         :ok <- write(plan, to, layer),
+         :ok <- if(layer, do: Personal.reapply(model_module), else: :ok),
+         copied = events(to),
+         :ok <- check(records, copied, plan, personal, layer && Personal.vault(model_module)) do
+      {:ok, report(records, copied, plan, plain, model)}
+    end
+  end
+
+  defp empty(to) do
+    if events(to) == [], do: :ok, else: {:error, :target_not_empty}
+  end
+
+  # The app's events: not the store's own (FACT starts each database with a
+  # `Fact.Genesis` event; the new one has its own).
+  defp events(store),
+    do:
+      Enum.reject(Store.read(store, :all), &String.starts_with?(&1["event_type"], "Elixir.Fact."))
+
+  # The personal types with a value in the clear: adopted with `adopt: true`.
+  defp plain_types(records, personal, adopt?) do
+    plain =
+      for %{"event_type" => type, "event_data" => data} <- records,
+          fields = Map.get(personal, type, []),
+          Enum.any?(fields, fn {f, _} -> plain?(data[to_string(f)]) end),
+          uniq: true,
+          do: type
+
+    cond do
+      plain == [] or adopt? -> {:ok, Enum.sort(plain)}
+      true -> {:error, {:personal_in_the_clear, Enum.sort(plain)}}
+    end
+  end
+
+  defp plain?(value), do: value not in [nil, ""] and not match?(%{"$personal" => _}, value)
+
+  # Each type's tag names, as the model gives them now.
+  defp current_tags(model) do
+    for {type, %{tags: tags}} <- Datumo.Freeze.contracts(model),
+        tags != nil,
+        into: %{},
+        do: {type, Map.keys(tags)}
+  end
+
+  defp event(record, personal, plain, tags) do
+    type = record["event_type"]
+    adopted? = type in plain
+
+    kept =
+      if adopted?,
+        do: Enum.filter(record["event_tags"], &(tag_name(&1) in Map.get(tags, type, []))),
+        else: record["event_tags"]
+
+    metadata =
+      (record["event_metadata"] || %{})
+      |> Map.put_new_lazy("recorded_at", fn -> recorded_at(record) end)
+      |> Map.put("copied_from", %{
+        "event_id" => record["event_id"],
+        "store_position" => record["store_position"]
+      })
+
+    %{
+      event: %{type: type, data: record["event_data"], tags: kept, metadata: metadata},
+      personal?: Map.has_key?(personal, type),
+      dropped: record["event_tags"] -- kept
+    }
+  end
+
+  defp tag_name(tag), do: tag |> String.split(":", parts: 2) |> hd()
+
+  defp recorded_at(%{"store_timestamp" => us}) when is_integer(us),
+    do: us |> DateTime.from_unix!(:microsecond) |> DateTime.to_iso8601()
+
+  defp recorded_at(_record), do: nil
+
+  # In order, in chunks: personal events through the layer, the rest straight.
+  defp write(plan, to, layer) do
+    plan
+    |> Enum.chunk_by(& &1.personal?)
+    |> Enum.flat_map(&Enum.chunk_every(&1, @chunk))
+    |> Enum.reduce_while(:ok, fn [first | _] = chunk, :ok ->
+      store = if first.personal?, do: layer, else: to
+
+      case Store.append(store, Enum.map(chunk, & &1.event), {:none, 0}) do
+        {:ok, _} ->
+          {:cont, :ok}
+
+        {:error, reason} ->
+          at = hd(chunk).event.metadata["copied_from"]["store_position"]
+          {:halt, {:error, {:append_failed, at, reason}}}
+      end
+    end)
+  end
+
+  # Event by event: the same type, data, tags (but the dropped ones) and
+  # order; each personal value the vault holds is the old one, or erased.
+  defp check(records, copied, plan, personal, vault) do
+    if length(records) != length(copied) do
+      {:error, {:count, length(records), length(copied)}}
+    else
+      [records, copied, plan]
+      |> Enum.zip()
+      |> Enum.find_value(:ok, fn {old, new, step} ->
+        case same?(old, new, step, personal, vault) do
+          true -> nil
+          false -> {:error, {:differs, old["store_position"], new["store_position"]}}
+        end
+      end)
+    end
+  end
+
+  defp same?(old, new, step, personal, vault) do
+    fields = Map.get(personal, old["event_type"], [])
+    names = Enum.map(fields, &to_string(elem(&1, 0)))
+
+    old["event_type"] == new["event_type"] and
+      new["event_tags"] == step.event.tags and
+      Map.drop(old["event_data"], names) == Map.drop(new["event_data"], names) and
+      new["event_metadata"]["copied_from"]["event_id"] == old["event_id"] and
+      Enum.all?(names, fn f -> same_value?(old["event_data"][f], new["event_data"][f], vault) end)
+  end
+
+  defp same_value?(same, same, _vault), do: true
+
+  defp same_value?(old, %{"$personal" => ref}, vault) when vault != nil do
+    case Vault.fetch(vault, [ref]) do
+      %{^ref => ^old} -> true
+      # Erased since (the ledger said so).
+      found -> not Map.has_key?(found, ref)
+    end
+  end
+
+  defp same_value?(_old, _new, _vault), do: false
+
+  defp report(records, copied, plan, plain, model) do
+    %{
+      "datumo_store_copy" => 1,
+      "copied" => length(copied),
+      "by_type" => Enum.frequencies_by(records, & &1["event_type"]),
+      "adopted" => plain,
+      "dropped_tags" =>
+        plan
+        |> Enum.flat_map(fn step -> Enum.map(step.dropped, &{step.event.type, tag_name(&1)}) end)
+        |> Enum.frequencies()
+        |> Enum.map(fn {{type, tag}, n} -> %{"type" => type, "tag" => tag, "events" => n} end)
+        |> Enum.sort_by(&{&1["type"], &1["tag"]}),
+      "from_last_position" => records |> List.last() |> then(&(&1 && &1["store_position"])),
+      "to_last_position" => copied |> List.last() |> then(&(&1 && &1["store_position"])),
+      "model" => model.name
+    }
+  end
+end

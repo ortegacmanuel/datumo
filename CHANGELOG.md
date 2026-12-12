@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.45 (2026-12-12)
+
+The one-time copy: a store into a new one, and personal values deployed
+in the clear moved into the vault.
+
+- `mix datumo.store.copy --from PATH --to PATH` copies every event of a
+  FACT store into a new one, in order, with the app stopped, and checks
+  the copy event by event. Each event keeps its old id and position in its
+  metadata (`"copied_from"`), and its time (`"recorded_at"`, from the old
+  store's when it had none). FACT's own genesis event isn't copied. The
+  report (`<to>.copy.json`) holds no personal data. `Datumo.Store.Copy`
+  does it against the `Datumo.Store` contract.
+- `--adopt-personal` (with `--vault`, `--ledger`, `--secret-env`): the
+  personal values old records hold in the clear go to the vault through
+  `Datumo.Store.Personal` (unique ones claimed; two holders of one stop
+  it), those events lose the tags the model no longer gives their type,
+  erasures and restrictions in the ledger are applied again, and the model
+  records `personal_adopted "Type", on: <date>`. Without it, a value in the
+  clear stops the copy.
+- The events lock records each type's personal fields (`"personal"`, for
+  types frozen from now on; an entry without it had none).
+  `mix datumo.freeze --check` refuses a deployed type that gains personal
+  fields unless it's `personal_adopted` (which may then drop the tags on
+  them), and one that loses a personal field.
+- `personal_adopted` is checked (a type with personal fields, once, `on:`
+  a date) and carried in the JSON model; a removed pack's `retired:` is
+  now carried there too.
+- `Datumo.Store.Personal` leaves a value that is a vault reference as it
+  is, and gains `reapply/1` (the ledger again).
+- `datumo_new` 0.7.45: depends on Datumo 0.7.45.
+
 ## 0.7.44 (2026-12-12)
 
 Living with a pack: what a new version changes, taking a slice over,

@@ -142,6 +142,23 @@ defmodule Datumo.Store.Personal do
     :ok
   end
 
+  @doc """
+  Applies the ledger's erasures and restrictions again, as on start: after
+  `Datumo.Store.Copy` moved old values into the vault, those of a subject
+  erased since are erased again. `:ok` without a ledger.
+  """
+  def reapply(model) do
+    c = config(model)
+    if c.ledger, do: replay(c.vault, c.ledger)
+    :ets.delete_all_objects(c.restricted)
+    :ets.insert(c.restricted, for(pair <- Vault.restrictions(c.vault), do: {pair}))
+    :ok
+  end
+
+  @doc false
+  # The layer's vault, for `Datumo.Store.Copy`'s check.
+  def vault(model), do: config(model).vault
+
   defp replay(vault, ledger) do
     entries = Datumo.Ledger.entries(ledger)
 
@@ -337,6 +354,10 @@ defmodule Datumo.Store.Personal do
 
       cond do
         value in [nil, ""] ->
+          {:cont, {:ok, ev, entries, claims}}
+
+        # In the vault already (a copy of a store, `Datumo.Store.Copy`).
+        match?(%{"$personal" => _}, value) ->
           {:cont, {:ok, ev, entries, claims}}
 
         subject in [nil, ""] ->

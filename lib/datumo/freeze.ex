@@ -86,6 +86,22 @@ defmodule Datumo.Freeze do
           into: %{},
           do: {type, %{fields: nil, tags: nil}}
 
+    personal = Model.personal(model)
+    adopted = MapSet.new(model.personal_adopted, & &1.type)
+
+    shaped =
+      Map.new(shaped, fn {type, contract} ->
+        fields = personal |> Map.get(type, []) |> Enum.map(&to_string(elem(&1, 0))) |> Enum.sort()
+
+        adopted? = MapSet.member?(adopted, type)
+
+        {type,
+         if(fields == [] and not adopted?,
+           do: contract,
+           else: contract |> Map.put(:personal, fields) |> Map.put(:adopted, adopted?)
+         )}
+      end)
+
     Map.merge(named, shaped)
   end
 
@@ -162,8 +178,32 @@ defmodule Datumo.Freeze do
           change <- tag_change(name, Map.get(frozen_tags, name), Map.get(current_tags, name)),
           do: change
 
-    fields ++ tags
+    # Personal fields (since 0.7.45; an entry without them had none). A
+    # deployed type gains one only once its old records were adopted
+    # (`personal_adopted`), and may then drop the tags on it.
+    was = Map.get(frozen, :personal) || []
+    now = Map.get(current, :personal, [])
+    gained = now -- was
+    adopted = Map.get(current, :adopted, false)
+
+    tags =
+      if adopted,
+        do: Enum.reject(tags, &tag_on?(&1, gained)),
+        else: tags
+
+    personal =
+      if(adopted, do: [], else: Enum.map(gained, &{:personal, &1, :added})) ++
+        Enum.map(was -- now, &{:personal, &1, :removed})
+
+    fields ++ tags ++ personal
   end
+
+  defp tag_on?({:tag, _name, {:removed, paths}}, fields),
+    do: Enum.all?(paths, fn path -> head(path) in fields end)
+
+  defp tag_on?(_change, _fields), do: false
+
+  defp head(path), do: path |> String.split(~r/[.\[]/, parts: 2) |> hd()
 
   defp tag_change(_name, same, same), do: []
   defp tag_change(name, nil, paths), do: [{:tag, name, {:added, paths}}]
@@ -177,7 +217,23 @@ defmodule Datumo.Freeze do
       "  retired #{inspect(type)}, because: :fields | :tags | :meaning | :dropped"
   end
 
-  defp message(type, frozen, changes) do
+  defp message(type, frozen, [{:personal, _, :added} | _] = changes) do
+    if Enum.all?(changes, &match?({:personal, _, :added}, &1)) do
+      fields = Enum.map_join(changes, ", ", &":#{elem(&1, 1)}")
+
+      "#{type} is deployed and frozen (since #{frozen.frozen}), and #{fields} is now personal. " <>
+        "Its old records hold the values in the clear: move them into the vault with " <>
+        "`mix datumo.store.copy --adopt-personal`, which records `personal_adopted " <>
+        "#{inspect(type)}` in the model."
+    else
+      message(type, frozen, {:mixed, changes})
+    end
+  end
+
+  defp message(type, frozen, {:mixed, changes}), do: plain_message(type, frozen, changes)
+  defp message(type, frozen, changes), do: plain_message(type, frozen, changes)
+
+  defp plain_message(type, frozen, changes) do
     because = if Enum.all?(changes, &(elem(&1, 0) == :tag)), do: :tags, else: :fields
 
     "#{type} is deployed and frozen (since #{frozen.frozen}):\n" <>
@@ -189,6 +245,12 @@ defmodule Datumo.Freeze do
 
   defp describe({:field, name, :removed}), do: "field :#{name} removed"
   defp describe({:field, name, :added}), do: "field :#{name} added"
+
+  defp describe({:personal, name, :added}),
+    do: "field :#{name} now personal (its old records hold it in the clear)"
+
+  defp describe({:personal, name, :removed}),
+    do: "field :#{name} no longer personal (its old records hold it in the vault)"
 
   defp describe({:tag, name, {:added, paths}}),
     do: "tag #{inspect(name)} added (#{Enum.join(paths, ", ")})"
@@ -224,7 +286,12 @@ defmodule Datumo.Freeze do
     added =
       Map.new(new, fn type ->
         contract = contracts[type]
-        {type, Map.put(contract, :frozen, Date.to_iso8601(date))}
+
+        {type,
+         contract
+         |> Map.take([:fields, :tags, :personal])
+         |> Map.reject(fn {k, v} -> k == :personal and v == [] end)
+         |> Map.put(:frozen, Date.to_iso8601(date))}
       end)
 
     {Map.merge(lock, added), new}
@@ -261,7 +328,8 @@ defmodule Datumo.Freeze do
          fields: entry["fields"],
          tags: entry["tags"],
          frozen: entry["frozen"] || raise(ArgumentError, "#{type}: no `frozen` date")
-       }}
+       }
+       |> then(&if(entry["personal"], do: Map.put(&1, :personal, entry["personal"]), else: &1))}
     end)
   end
 
@@ -277,12 +345,19 @@ defmodule Datumo.Freeze do
           entry.tags &&
             Jason.OrderedObject.new(for {name, paths} <- Enum.sort(entry.tags), do: {name, paths})
 
+        personal =
+          case Map.get(entry, :personal) do
+            [_ | _] = fields -> [{"personal", fields}]
+            _ -> []
+          end
+
         {type,
-         Jason.OrderedObject.new([
-           {"fields", entry.fields},
-           {"frozen", entry.frozen},
-           {"tags", tags}
-         ])}
+         Jason.OrderedObject.new(
+           [
+             {"fields", entry.fields},
+             {"frozen", entry.frozen}
+           ] ++ personal ++ [{"tags", tags}]
+         )}
       end
 
     json =

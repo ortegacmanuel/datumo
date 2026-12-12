@@ -339,6 +339,10 @@ defmodule Datumo.Gen.Edit do
     )
   end
 
+  @doc "The model with `lines` (model-level statements) added at its end."
+  def add_model_lines(source, lines, lwp \\ []),
+    do: edit(source, &add_to_model(&1, lines), lwp)
+
   defp add_to_model(ast, []), do: {:ok, ast}
 
   defp add_to_model({:defmodule, _, [{:__aliases__, _, parts} | _]} = ast, lines) do

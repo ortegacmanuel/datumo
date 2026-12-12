@@ -62,6 +62,12 @@ out of `inspect/1`) together.
   (`forgotten:`); a string reads as `""`. Folds and views must accept it.
 - **Don't log events or records whole** in a leaf: `inspect/1` of a struct
   hides personal fields, a plain record map doesn't.
+- A deployed event can't simply be declared personal: its old records hold
+  the values in the clear, and `mix datumo.freeze --check` refuses it. Move
+  them into the vault once with `mix datumo.store.copy --adopt-personal`
+  (the app stopped; into a new store, checked event by event), which drops
+  the tags on them from the old records and records `personal_adopted
+  "Type", on: …` in the model.
 - A deployed event can't be declared personal by the generator: its stored
   records hold the value in the clear.
 

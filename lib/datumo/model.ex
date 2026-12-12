@@ -127,7 +127,8 @@ defmodule Datumo.Model do
             produced_elsewhere: [],
             retired: [],
             purposes: [],
-            packs: []
+            packs: [],
+            personal_adopted: []
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -135,7 +136,8 @@ defmodule Datumo.Model do
           produced_elsewhere: [String.t()],
           retired: [Datumo.Model.Retirement.t()],
           purposes: [Datumo.Model.Purpose.t()],
-          packs: [Datumo.Pack.Use.t()]
+          packs: [Datumo.Pack.Use.t()],
+          personal_adopted: [%{type: String.t(), on: Date.t()}]
         }
 
   defmodule Purpose do
@@ -314,6 +316,7 @@ defmodule Datumo.Model do
     status: 2,
     produced_elsewhere: 1,
     retired: 2,
+    personal_adopted: 2,
     personal_purposes: 1,
     purpose: 2,
     pack: 1,
@@ -416,6 +419,7 @@ defmodule Datumo.Model do
           status: 2,
           produced_elsewhere: 1,
           retired: 2,
+          personal_adopted: 2,
           personal_purposes: 1,
           purpose: 2,
           pack: 1,
@@ -431,6 +435,7 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_purposes, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_packs, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_adopted, accumulate: true)
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -649,6 +654,27 @@ defmodule Datumo.Model do
   end
 
   @doc """
+  A deployed event whose old records' personal values were moved into the
+  vault (since 0.7.45): `mix datumo.store.copy --adopt-personal` writes it,
+  once per type, after the copy checked out.
+
+      personal_adopted "UserRegistered", on: ~D[2026-12-20]
+
+  A deployed event can't gain `personal:` fields otherwise: its old records
+  would keep the values in the clear (`mix datumo.freeze --check` refuses
+  it). Adopted, it may gain them, and drop the tags on them (the copy
+  dropped those from the old records).
+  """
+  defmacro personal_adopted(type, opts) do
+    quote do
+      if @datumo_chapter,
+        do: raise(ArgumentError, "personal_adopted #{inspect(unquote(type))} inside a chapter")
+
+      @datumo_adopted {unquote(type), unquote(opts)}
+    end
+  end
+
+  @doc """
   A deployed event no slice produces any more, and why:
 
       retired "PlotSurveyed", because: :fields
@@ -750,8 +776,9 @@ defmodule Datumo.Model do
     retired = env.module |> Module.get_attribute(:datumo_retired) |> Enum.reverse()
     purposes = env.module |> Module.get_attribute(:datumo_purposes) |> Enum.reverse()
     packs = env.module |> Module.get_attribute(:datumo_packs) |> Enum.reverse()
+    adopted = env.module |> Module.get_attribute(:datumo_adopted) |> Enum.reverse()
 
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs)
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs, adopted)
 
     # A module the compiler calls `:unavailable` is in this build but couldn't
     # finish compiling: its file has the real error. Raising here would stop
@@ -780,7 +807,9 @@ defmodule Datumo.Model do
           def __after_verify__(module) do
             Datumo.Model.__late_check__(
               module,
-              unquote(Macro.escape({name, chapters, elsewhere, retired, purposes, packs})),
+              unquote(
+                Macro.escape({name, chapters, elsewhere, retired, purposes, packs, adopted})
+              ),
               unquote(stuck)
             )
           end
@@ -868,8 +897,12 @@ defmodule Datumo.Model do
   # `stuck` modules. If one of them failed, the build has stopped on its real
   # error and this never runs. If they all compiled (one needed the model to
   # compile: a cycle), the model is checked now, against the same declarations.
-  def __late_check__(module, {name, chapters, elsewhere, retired, purposes, packs}, stuck) do
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs)
+  def __late_check__(
+        module,
+        {name, chapters, elsewhere, retired, purposes, packs, adopted},
+        stuck
+      ) do
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs, adopted)
 
     problems =
       if problems == [] and model != module.__datumo_model__(),
@@ -886,7 +919,7 @@ defmodule Datumo.Model do
     :ok
   end
 
-  def build(name, declared, elsewhere, retired \\ [], purposes \\ [], packs \\ []) do
+  def build(name, declared, elsewhere, retired \\ [], purposes \\ [], packs \\ [], adopted \\ []) do
     declared = Enum.map(declared, &with_events/1)
 
     {pack_chapters, pack_uses, pack_problems} =
@@ -947,8 +980,13 @@ defmodule Datumo.Model do
       packs: pack_uses
     }
 
+    {adopted, adopted_problems} = Enum.map_reduce(adopted, [], &adoption/2)
+    model = %{model | personal_adopted: adopted}
+
     {model,
-     pack_problems ++
+     adopted_problems ++
+       adoption_problems(model) ++
+       pack_problems ++
        problems ++
        elsewhere_problems ++
        retired_problems ++
@@ -1751,6 +1789,40 @@ defmodule Datumo.Model do
   defp event_tags(_type), do: nil
 
   # A type string: an event no struct carries. `build/3` checks it's declared.
+  defp adoption({type, opts}, problems) do
+    {type, problems} = event_name(type, problems)
+    on = if Keyword.keyword?(opts), do: Keyword.get(opts, :on)
+    say = &"personal_adopted #{inspect(type)}: #{&1}"
+
+    problems =
+      problems ++
+        if(is_struct(on, Date),
+          do: [],
+          else: [say.("`on:` is the date of the copy (~D[…]), not #{inspect(on)}")]
+        ) ++
+        if(Keyword.keyword?(opts) and Keyword.keys(opts) -- [:on] != [],
+          do: [say.("unknown option(s) #{inspect(Keyword.keys(opts) -- [:on])}")],
+          else: []
+        )
+
+    {%{type: type, on: on}, problems}
+  end
+
+  defp adoption_problems(%__MODULE__{personal_adopted: adopted} = model) do
+    types = Enum.map(adopted, & &1.type)
+    personal = personal(model)
+
+    Enum.map(
+      Enum.uniq(types -- Enum.uniq(types)),
+      &"personal_adopted #{inspect(&1)} is declared twice"
+    ) ++
+      for(
+        type <- Enum.uniq(types),
+        not Map.has_key?(personal, type),
+        do: "personal_adopted #{inspect(type)}: the model declares no personal field of it"
+      )
+  end
+
   defp event_name(type, problems) when is_binary(type), do: {type, problems}
 
   defp event_name(module, problems) do
@@ -2091,6 +2163,10 @@ defmodule Datumo.Model do
     )
     |> put_some("purposes", Enum.map(model.purposes, &purpose_to_map/1))
     |> put_some("packs", Enum.map(model.packs, &pack_to_map/1))
+    |> put_some(
+      "personal_adopted",
+      for(a <- model.personal_adopted, do: %{"type" => a.type, "on" => Date.to_iso8601(a.on)})
+    )
   end
 
   defp pack_mark_to_map(nil), do: nil
@@ -2109,6 +2185,7 @@ defmodule Datumo.Model do
     %{"name" => u.name, "module" => module_name(u.module), "version" => u.version}
     |> put_some("hooks", module_name(u.hooks))
     |> put_some("except", u.except)
+    |> put_some("retired", u.retired && Date.to_iso8601(u.retired))
   end
 
   defp slice_to_map(%Slice{} = s) do
@@ -2219,7 +2296,7 @@ defmodule Datumo.Model do
   def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
     known!(
       map,
-      ~w(datumo_model name produced_elsewhere retired chapters purposes packs),
+      ~w(datumo_model name produced_elsewhere retired chapters purposes packs personal_adopted),
       "the model"
     )
 
@@ -2244,15 +2321,21 @@ defmodule Datumo.Model do
       produced_elsewhere: map["produced_elsewhere"] || [],
       packs:
         for p <- map["packs"] || [] do
-          known!(p, ~w(name module version hooks except), "a pack")
+          known!(p, ~w(name module version hooks except retired), "a pack")
 
           %Datumo.Pack.Use{
             name: p["name"],
             module: module_from_name(p["module"]),
             version: p["version"],
             hooks: module_from_name(p["hooks"]),
-            except: p["except"] || []
+            except: p["except"] || [],
+            retired: p["retired"] && Date.from_iso8601!(p["retired"])
           }
+        end,
+      personal_adopted:
+        for a <- map["personal_adopted"] || [] do
+          known!(a, ~w(type on), "an adoption")
+          %{type: a["type"], on: Date.from_iso8601!(a["on"])}
         end,
       purposes:
         for p <- map["purposes"] || [] do
