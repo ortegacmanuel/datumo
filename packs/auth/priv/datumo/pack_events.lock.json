@@ -1,0 +1,175 @@
+{
+  "datumo_events_lock": 1,
+  "events": {
+    "datumo.auth.AccountImported": {
+      "fields": [
+        "account_id",
+        "email",
+        "imported_from",
+        "password_hash",
+        "registered_at"
+      ],
+      "frozen": "2026-12-12",
+      "personal": [
+        "email",
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ]
+      }
+    },
+    "datumo.auth.AccountRegistered": {
+      "fields": [
+        "account_id",
+        "email",
+        "password_hash",
+        "registered_at"
+      ],
+      "frozen": "2026-12-12",
+      "personal": [
+        "email",
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ]
+      }
+    },
+    "datumo.auth.ApiKeyIssued": {
+      "fields": [
+        "account_id",
+        "fingerprint",
+        "issued_at",
+        "key_id",
+        "name"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.key": [
+          "key_id"
+        ],
+        "datumo.auth.token": [
+          "fingerprint"
+        ]
+      }
+    },
+    "datumo.auth.ApiKeyRevoked": {
+      "fields": [
+        "account_id",
+        "fingerprint",
+        "key_id",
+        "revoked_at"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.key": [
+          "key_id"
+        ],
+        "datumo.auth.token": [
+          "fingerprint"
+        ]
+      }
+    },
+    "datumo.auth.PasswordRehashed": {
+      "fields": [
+        "account_id",
+        "password_hash",
+        "rehashed_at"
+      ],
+      "frozen": "2026-12-12",
+      "personal": [
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ]
+      }
+    },
+    "datumo.auth.RoleGranted": {
+      "fields": [
+        "account_id",
+        "granted_at",
+        "role"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ]
+      }
+    },
+    "datumo.auth.RoleRevoked": {
+      "fields": [
+        "account_id",
+        "revoked_at",
+        "role"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ]
+      }
+    },
+    "datumo.auth.SessionEnded": {
+      "fields": [
+        "account_id",
+        "ended_at",
+        "fingerprint"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.session": [
+          "fingerprint"
+        ]
+      }
+    },
+    "datumo.auth.SessionRenewed": {
+      "fields": [
+        "account_id",
+        "fingerprint",
+        "previous_fingerprint",
+        "renewed_at"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.session": [
+          "fingerprint",
+          "previous_fingerprint"
+        ]
+      }
+    },
+    "datumo.auth.SessionStarted": {
+      "fields": [
+        "account_id",
+        "fingerprint",
+        "started_at"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.session": [
+          "fingerprint"
+        ]
+      }
+    }
+  }
+}

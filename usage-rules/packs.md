@@ -82,3 +82,8 @@ for another hook); a released event type never changes.
 - `datumo_erasure` (`Datumo.Erasure`): the right to erasure on the
   personal data layer. Its README says what it does and what stays with
   the app. Give the layer a `ledger:` with it.
+- `datumo_auth` (`Datumo.Auth`): accounts, sign-in, sessions, API keys
+  and roles. The email and password hash are personal, so it needs the
+  personal data layer and `purpose :account`. Use `Datumo.Auth.Identity` as
+  the model's identity, or wrap it, and put `Datumo.Auth.Plug` in the
+  router.

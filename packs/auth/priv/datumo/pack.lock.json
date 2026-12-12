@@ -1,0 +1,704 @@
+{
+  "datumo_pack_lock": 1,
+  "namespace": "datumo.auth",
+  "versions": {
+    "1": {
+      "chapters": [
+        {
+          "events": [],
+          "name": "Accounts",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "email",
+                    "type": "string"
+                  },
+                  {
+                    "name": "password",
+                    "type": "string"
+                  },
+                  {
+                    "name": "password_hash",
+                    "type": "string"
+                  },
+                  {
+                    "name": "registered_at",
+                    "type": "string"
+                  },
+                  {
+                    "name": "registered_by",
+                    "type": "map"
+                  }
+                ],
+                "generated": [
+                  "account_id",
+                  "password_hash",
+                  "registered_at",
+                  "registered_by"
+                ],
+                "name": "RegisterAccount",
+                "optional": [
+                  "password_hash"
+                ]
+              },
+              "name": "Register account",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "email",
+                      "type": "string"
+                    },
+                    {
+                      "name": "password_hash",
+                      "type": "string"
+                    },
+                    {
+                      "name": "registered_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.AccountRegistered",
+                  "personal": [
+                    {
+                      "field": "email",
+                      "forgotten": "",
+                      "purpose": "account",
+                      "subject": "account_id",
+                      "unique": true
+                    },
+                    {
+                      "field": "password_hash",
+                      "forgotten": "",
+                      "purpose": "account",
+                      "subject": "account_id"
+                    }
+                  ],
+                  "tags": [
+                    "datumo.auth.account"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "email",
+                    "type": "string"
+                  },
+                  {
+                    "name": "password_hash",
+                    "type": "string"
+                  },
+                  {
+                    "name": "registered_at",
+                    "type": "string"
+                  },
+                  {
+                    "name": "imported_from",
+                    "type": "string"
+                  }
+                ],
+                "name": "ImportAccount"
+              },
+              "name": "Import account",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "email",
+                      "type": "string"
+                    },
+                    {
+                      "name": "password_hash",
+                      "type": "string"
+                    },
+                    {
+                      "name": "registered_at",
+                      "type": "string"
+                    },
+                    {
+                      "name": "imported_from",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.AccountImported",
+                  "personal": [
+                    {
+                      "field": "email",
+                      "forgotten": "",
+                      "purpose": "account",
+                      "subject": "account_id",
+                      "unique": true
+                    },
+                    {
+                      "field": "password_hash",
+                      "forgotten": "",
+                      "purpose": "account",
+                      "subject": "account_id"
+                    }
+                  ],
+                  "tags": [
+                    "datumo.auth.account"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "name": "Account",
+              "read_model": "Account",
+              "reads": [
+                "datumo.auth.AccountRegistered",
+                "datumo.auth.AccountImported",
+                "datumo.auth.PasswordRehashed",
+                "datumo.auth.RoleGranted",
+                "datumo.auth.RoleRevoked"
+              ],
+              "type": "state_view"
+            }
+          ]
+        },
+        {
+          "events": [],
+          "name": "Sessions",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "email",
+                    "type": "string"
+                  },
+                  {
+                    "name": "password",
+                    "type": "string"
+                  },
+                  {
+                    "name": "token",
+                    "type": "string"
+                  },
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "fingerprint",
+                    "type": "string"
+                  },
+                  {
+                    "name": "started_at",
+                    "type": "string"
+                  }
+                ],
+                "generated": [
+                  "account_id",
+                  "fingerprint",
+                  "started_at"
+                ],
+                "name": "StartSession",
+                "optional": [
+                  "account_id",
+                  "password",
+                  "token"
+                ]
+              },
+              "name": "Start session",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "started_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.SessionStarted",
+                  "tags": [
+                    "datumo.auth.account",
+                    "datumo.auth.session"
+                  ]
+                },
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "password_hash",
+                      "type": "string"
+                    },
+                    {
+                      "name": "rehashed_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.PasswordRehashed",
+                  "personal": [
+                    {
+                      "field": "password_hash",
+                      "forgotten": "",
+                      "purpose": "account",
+                      "subject": "account_id"
+                    }
+                  ],
+                  "tags": [
+                    "datumo.auth.account"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "previous_token",
+                    "type": "string"
+                  },
+                  {
+                    "name": "token",
+                    "type": "string"
+                  },
+                  {
+                    "name": "previous_fingerprint",
+                    "type": "string"
+                  },
+                  {
+                    "name": "fingerprint",
+                    "type": "string"
+                  },
+                  {
+                    "name": "renewed_at",
+                    "type": "string"
+                  },
+                  {
+                    "name": "rule",
+                    "type": "map"
+                  }
+                ],
+                "generated": [
+                  "previous_fingerprint",
+                  "fingerprint",
+                  "renewed_at",
+                  "rule"
+                ],
+                "name": "RenewSession",
+                "optional": [
+                  "previous_token",
+                  "token"
+                ]
+              },
+              "name": "Renew session",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "previous_fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "renewed_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.SessionRenewed",
+                  "tags": [
+                    "datumo.auth.account",
+                    "datumo.auth.session"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "token",
+                    "type": "string"
+                  },
+                  {
+                    "name": "fingerprint",
+                    "type": "string"
+                  },
+                  {
+                    "name": "ended_at",
+                    "type": "string"
+                  },
+                  {
+                    "name": "rule",
+                    "type": "map"
+                  }
+                ],
+                "generated": [
+                  "fingerprint",
+                  "ended_at",
+                  "rule"
+                ],
+                "name": "EndSession",
+                "optional": [
+                  "token"
+                ]
+              },
+              "name": "End session",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "ended_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.SessionEnded",
+                  "tags": [
+                    "datumo.auth.account",
+                    "datumo.auth.session"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "name": "Session",
+              "read_model": "Session",
+              "reads": [
+                "datumo.auth.SessionStarted",
+                "datumo.auth.SessionRenewed",
+                "datumo.auth.SessionEnded"
+              ],
+              "type": "state_view"
+            }
+          ]
+        },
+        {
+          "events": [],
+          "name": "API keys",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "key_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "name",
+                    "type": "string"
+                  },
+                  {
+                    "name": "token",
+                    "type": "string"
+                  },
+                  {
+                    "name": "fingerprint",
+                    "type": "string"
+                  },
+                  {
+                    "name": "issued_at",
+                    "type": "string"
+                  },
+                  {
+                    "name": "issued_with_key",
+                    "type": "string"
+                  }
+                ],
+                "generated": [
+                  "key_id",
+                  "account_id",
+                  "fingerprint",
+                  "issued_at",
+                  "issued_with_key"
+                ],
+                "name": "IssueApiKey",
+                "optional": [
+                  "token",
+                  "fingerprint",
+                  "issued_with_key",
+                  "name"
+                ]
+              },
+              "name": "Issue API key",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "key_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "name",
+                      "type": "string"
+                    },
+                    {
+                      "name": "fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "issued_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.ApiKeyIssued",
+                  "tags": [
+                    "datumo.auth.account",
+                    "datumo.auth.key",
+                    "datumo.auth.token"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "key_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "revoked_at",
+                    "type": "string"
+                  }
+                ],
+                "generated": [
+                  "account_id",
+                  "revoked_at"
+                ],
+                "name": "RevokeApiKey"
+              },
+              "name": "Revoke API key",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "key_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "fingerprint",
+                      "type": "string"
+                    },
+                    {
+                      "name": "revoked_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.ApiKeyRevoked",
+                  "tags": [
+                    "datumo.auth.account",
+                    "datumo.auth.key",
+                    "datumo.auth.token"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "name": "API keys",
+              "read_model": "API keys",
+              "reads": [
+                "datumo.auth.ApiKeyIssued",
+                "datumo.auth.ApiKeyRevoked"
+              ],
+              "type": "state_view"
+            },
+            {
+              "name": "Key caller",
+              "read_model": "Key caller",
+              "reads": [
+                "datumo.auth.ApiKeyIssued",
+                "datumo.auth.ApiKeyRevoked"
+              ],
+              "type": "state_view"
+            }
+          ]
+        },
+        {
+          "events": [],
+          "name": "Roles",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "email",
+                    "type": "string"
+                  },
+                  {
+                    "name": "role",
+                    "type": "string"
+                  },
+                  {
+                    "name": "granted_at",
+                    "type": "string"
+                  }
+                ],
+                "generated": [
+                  "granted_at"
+                ],
+                "name": "GrantRole",
+                "optional": [
+                  "account_id",
+                  "email"
+                ]
+              },
+              "name": "Grant role",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "role",
+                      "type": "string"
+                    },
+                    {
+                      "name": "granted_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.RoleGranted",
+                  "tags": [
+                    "datumo.auth.account"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "account_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "email",
+                    "type": "string"
+                  },
+                  {
+                    "name": "role",
+                    "type": "string"
+                  },
+                  {
+                    "name": "revoked_at",
+                    "type": "string"
+                  }
+                ],
+                "generated": [
+                  "revoked_at"
+                ],
+                "name": "RevokeRole",
+                "optional": [
+                  "account_id",
+                  "email"
+                ]
+              },
+              "name": "Revoke role",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "account_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "role",
+                      "type": "string"
+                    },
+                    {
+                      "name": "revoked_at",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.auth.RoleRevoked",
+                  "tags": [
+                    "datumo.auth.account"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            }
+          ]
+        }
+      ],
+      "hooks": [
+        [
+          "may_register?",
+          2
+        ],
+        [
+          "weak_password?",
+          2
+        ]
+      ]
+    }
+  }
+}
