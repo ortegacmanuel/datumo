@@ -30,13 +30,19 @@ defmodule Datumo.Vault.Memory do
   def lookup(pid, ns, digest), do: GenServer.call(pid, {:lookup, ns, digest})
   @impl Vault
   def sweep(pid, older_than), do: GenServer.call(pid, {:sweep, older_than})
+  @impl Vault
+  def restrict(pid, subject_key, purpose),
+    do: GenServer.call(pid, {:restrict, subject_key, purpose})
+
+  @impl Vault
+  def restrictions(pid), do: GenServer.call(pid, :restrictions)
 
   @impl GenServer
   def init(:ok) do
     Process.flag(:sensitive, true)
 
     # entries: ref => {value, :pending | :committed, written_at}; claims: {ns, digest} => {subject, ref}
-    {:ok, %{entries: %{}, claims: %{}}}
+    {:ok, %{entries: %{}, claims: %{}, restricted: MapSet.new()}}
   end
 
   @impl GenServer
@@ -76,8 +82,19 @@ defmodule Datumo.Vault.Memory do
 
     entries = Map.reject(s.entries, fn {ref, _} -> gone?.(ref) end)
     claims = Map.reject(s.claims, fn {_, {_, ref}} -> gone?.(ref) end)
-    {:reply, :ok, %{s | entries: entries, claims: claims}}
+
+    restricted =
+      MapSet.reject(s.restricted, fn {sk, p} ->
+        sk == subject_key and (purpose == :all or p == purpose)
+      end)
+
+    {:reply, :ok, %{s | entries: entries, claims: claims, restricted: restricted}}
   end
+
+  def handle_call({:restrict, sk, purpose}, _from, s),
+    do: {:reply, :ok, %{s | restricted: MapSet.put(s.restricted, {sk, purpose})}}
+
+  def handle_call(:restrictions, _from, s), do: {:reply, MapSet.to_list(s.restricted), s}
 
   def handle_call({:claim, ns, digest, subject, ref}, _from, s) do
     case s.claims[{ns, digest}] do

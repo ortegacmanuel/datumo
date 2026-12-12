@@ -175,6 +175,7 @@ defmodule Datumo.Processor do
         processor: processor,
         decider: slice.decider,
         read_model: view.read_model.module,
+        reads_purposes: view.reads_purposes,
         reads: view.reads,
         model: model
       }
@@ -464,7 +465,10 @@ defmodule Datumo.Processor do
     args =
       if Datumo.Exported.exported?(processor, :todo_args, 0), do: processor.todo_args(), else: nil
 
-    store |> Datumo.StateView.read(automation.read_model, args) |> List.wrap()
+    store
+    |> Datumo.Store.Personal.for_purposes(Map.get(automation, :reads_purposes, []))
+    |> Datumo.StateView.read(automation.read_model, args)
+    |> List.wrap()
   end
 
   defp key(automation, row) do

@@ -72,6 +72,8 @@ defmodule Datumo.Entry do
           do: scoped(args, read_model.scope(actor)),
           else: args
 
+      store = Datumo.Store.Personal.for_purposes(store, slice.reads_purposes)
+
       name
       |> with_store(fn -> Datumo.StateView.read(store, read_model, args) end)
       |> visible(read_model, actor)

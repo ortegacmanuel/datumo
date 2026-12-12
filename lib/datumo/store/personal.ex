@@ -89,13 +89,18 @@ defmodule Datumo.Store.Personal do
           {ledger_adapter, ledger_pid}
       end
 
-    # Before anything reads: what was erased stays erased after a restore.
-    if ledger, do: reerase(vault, ledger)
+    # Before anything reads: what was erased stays erased after a restore,
+    # and what was restricted stays restricted.
+    if ledger, do: replay(vault, ledger)
+
+    restricted = :ets.new(:datumo_restricted, [:set, :public, read_concurrency: true])
+    :ets.insert(restricted, for(pair <- Vault.restrictions(vault), do: {pair}))
 
     :persistent_term.put({__MODULE__, model}, %{
       inner: Keyword.fetch!(opts, :inner),
       vault: vault,
       ledger: ledger,
+      restricted: restricted,
       secret: secret!(Keyword.fetch!(opts, :secret)),
       personal: personal,
       unique: namespaces(personal)
@@ -137,16 +142,21 @@ defmodule Datumo.Store.Personal do
     :ok
   end
 
-  defp reerase(vault, ledger) do
+  defp replay(vault, ledger) do
     entries = Datumo.Ledger.entries(ledger)
 
-    for %{"subject" => key, "purpose" => purpose} <- entries,
-        do: Vault.erase(vault, key, if(purpose == "all", do: :all, else: purpose))
+    for %{"subject" => key, "purpose" => purpose} = entry <- entries do
+      case entry["kind"] do
+        "restrict" -> Vault.restrict(vault, key, purpose)
+        _erase -> Vault.erase(vault, key, if(purpose == "all", do: :all, else: purpose))
+      end
+    end
 
     if entries != [],
       do:
         Logger.info(
-          "Datumo.Store.Personal: #{length(entries)} erasure(s) from the ledger applied again"
+          "Datumo.Store.Personal: #{length(entries)} erasure(s) and restriction(s) " <>
+            "from the ledger applied again"
         )
   end
 
@@ -166,6 +176,20 @@ defmodule Datumo.Store.Personal do
   end
 
   defp ns(subject, field), do: "#{subject}.#{field}"
+
+  @doc """
+  The store a read model reads with: the layer, allowed the restricted
+  values of `purposes` (its `reads_purposes:`), when the layer runs and
+  `purposes` isn't empty; `store` as it is otherwise.
+  """
+  def for_purposes({__MODULE__, model}, [_ | _] = purposes) when is_atom(model),
+    do: {__MODULE__, {model, Enum.map(purposes, &to_string/1)}}
+
+  def for_purposes(store, _purposes), do: store
+
+  # A store ref: the model, or the model and the purposes it may read restricted.
+  defp target({model, purposes}) when is_atom(model) and is_list(purposes), do: {model, purposes}
+  defp target(model) when is_atom(model), do: {model, []}
 
   defp config(model) do
     :persistent_term.get({__MODULE__, model}, nil) ||
@@ -218,18 +242,44 @@ defmodule Datumo.Store.Personal do
     c = config(model)
     key = digest(c, to_string(subject))
     purpose = if purpose == :all, do: :all, else: to_string(purpose)
+    record(c, "erase", key, purpose)
+    :ok = Vault.erase(c.vault, key, purpose)
 
-    if c.ledger,
-      do:
-        :ok =
-          Datumo.Ledger.append(c.ledger, %{
-            "subject" => key,
-            "purpose" => to_string(purpose),
-            "at" => DateTime.utc_now() |> DateTime.to_iso8601()
-          })
+    if purpose == :all,
+      do: :ets.match_delete(c.restricted, {{key, :_}}),
+      else: :ets.delete(c.restricted, {key, purpose})
 
-    Vault.erase(c.vault, key, purpose)
+    :ok
   end
+
+  @doc """
+  Restricts `subject`'s values for `purpose` (GDPR Art. 18), until they're
+  erased: they read as their fields' `forgotten:` value except to the read
+  models that declare the purpose (`read_model Mod, reads_purposes:
+  [:contracts]`). Deciders, processors, subscriptions and every other view
+  don't see them. Idempotent; with a ledger, kept through restores too.
+  """
+  def restrict(model, subject, purpose) when purpose != :all do
+    c = config(model)
+    key = digest(c, to_string(subject))
+    purpose = to_string(purpose)
+    record(c, "restrict", key, purpose)
+    :ok = Vault.restrict(c.vault, key, purpose)
+    :ets.insert(c.restricted, {{key, purpose}})
+    :ok
+  end
+
+  defp record(%{ledger: nil}, _kind, _key, _purpose), do: :ok
+
+  defp record(c, kind, key, purpose),
+    do:
+      :ok =
+        Datumo.Ledger.append(c.ledger, %{
+          "kind" => kind,
+          "subject" => key,
+          "purpose" => to_string(purpose),
+          "at" => DateTime.utc_now() |> DateTime.to_iso8601()
+        })
 
   defp digest(c, text),
     do: :crypto.mac(:hmac, :sha256, c.secret, text) |> Base.url_encode64(padding: false)
@@ -239,7 +289,8 @@ defmodule Datumo.Store.Personal do
   ## The store
 
   @impl Datumo.Store
-  def append(model, events, condition) do
+  def append(ref, events, condition) do
+    {model, _purposes} = target(ref)
     c = config(model)
 
     with {:ok, events, entries, claims} <- extract(c, events),
@@ -333,13 +384,15 @@ defmodule Datumo.Store.Personal do
     do: Enum.each(new, fn {ns, digest} -> Vault.release(c.vault, ns, digest) end)
 
   @impl Datumo.Store
-  def read(model, query) do
+  def read(ref, query) do
+    {model, purposes} = target(ref)
     c = config(model)
-    c |> inner() |> Datumo.Store.read(query) |> resolve(c)
+    c |> inner() |> Datumo.Store.read(query) |> resolve(c, purposes)
   end
 
   @impl Datumo.Store
-  def subscribe(model, query) do
+  def subscribe(ref, query) do
+    {model, purposes} = target(ref)
     c = config(model)
     caller = self()
     ack = make_ref()
@@ -349,7 +402,7 @@ defmodule Datumo.Store.Personal do
         Process.flag(:sensitive, true)
         result = Datumo.Store.subscribe(inner(c), query)
         send(caller, {ack, result})
-        if result == :ok, do: relay(caller, Process.monitor(caller), model)
+        if result == :ok, do: relay(caller, Process.monitor(caller), model, purposes)
       end)
 
     receive do
@@ -359,24 +412,26 @@ defmodule Datumo.Store.Personal do
     end
   end
 
-  defp relay(caller, monitor, model) do
+  defp relay(caller, monitor, model, purposes) do
     receive do
       {:datumo_event, record} ->
-        [record] = resolve([record], config(model))
+        [record] = resolve([record], config(model), purposes)
         send(caller, {:datumo_event, record})
-        relay(caller, monitor, model)
+        relay(caller, monitor, model, purposes)
 
       {:DOWN, ^monitor, :process, _, _} ->
         :ok
     end
   end
 
-  # The values back in the records; an erased one is its field's forgotten value.
-  defp resolve(records, c) do
+  # The values back in the records; an erased one is its field's forgotten
+  # value, and so is a restricted one, unless the reader may read its purpose.
+  defp resolve(records, c, purposes) do
     refs =
       for %{"event_type" => type, "event_data" => data} <- records,
           {field, _} <- Map.get(c.personal, type, []),
           %{"$personal" => ref} <- [data[to_string(field)]],
+          readable?(c, ref, purposes),
           do: ref
 
     values = Vault.fetch(c.vault, refs)
@@ -398,5 +453,10 @@ defmodule Datumo.Store.Personal do
           end)
       end
     end)
+  end
+
+  defp readable?(c, ref, purposes) do
+    {key, purpose} = Vault.split_ref(ref)
+    purpose in purposes or not :ets.member(c.restricted, {key, purpose})
   end
 end

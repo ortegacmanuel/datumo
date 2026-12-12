@@ -228,11 +228,13 @@ defmodule Datumo.Model do
     `status` is `nil` (live), `:deprecated` or `:retired` (a tombstone, see
     `Datumo.Model.status/2`), with its `since` and `sunset` dates. A pack's
     slice (`Datumo.Pack`) carries `pack` (`%{name:, version:}`) and the app's
-    `label`.
+    `label`. `reads_purposes` names the purposes whose restricted values
+    its read model may read (`Datumo.Store.Personal.restrict/3`).
     """
     defstruct name: nil,
               label: nil,
               pack: nil,
+              reads_purposes: [],
               type: nil,
               command: nil,
               decider: nil,
@@ -567,7 +569,11 @@ defmodule Datumo.Model do
     end
   end
 
-  @doc "The slice's read model (`Datumo.StateView`). `name:` is its board title (default: the slice's)."
+  @doc """
+  The slice's read model (`Datumo.StateView`). `name:` is its board title
+  (default: the slice's). `reads_purposes: [:contracts]`: the purposes whose
+  restricted values it may read (`Datumo.Store.Personal.restrict/3`).
+  """
   defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
 
   @doc "The events the read model reads: a module or a list."
@@ -1059,7 +1065,11 @@ defmodule Datumo.Model do
 
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
-    {read_model, p4} = resolve_element(slice.read_model, Datumo.StateView, slice.name, [:name])
+    {reads_purposes, p8} = reads_purposes(slice.read_model)
+
+    {read_model, p4} =
+      resolve_element(slice.read_model, Datumo.StateView, slice.name, [:name, :reads_purposes])
+
     {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
     {processor, p6} = resolve_element(slice.processor, :module, nil, [:name])
 
@@ -1070,13 +1080,31 @@ defmodule Datumo.Model do
         produces: produces,
         read_model: read_model,
         reads: reads,
-        processor: processor
+        processor: processor,
+        reads_purposes: reads_purposes
     }
 
     {slice, p7} = resolve_scenarios(slice)
 
-    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7}
+    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8}
   end
+
+  # The purposes a read model may read while restricted (`read_model Mod,
+  # reads_purposes: [:contracts]`): atoms, checked against the declared
+  # purposes on the built model.
+  defp reads_purposes({:element, _module, opts}) do
+    case Keyword.get(List.wrap(opts), :reads_purposes, []) do
+      list when is_list(list) ->
+        if Enum.all?(list, &is_atom/1),
+          do: {list, []},
+          else: {[], ["`reads_purposes:` is a list of purposes (atoms), not #{inspect(list)}"]}
+
+      other ->
+        {[], ["`reads_purposes:` is a list of purposes (atoms), not #{inspect(other)}"]}
+    end
+  end
+
+  defp reads_purposes(_), do: {[], []}
 
   @statuses [:deprecated, :retired]
 
@@ -1639,6 +1667,14 @@ defmodule Datumo.Model do
     names = Enum.map(model.purposes, & &1.name)
 
     Enum.map(Enum.uniq(names -- Enum.uniq(names)), &"purpose #{inspect(&1)} is declared twice") ++
+      for(
+        {chapter, s} <- all_slices(model),
+        p <- s.reads_purposes,
+        not Map.has_key?(purposes, p),
+        do:
+          "#{chapter} / #{s.name}: `reads_purposes:` names #{inspect(p)}, " <>
+            "which `personal_purposes` doesn't declare"
+      ) ++
       for {element, field, %{purpose: purpose}} <- personal_fields(model),
           problem <-
             (case Map.fetch(purposes, purpose) do
@@ -2084,6 +2120,7 @@ defmodule Datumo.Model do
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
     |> put_some("scenarios_module", module_name(s.scenarios_module))
     |> put_some("access", s.access && to_string(s.access))
+    |> put_some("reads_purposes", Enum.map(s.reads_purposes, &to_string/1))
     |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
     |> put_some("status", s.status && to_string(s.status))
     |> put_some("since", s.since && Date.to_iso8601(s.since))
@@ -2266,7 +2303,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads processor todo scenarios_module scenarios access status since sunset),
+      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access status since sunset),
       "a slice"
     )
 
@@ -2286,6 +2323,7 @@ defmodule Datumo.Model do
       produces: Enum.map(map["produces"] || [], &element_from_map/1),
       read_model: element_from_map(map["read_model"]),
       reads: map["reads"] || [],
+      reads_purposes: Enum.map(map["reads_purposes"] || [], &String.to_atom/1),
       processor: element_from_map(map["processor"]),
       todo: if(map["todo"] == false, do: :none, else: map["todo"]),
       scenarios_module: module_from_name(map["scenarios_module"]),

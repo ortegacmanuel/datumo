@@ -1,7 +1,7 @@
 defmodule DatumoErasure.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -31,7 +31,7 @@ defmodule DatumoErasure.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.42"},
+        do: {:datumo, "~> 0.7.43"},
         else: {:datumo, path: "../.."}
       ),
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}

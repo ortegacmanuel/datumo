@@ -41,6 +41,18 @@ defmodule Datumo.Personal.Test.Decider do
     do: {:ok, [%UserRegistered{user_id: c.user_id, name: c.name, email: c.email}]}
 end
 
+defmodule Datumo.Personal.Test.Emails do
+  @moduledoc false
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(id), do: Datumo.Query.types(["UserRegistered"]) |> Datumo.Query.tags(["user:#{id}"])
+  @impl true
+  def initial_state, do: nil
+  @impl true
+  def apply_event(_s, %{"event_data" => %{"email" => email}}), do: email
+end
+
 defmodule Datumo.Personal.Test.Model do
   @moduledoc false
   use Datumo.Model, name: "People"
@@ -59,6 +71,16 @@ defmodule Datumo.Personal.Test.Model do
           name: [subject: :user_id, purpose: :account],
           email: [subject: :user_id, purpose: :account, unique: true]
         ]
+    end
+
+    state_view "Email" do
+      read_model T.Emails
+      reads T.UserRegistered
+    end
+
+    state_view "Email, while restricted" do
+      read_model T.Emails, reads_purposes: [:account]
+      reads T.UserRegistered
     end
   end
 

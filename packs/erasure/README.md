@@ -21,7 +21,7 @@ That writes one line in `model.ex`, and the hooks module to write:
 
 ```elixir
 pack Datumo.Erasure,
-  version: 1,
+  version: 2,
   hooks: Library.Packs.Erasure,
   subject: :member_id,
   labels: [chapter: "Datos personales", "Request erasure": "Olvidar a la persona"],
@@ -40,16 +40,25 @@ personal: [
 ]
 ```
 
-## The slices (model version 1)
+## The slices (model version 2)
 
 | Slice | What |
 |---|---|
 | Request erasure | `RequestErasure(subject_id, purposes)`. For each purpose holding the person's data (all, when none is named): `ErasureRequested`, due in a month, for one erased on request; `ErasureDeferred` until its period ends, with its ground, for one the law makes the app keep. |
 | Extend erasure deadline | `ErasureExtended`: up to three months from the request (Art. 12(3)). |
 | Refuse erasure | `ErasureRefused` for a pending request, with its ground (Art. 17(3)). |
+| Restrictions to apply | The deferrals not restricted yet. |
+| Restrict | The automation: restricts a deferral's values (Art. 18), records `ErasureRestricted`. |
 | Erasures to do | What's to erase on a day: requests, and deferrals whose date has come; late ones marked. |
 | Erase | The automation: erases the values, calls `notify_recipients/1`, records `ErasureCompleted`. |
 | Erasure record | A person's history: every outcome with its dates and grounds. |
+
+Version 1 is the same without the two restriction slices.
+
+**While deferred, restricted.** A deferred purpose's values are kept, but
+read as forgotten everywhere except in the app's read models that declare
+the purpose: `read_model Mod, reads_purposes: [:contracts]`. Declare it on
+the views that must go on using the data for that purpose, and only those.
 
 No event of the pack holds personal data. Their types start with
 `datumo.erasure.`, their tag is `datumo.erasure.subject:<id>`.
@@ -70,8 +79,10 @@ What the pack does:
 - records every request, deferral, extension, refusal and completion, with
   dates and grounds, and no personal data;
 - decides deferrals from the purposes the app's model declares;
-- erases the values from the vault when due, and keeps erasing them after a
-  restore, through the ledger, before the app serves;
+- restricts a deferred purpose's values until they're due (version 2);
+- erases the values from the vault when due, and keeps erasing (and
+  restricting) them after a restore, through the ledger, before the app
+  serves;
 - lists what's due and what's late.
 
 What stays with the app:
@@ -86,8 +97,8 @@ What stays with the app:
 - **refusals**: deciding when an exception applies;
 - **the ledger's disk**: outside the backups, never restored from an older
   copy;
-- **restricting** deferred data until its period ends (Datumo 0.7.43 will
-  offer read models that declare the purposes they may read).
+- **which views may read restricted data**: `reads_purposes:`, only where
+  the purpose needs it.
 
 ## Publishing
 

@@ -7,6 +7,7 @@ defmodule Datumo.Vault.Files do
       <path>/subjects/<subject_key>/<purpose>.json   ref => value, state, written_at
       <path>/subjects/<subject_key>/claims.json      the subject's unique claims
       <path>/unique/<ns>/<digest>                    the holder and the value's ref
+      <path>/restricted/<subject_key>                the subject's restricted purposes
 
   Names are keyed hashes, so the file system shows neither ids nor values.
   Every write goes to a temporary file, synced, then renamed over the old
@@ -14,8 +15,8 @@ defmodule Datumo.Vault.Files do
   what makes a claim atomic: run one per directory, on one node.
 
   Back the directory up with the event store, on the same schedule. An
-  erasure that an older backup brings back is applied again by the erasure
-  chapter (0.7.41).
+  erasure or a restriction an older backup undoes is applied again from
+  the ledger (`Datumo.Ledger`) when the personal layer starts.
   """
   @behaviour Datumo.Vault
   use GenServer
@@ -46,12 +47,19 @@ defmodule Datumo.Vault.Files do
   def lookup(pid, ns, digest), do: GenServer.call(pid, {:lookup, ns, digest})
   @impl Vault
   def sweep(pid, older_than), do: GenServer.call(pid, {:sweep, older_than}, 60_000)
+  @impl Vault
+  def restrict(pid, subject_key, purpose),
+    do: GenServer.call(pid, {:restrict, subject_key, purpose})
+
+  @impl Vault
+  def restrictions(pid), do: GenServer.call(pid, :restrictions, 60_000)
 
   @impl GenServer
   def init(path) do
     Process.flag(:sensitive, true)
     File.mkdir_p!(Path.join(path, "subjects"))
     File.mkdir_p!(Path.join(path, "unique"))
+    File.mkdir_p!(Path.join(path, "restricted"))
     {:ok, path}
   end
 
@@ -112,7 +120,29 @@ defmodule Datumo.Vault.Files do
 
     for [ns, digest, _] <- gone, do: File.rm(claim_file(path, ns, digest))
     write_claims(path, sk, kept)
+
+    case restricted(path, sk) -- if(purpose == :all, do: restricted(path, sk), else: [purpose]) do
+      [] -> File.rm(restricted_file(path, sk))
+      left -> write(restricted_file(path, sk), left)
+    end
+
     {:reply, :ok, path}
+  end
+
+  def handle_call({:restrict, sk, purpose}, _from, path) do
+    write(restricted_file(path, sk), Enum.uniq(restricted(path, sk) ++ [purpose]))
+    {:reply, :ok, path}
+  end
+
+  def handle_call(:restrictions, _from, path) do
+    found =
+      for file <- Path.wildcard(Path.join([path, "restricted", "*"])),
+          not String.ends_with?(file, ".tmp"),
+          sk = Path.basename(file),
+          purpose <- load(file, []),
+          do: {sk, purpose}
+
+    {:reply, found, path}
   end
 
   def handle_call({:claim, ns, digest, subject, ref}, _from, path) do
@@ -201,6 +231,9 @@ defmodule Datumo.Vault.Files do
     do: Path.join(subject_dir(path, sk), "#{safe(purpose)}.json")
 
   defp claim_file(path, ns, digest), do: Path.join([path, "unique", safe(ns), safe(digest)])
+
+  defp restricted_file(path, sk), do: Path.join([path, "restricted", safe(sk)])
+  defp restricted(path, sk), do: load(restricted_file(path, sk), [])
 
   # Names come from hashes and the model's atoms; refuse anything that could leave the directory.
   defp safe(name) do

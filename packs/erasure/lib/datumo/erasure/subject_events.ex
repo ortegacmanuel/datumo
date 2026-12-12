@@ -7,7 +7,7 @@ defmodule Datumo.Erasure.SubjectEvents do
 
   @types ~w(datumo.erasure.ErasureRequested datumo.erasure.ErasureDeferred
             datumo.erasure.ErasureExtended datumo.erasure.ErasureRefused
-            datumo.erasure.ErasureCompleted)
+            datumo.erasure.ErasureCompleted datumo.erasure.ErasureRestricted)
 
   def query(subject_id), do: types(@types) |> tags(["datumo.erasure.subject:#{subject_id}"])
 
@@ -28,8 +28,16 @@ defmodule Datumo.Erasure.SubjectEvents do
         kind: :deferred,
         received_on: date(d["received_on"]),
         until: date(d["until"]),
-        due_on: nil
+        due_on: nil,
+        restricted: false
       })
+
+  def apply(open, %{"event_type" => "datumo.erasure.ErasureRestricted", "event_data" => d}) do
+    case Map.fetch(open, d["purpose"]) do
+      {:ok, o} -> Map.put(open, d["purpose"], Map.put(o, :restricted, true))
+      :error -> open
+    end
+  end
 
   def apply(open, %{"event_type" => "datumo.erasure.ErasureExtended", "event_data" => d}),
     do:

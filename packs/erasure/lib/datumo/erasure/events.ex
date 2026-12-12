@@ -37,3 +37,14 @@ defmodule Datumo.Erasure.Events.ErasureCompleted do
            tags: ["datumo.erasure.subject": [:subject_id]]}
   defstruct [:subject_id, :purpose, :completed_on]
 end
+
+defmodule Datumo.Erasure.Events.ErasureRestricted do
+  @moduledoc """
+  A deferred purpose's values restricted (Art. 18): until they're erased,
+  only the app's read models that declare the purpose read them.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.erasure.ErasureRestricted",
+           tags: ["datumo.erasure.subject": [:subject_id]]}
+  defstruct [:subject_id, :purpose, :restricted_on]
+end

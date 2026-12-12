@@ -60,6 +60,26 @@ defmodule Datumo.VaultTest do
     end
   end
 
+  test "restrictions: kept until the purpose's values are erased", %{vaults: vaults} do
+    for v <- vaults do
+      :ok = Vault.restrict(v, "s1", "account")
+      :ok = Vault.restrict(v, "s1", "contracts")
+      :ok = Vault.restrict(v, "s2", "account")
+      :ok = Vault.restrict(v, "s1", "account")
+
+      assert Enum.sort(Vault.restrictions(v)) == [
+               {"s1", "account"},
+               {"s1", "contracts"},
+               {"s2", "account"}
+             ]
+
+      :ok = Vault.erase(v, "s1", "account")
+      assert Enum.sort(Vault.restrictions(v)) == [{"s1", "contracts"}, {"s2", "account"}]
+      :ok = Vault.erase(v, "s2", :all)
+      assert Vault.restrictions(v) == [{"s1", "contracts"}]
+    end
+  end
+
   test "files outlive the process, named by hashes only", %{path: path} do
     {:ok, pid} = Vault.Files.start_link(path: path <> "x")
     on_exit(fn -> File.rm_rf!(path <> "x") end)
@@ -146,6 +166,37 @@ defmodule Datumo.StorePersonalTest do
     assert %{"user_id" => "u1", "name" => "", "email" => ""} = values(store, "u1")
     assert T.Model.lookup(:email, "ana@example.com") == :error
     assert {:ok, _} = register(store, "u2", "ana@example.com")
+  end
+
+  test "restricted, the values read as forgotten except to who declares the purpose", %{
+    store: store
+  } do
+    {:ok, _} = register(store, "u1", "ana@example.com")
+    {:ok, _} = register(store, "u2", "eva@example.com")
+    :ok = Datumo.Store.subscribe(store, types(["UserRegistered"]))
+    :ok = Personal.restrict(T.Model, "u1", :account)
+
+    assert %{"name" => "", "email" => ""} = values(store, "u1")
+    assert %{"email" => "eva@example.com"} = values(store, "u2")
+
+    allowed = Personal.for_purposes(store, [:account])
+    assert %{"name" => "Ana", "email" => "ana@example.com"} = values(allowed, "u1")
+    assert Personal.for_purposes(store, []) == store
+    assert Personal.for_purposes(:other, [:account]) == :other
+
+    # Through the model: a view reads them only when it declares the purpose.
+    assert T.Model.read("Email", "u1", :system) == ""
+    assert T.Model.read("Email, while restricted", "u1", :system) == "ana@example.com"
+
+    # A subscriber that didn't declare it sees them forgotten too.
+    {:ok, _} = register(store, "u1", "ana@example.com", "Ana María")
+    assert_receive {:datumo_event, %{"event_data" => %{"user_id" => "u1", "name" => ""}}}
+
+    # The claim holds while restricted; erased, it's free.
+    assert T.Model.lookup(:email, "ana@example.com") == {:ok, "u1"}
+    :ok = Personal.erase(T.Model, "u1", :account)
+    assert %{"name" => ""} = values(allowed, "u1")
+    assert T.Model.lookup(:email, "ana@example.com") == :error
   end
 
   test "a refused append releases the claims it made", %{store: store} do
@@ -293,6 +344,14 @@ defmodule Datumo.LedgerTest do
     )
   end
 
+  defp email_for(id, purposes),
+    do:
+      {Personal, T.Model}
+      |> Personal.for_purposes(purposes)
+      |> Datumo.Store.read(tags(["user:#{id}"]))
+      |> List.last()
+      |> get_in(["event_data", "email"])
+
   defp email(id),
     do:
       {Personal, T.Model}
@@ -335,6 +394,29 @@ defmodule Datumo.LedgerTest do
     start(root, inner)
     assert email("u1") == ""
     assert email("u2") == "u2@x.org"
+  end
+
+  test "a restriction outlives a restore too", %{root: root, inner: inner} do
+    start(root, inner)
+
+    {:ok, _} =
+      Datumo.Store.append(
+        {Personal, T.Model},
+        [Datumo.Event.to_event(%T.UserRegistered{user_id: "u1", name: "N", email: "u1@x.org"})],
+        {:none, 0}
+      )
+
+    File.cp_r!(Path.join(root, "vault"), Path.join(root, "backup"))
+    :ok = Personal.restrict(T.Model, "u1", :account)
+    assert email("u1") == ""
+
+    stop_supervised!(:layer)
+    File.rm_rf!(Path.join(root, "vault"))
+    File.cp_r!(Path.join(root, "backup"), Path.join(root, "vault"))
+    start(root, inner)
+
+    assert email("u1") == ""
+    assert email_for("u1", [:account]) == "u1@x.org"
   end
 
   test "a line cut short by a crash is skipped", %{root: root} do

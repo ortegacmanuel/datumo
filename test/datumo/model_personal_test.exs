@@ -177,6 +177,37 @@ defmodule Datumo.ModelPersonalTest do
     end
   end
 
+  test "a read model may read restricted values of declared purposes; the JSON keeps it" do
+    view = fn purposes ->
+      """
+      state_change "Register" do
+        command T.Register
+        decider T.Decider
+        #{@registered}
+      end
+
+      state_view "Email" do
+        read_model T.Emails, reads_purposes: #{purposes}
+        reads T.UserRegistered
+      end
+      """
+    end
+
+    model = compile(view.("[:account]"))
+    {_, slice} = Enum.find(Model.all_slices(model), fn {_, s} -> s.name == "Email" end)
+    assert slice.reads_purposes == [:account]
+    assert slice.read_model.module == Datumo.Personal.Test.Emails
+
+    back = model |> Model.to_map() |> Jason.encode!() |> Jason.decode!() |> Model.from_map()
+    {_, slice} = Enum.find(Model.all_slices(back), fn {_, s} -> s.name == "Email" end)
+    assert slice.reads_purposes == [:account]
+
+    assert problems(view.("[:eudr]")) =~
+             "Accounts / Email: `reads_purposes:` names :eudr, which `personal_purposes` doesn't declare"
+
+    assert problems(view.(~s("account"))) =~ "`reads_purposes:` is a list of purposes (atoms)"
+  end
+
   test "the JSON model carries personal fields and purposes, and comes back the same" do
     model = compile(@registered, "purpose :account, retain: {30, :days}, from: :born_on")
     map = Model.to_map(model)

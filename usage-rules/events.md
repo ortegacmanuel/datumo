@@ -75,6 +75,13 @@ value another subject holds refuses the command with `{:error,
 write that scenario instead of checking in the decider. Find who holds one
 with `Model.lookup(:email, email)` (sign-in), never with a tag query.
 
+A purpose whose values are **restricted** (an erasure deferred by the law,
+`Datumo.Store.Personal.restrict/3`) reads as forgotten everywhere except in
+the read models that declare it: `read_model Mod, reads_purposes:
+[:contracts]`. Declare it only on a view that must go on using the data for
+that purpose (the contracts a tax inspection asks for), never to get round
+the restriction.
+
 ## Deployed events never change
 
 Once deployed, an event is frozen: its type, fields, tags and meaning stay as

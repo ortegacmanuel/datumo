@@ -47,6 +47,10 @@ defmodule Datumo.Vault do
   @callback release(term(), ns :: String.t(), digest :: String.t()) :: :ok
   @callback lookup(term(), ns :: String.t(), digest :: String.t()) :: {:ok, String.t()} | :error
   @callback sweep(term(), older_than :: non_neg_integer()) :: :ok
+  @doc "Marks the subject's values for `purpose` restricted, until they're erased."
+  @callback restrict(term(), subject_key :: String.t(), purpose :: String.t()) :: :ok
+  @doc "Every restriction, as `{subject_key, purpose}`."
+  @callback restrictions(term()) :: [{String.t(), String.t()}]
 
   def put({a, r}, entries), do: a.put(r, Enum.each(entries, &split_ref(&1.ref)) && entries)
   def commit({a, r}, refs), do: a.commit(r, check(refs))
@@ -60,6 +64,8 @@ defmodule Datumo.Vault do
   def release({a, r}, ns, digest), do: a.release(r, ns, digest)
   def lookup({a, r}, ns, digest), do: a.lookup(r, ns, digest)
   def sweep({a, r}, older_than), do: a.sweep(r, older_than)
+  def restrict({a, r}, subject_key, purpose), do: a.restrict(r, subject_key, purpose)
+  def restrictions({a, r}), do: a.restrictions(r)
 
   @doc false
   def split_ref(ref) do

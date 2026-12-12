@@ -94,6 +94,22 @@ defmodule Host.Member do
   def apply_event(_s, %{"event_data" => d}), do: d
 end
 
+defmodule Host.Signers do
+  @moduledoc false
+  # Contracts must stay readable to the app while their period runs.
+  @behaviour Datumo.StateView
+
+  @impl true
+  def args(%{"member_id" => id}), do: id
+  def args(_), do: nil
+  @impl true
+  def query(id), do: Datumo.Query.types(["ContractSigned"]) |> Datumo.Query.tags(["member:#{id}"])
+  @impl true
+  def initial_state, do: []
+  @impl true
+  def apply_event(signers, %{"event_data" => %{"signer" => s}}), do: signers ++ [s]
+end
+
 defmodule Host.Identity do
   @moduledoc false
   @behaviour Datumo.Identity
@@ -124,7 +140,7 @@ defmodule Host.Model do
   use Datumo.Model, name: "Host", identity: Host.Identity
 
   pack Datumo.Erasure,
-    version: 1,
+    version: 2,
     hooks: Host.Packs.Erasure,
     subject: :member_id,
     labels: [chapter: "Datos personales", "Request erasure": "Olvidar a la persona"],
@@ -161,6 +177,12 @@ defmodule Host.Model do
         personal: [signer: [subject: :member_id, purpose: :contracts]]
 
       access :member
+    end
+
+    state_view "Contract signers" do
+      read_model Host.Signers, reads_purposes: [:contracts]
+      reads Host.Events.ContractSigned
+      access :admin
     end
 
     state_view "Member" do

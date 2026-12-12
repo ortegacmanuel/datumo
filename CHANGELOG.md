@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.43 (2026-12-12)
+
+Restricted personal data: kept, but read only for its purpose.
+
+- `Datumo.Store.Personal.restrict(model, subject, purpose)` (GDPR Art.
+  18): until erased, the subject's values for the purpose read as
+  forgotten to every decider, processor, subscription and view, except the
+  read models that declare the purpose: `read_model Mod, reads_purposes:
+  [:contracts]`. Through the model, `Datumo.Entry`, the processors' to-do
+  views and the inspector. Unique claims hold while restricted.
+- With a ledger, a restriction is recorded there too and applied again
+  when the layer starts, like an erasure; erasing ends it.
+- `Datumo.Vault` gains `restrict/3` and `restrictions/1` (Files keeps them
+  in `restricted/<subject_key>`, Memory in its process). A third-party
+  vault adapter must add them.
+- `reads_purposes:` is checked against `personal_purposes`, and carried in
+  the JSON model.
+- `datumo_erasure` 0.2: model version 2 restricts each deferral
+  ("Restrictions to apply", "Restrict", `ErasureRestricted`). Version 1
+  doesn't change: an app restricts when it raises `version: 2`.
+- `datumo_new` 0.7.43: depends on Datumo 0.7.43.
+
 ## 0.7.42 (2026-12-12)
 
 Erasure, kept through restores; the first pack, `datumo_erasure` 0.1.

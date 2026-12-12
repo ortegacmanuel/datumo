@@ -4,10 +4,13 @@ defmodule Datumo.Erasure do
   data layer (`Datumo.Store.Personal`). One line in the app's model:
 
       pack Datumo.Erasure,
-        version: 1,
+        version: 2,
         hooks: Library.Packs.Erasure,
         subject: :member_id,
         access: ["Request erasure": :admin, "Erasure record": :admin]
+
+  Version 2 restricts a deferred purpose's values until they're erased;
+  version 1 doesn't.
 
   `subject:` is the app's field naming the person (the `subject:` of its
   personal fields). See the README for what the pack does and what stays
@@ -26,7 +29,7 @@ defmodule Datumo.Erasure do
   """
   use Datumo.Pack,
     namespace: "datumo.erasure",
-    versions: [{1, Datumo.Erasure.Model.V1}],
+    versions: [{1, Datumo.Erasure.Model.V1}, {2, Datumo.Erasure.Model.V2}],
     options: [subject: :atom],
     hooks: [may_request?: 2, notify_recipients: 1]
 

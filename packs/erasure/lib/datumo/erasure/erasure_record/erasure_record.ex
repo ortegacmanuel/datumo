@@ -32,4 +32,5 @@ defmodule Datumo.Erasure.ErasureRecord do
   defp outcome("ErasureExtended"), do: :extended
   defp outcome("ErasureRefused"), do: :refused
   defp outcome("ErasureCompleted"), do: :completed
+  defp outcome("ErasureRestricted"), do: :restricted
 end

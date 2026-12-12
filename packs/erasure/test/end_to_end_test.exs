@@ -82,30 +82,36 @@ defmodule Datumo.Erasure.EndToEndTest do
     record =
       eventually(fn ->
         rows = read(store, "datumo.erasure/Erasure record", "m1", @admin)
-        if Enum.any?(rows, &(&1.outcome == :completed)), do: {:ok, rows}, else: :not_yet
+        done = Enum.map(rows, & &1.outcome)
+        if :completed in done and :restricted in done, do: {:ok, rows}, else: :not_yet
       end)
 
-    assert Enum.map(record, &{&1.outcome, &1.purpose}) == [
-             {:requested, "account"},
+    assert Enum.sort(Enum.map(record, &{&1.outcome, &1.purpose})) == [
+             {:completed, "account"},
              {:deferred, "contracts"},
-             {:completed, "account"}
+             {:requested, "account"},
+             {:restricted, "contracts"}
            ]
 
     assert %{"member_id" => "m1", "name" => "", "email" => ""} =
              read(store, "Member", "m1", @member)
 
-    # The contracts' signer is kept until its period ends.
+    # The contracts' signer is kept until its period ends, restricted: only
+    # the view that declares the purpose reads it.
     [signed] =
       Datumo.Store.read(
         store,
         Datumo.Query.types(["ContractSigned"]) |> Datumo.Query.tags(["member:m1"])
       )
 
-    assert signed["event_data"]["signer"] == "Ana"
+    assert signed["event_data"]["signer"] == ""
+    assert read(store, "Contract signers", "m1", @admin) == ["Ana"]
 
     # The erasure is in the ledger, for restores.
     c = :persistent_term.get({Datumo.Store.Personal, Host.Model})
-    assert [%{"purpose" => "account"}] = Datumo.Ledger.entries(c.ledger)
+
+    assert Enum.sort(Enum.map(Datumo.Ledger.entries(c.ledger), &{&1["kind"], &1["purpose"]})) ==
+             [{"erase", "account"}, {"restrict", "contracts"}]
 
     # The record is an admin's to read.
     assert {:error, :forbidden} = read(store, "datumo.erasure/Erasure record", "m1", @member)

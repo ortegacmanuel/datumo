@@ -71,3 +71,18 @@ defmodule Datumo.Erasure.CheckTest do
     refute Enum.any?(not_checked, &String.starts_with?(&1, "datumo.erasure/"))
   end
 end
+
+defmodule Datumo.Erasure.VersionsTest do
+  use ExUnit.Case, async: true
+
+  defp names(model),
+    do: for({_, s} <- Datumo.Model.all_slices(model.__datumo_model__()), do: s.name)
+
+  test "version 2 is version 1 and the restriction; version 1 doesn't change" do
+    v1 = names(Datumo.Erasure.Model.V1)
+    v2 = names(Datumo.Erasure.Model.V2)
+    refute "Restrict" in v1
+    assert v2 -- v1 == ["Restrictions to apply", "Restrict"]
+    assert v1 -- v2 == []
+  end
+end
