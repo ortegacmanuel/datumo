@@ -264,3 +264,90 @@ defmodule Datumo.AppPersonalTest do
     assert layer.id == {Datumo.Store.Personal, Datumo.Personal.Test.Model}
   end
 end
+
+defmodule Datumo.LedgerTest do
+  use ExUnit.Case, async: false
+  import Datumo.Query
+
+  alias Datumo.Personal.Test, as: T
+  alias Datumo.Store.Personal
+
+  @secret String.duplicate("k", 32)
+
+  setup do
+    root = Path.join(System.tmp_dir!(), "datumo_ledger_#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(root) end)
+    {:ok, inner} = Datumo.Store.Memory.start_link()
+    {:ok, root: root, inner: inner}
+  end
+
+  defp start(root, inner) do
+    start_supervised!(
+      {Personal,
+       model: T.Model,
+       inner: inner,
+       vault: {Datumo.Vault.Files, path: Path.join(root, "vault")},
+       ledger: {Datumo.Ledger.Files, path: Path.join(root, "ledger/erasures.jsonl")},
+       secret: @secret},
+      id: :layer
+    )
+  end
+
+  defp email(id),
+    do:
+      {Personal, T.Model}
+      |> Datumo.Store.read(tags(["user:#{id}"]))
+      |> List.last()
+      |> get_in(["event_data", "email"])
+
+  test "an erasure outlives a restore of the vault from an older backup", %{
+    root: root,
+    inner: inner
+  } do
+    start(root, inner)
+
+    for id <- ["u1", "u2"] do
+      {:ok, _} =
+        Datumo.Store.append(
+          {Personal, T.Model},
+          [
+            Datumo.Event.to_event(%T.UserRegistered{user_id: id, name: "N", email: "#{id}@x.org"})
+          ],
+          {:none, 0}
+        )
+    end
+
+    # The night's backup, then the erasure.
+    File.cp_r!(Path.join(root, "vault"), Path.join(root, "backup"))
+    :ok = Personal.erase(T.Model, "u1", :account)
+    assert email("u1") == ""
+
+    ledger = File.read!(Path.join(root, "ledger/erasures.jsonl"))
+    refute ledger =~ "u1"
+    assert ledger =~ ~s("purpose":"account")
+
+    # The vault is lost and restored from the backup: u1's values are back on disk.
+    stop_supervised!(:layer)
+    File.rm_rf!(Path.join(root, "vault"))
+    File.cp_r!(Path.join(root, "backup"), Path.join(root, "vault"))
+
+    # Starting again erases them before anything reads.
+    start(root, inner)
+    assert email("u1") == ""
+    assert email("u2") == "u2@x.org"
+  end
+
+  test "a line cut short by a crash is skipped", %{root: root} do
+    path = Path.join(root, "l.jsonl")
+    File.mkdir_p!(root)
+    File.write!(path, ~s({"subject":"a","purpose":"all","at":"x"}\n{"subj))
+    {:ok, pid} = Datumo.Ledger.Files.start_link(path: path)
+    assert [%{"subject" => "a"}] = Datumo.Ledger.entries({Datumo.Ledger.Files, pid})
+    :ok = Datumo.Ledger.append({Datumo.Ledger.Files, pid}, %{"subject" => "b", "purpose" => "p"})
+
+    assert Enum.map(Datumo.Ledger.entries({Datumo.Ledger.Files, pid}), & &1["subject"]) == [
+             "a",
+             "b"
+           ]
+  end
+end

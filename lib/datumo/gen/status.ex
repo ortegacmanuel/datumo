@@ -146,6 +146,7 @@ defmodule Datumo.Gen.Status do
 
   def scenarios(%Slice{} = s, model) do
     personal = if model, do: Datumo.Model.personal(model), else: %{}
+    if model, do: Datumo.Pack.register(model)
 
     for scenario <- s.scenarios do
       result =
@@ -344,7 +345,7 @@ defmodule Datumo.Gen.Status do
           do: "#{s.name}: #{message}"
 
     not_checked = for s <- slices, s.pack == nil, not declared?(s, model), do: s.name
-    {problems ++ hooks(model), not_checked}
+    {problems ++ hooks(model) ++ Datumo.Pack.problems(model), not_checked}
   end
 
   @doc """

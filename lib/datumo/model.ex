@@ -145,14 +145,17 @@ defmodule Datumo.Model do
     :years}` (kept that long, then erased; a request meanwhile is recorded and
     refused). `from` names the date field the period runs from; `nil` is the
     append time of the latest event holding the person's data for the purpose.
+    `ground` (optional) says why the data is kept, in words a person asking
+    to be forgotten is given (`"EUDR Art. 12: 5 years"`).
     """
-    defstruct name: nil, erase: nil, retain: nil, from: nil
+    defstruct name: nil, erase: nil, retain: nil, from: nil, ground: nil
 
     @type t :: %__MODULE__{
             name: atom(),
             erase: :on_request | nil,
             retain: {pos_integer(), :days | :months | :years} | nil,
-            from: atom() | nil
+            from: atom() | nil,
+            ground: String.t() | nil
           }
   end
 
@@ -1581,7 +1584,7 @@ defmodule Datumo.Model do
   defp resolve_purpose({name, opts}, problems) do
     say = &"purpose #{inspect(name)}: #{&1}"
     opts = if Keyword.keyword?(opts), do: opts, else: []
-    unknown = Keyword.keys(opts) -- [:erase, :retain, :from]
+    unknown = Keyword.keys(opts) -- [:erase, :retain, :from, :ground]
 
     found =
       [
@@ -1611,12 +1614,20 @@ defmodule Datumo.Model do
         if(opts[:from] != nil and opts[:retain] == nil, do: say.("`from:` goes with `retain:`")),
         if(opts[:from] != nil and not is_atom(opts[:from]),
           do: say.("`from:` names a date field")
+        ),
+        if(opts[:ground] != nil and not is_binary(opts[:ground]),
+          do: say.("`ground:` is a string: the law or reason the data is kept")
         )
       ]
       |> Enum.reject(&is_nil/1)
 
-    {%Purpose{name: name, erase: opts[:erase], retain: opts[:retain], from: opts[:from]},
-     problems ++ found}
+    {%Purpose{
+       name: name,
+       erase: opts[:erase],
+       retain: opts[:retain],
+       from: opts[:from],
+       ground: opts[:ground]
+     }, problems ++ found}
   end
 
   @date_types [:date, :utc_datetime, :naive_datetime]
@@ -2125,6 +2136,7 @@ defmodule Datumo.Model do
     |> put_some("erase", p.erase && to_string(p.erase))
     |> put_some("retain", p.retain && [elem(p.retain, 0), to_string(elem(p.retain, 1))])
     |> put_some("from", p.from && to_string(p.from))
+    |> put_some("ground", p.ground)
   end
 
   defp field_to_map({name, type}), do: %{"name" => to_string(name), "type" => type_name(type)}
@@ -2203,7 +2215,7 @@ defmodule Datumo.Model do
         end,
       purposes:
         for p <- map["purposes"] || [] do
-          known!(p, ~w(name erase retain from), "a purpose")
+          known!(p, ~w(name erase retain from ground), "a purpose")
 
           %Purpose{
             name: String.to_atom(p["name"]),
@@ -2219,7 +2231,8 @@ defmodule Datumo.Model do
                 other ->
                   raise ArgumentError, "a purpose's retain is [n, unit], not #{inspect(other)}"
               end,
-            from: p["from"] && String.to_atom(p["from"])
+            from: p["from"] && String.to_atom(p["from"]),
+            ground: p["ground"]
           }
         end,
       retired:

@@ -38,7 +38,8 @@ defmodule Datumo.Scenario do
   An event struct — the normal case. An event no code writes any more (it's
   still in the store) or that comes from outside has no struct: give it as the
   shape FACT appends, `%{type: "…", data: %{…}, tags: ["…"]}`, plus `id: "…"`
-  when the fold keys on the event id.
+  when the fold keys on the event id, and `metadata: %{"recorded_at" => …}`
+  when it reads when the event was written.
   """
 
   import ExUnit.Assertions
@@ -153,7 +154,7 @@ defmodule Datumo.Scenario do
       "event_type" => type,
       "event_data" => event |> Map.get(:data, %{}) |> Jason.encode!() |> Jason.decode!(),
       "event_tags" => Map.get(event, :tags, []),
-      "event_metadata" => %{},
+      "event_metadata" => event |> Map.get(:metadata, %{}) |> Jason.encode!() |> Jason.decode!(),
       "store_position" => position
     }
   end

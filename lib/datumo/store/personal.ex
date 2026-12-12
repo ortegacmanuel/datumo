@@ -28,7 +28,9 @@ defmodule Datumo.Store.Personal do
     reads as the field's `forgotten:` value.
   * `lookup/3`: who holds a unique value (sign-in by email).
   * `erase/3`: forgets a subject's values for a purpose. The erasure
-    chapter's automation calls it (`mix datumo.gen.personal`, 0.7.41).
+    pack's automation calls it (`datumo_erasure`). With `ledger:`
+    (`Datumo.Ledger`, since 0.7.42) each erasure is recorded outside the
+    backups and done again when the layer starts, before the app serves.
 
   `secret:` keys every hash the vault files by (subjects, unique values):
   a binary of 32 bytes or more, or `{:env, "NAME"}`. Keep it out of the
@@ -74,11 +76,26 @@ defmodule Datumo.Store.Personal do
     model = Keyword.fetch!(opts, :model)
     {adapter, vault_opts} = Keyword.fetch!(opts, :vault)
     {:ok, pid} = adapter.start_link(vault_opts)
+    vault = {adapter, pid}
     personal = Datumo.Model.personal(model.__datumo_model__())
+
+    ledger =
+      case Keyword.get(opts, :ledger) do
+        nil ->
+          nil
+
+        {ledger_adapter, ledger_opts} ->
+          {:ok, ledger_pid} = ledger_adapter.start_link(ledger_opts)
+          {ledger_adapter, ledger_pid}
+      end
+
+    # Before anything reads: what was erased stays erased after a restore.
+    if ledger, do: reerase(vault, ledger)
 
     :persistent_term.put({__MODULE__, model}, %{
       inner: Keyword.fetch!(opts, :inner),
-      vault: {adapter, pid},
+      vault: vault,
+      ledger: ledger,
       secret: secret!(Keyword.fetch!(opts, :secret)),
       personal: personal,
       unique: namespaces(personal)
@@ -118,6 +135,19 @@ defmodule Datumo.Store.Personal do
     end
 
     :ok
+  end
+
+  defp reerase(vault, ledger) do
+    entries = Datumo.Ledger.entries(ledger)
+
+    for %{"subject" => key, "purpose" => purpose} <- entries,
+        do: Vault.erase(vault, key, if(purpose == "all", do: :all, else: purpose))
+
+    if entries != [],
+      do:
+        Logger.info(
+          "Datumo.Store.Personal: #{length(entries)} erasure(s) from the ledger applied again"
+        )
   end
 
   defp secret!({:env, name}), do: secret!(System.fetch_env!(name))
@@ -181,16 +211,24 @@ defmodule Datumo.Store.Personal do
   @doc """
   Forgets `subject`'s values for `purpose` (an atom, or `:all`): they read
   as their fields' `forgotten:` value from now on, and their unique claims
-  are released. Idempotent.
+  are released. Idempotent. With a ledger (`Datumo.Ledger`), the erasure
+  is written there first, and done again whenever the layer starts.
   """
   def erase(model, subject, purpose) do
     c = config(model)
+    key = digest(c, to_string(subject))
+    purpose = if purpose == :all, do: :all, else: to_string(purpose)
 
-    Vault.erase(
-      c.vault,
-      digest(c, to_string(subject)),
-      if(purpose == :all, do: :all, else: to_string(purpose))
-    )
+    if c.ledger,
+      do:
+        :ok =
+          Datumo.Ledger.append(c.ledger, %{
+            "subject" => key,
+            "purpose" => to_string(purpose),
+            "at" => DateTime.utc_now() |> DateTime.to_iso8601()
+          })
+
+    Vault.erase(c.vault, key, purpose)
   end
 
   defp digest(c, text),

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.42 (2026-12-12)
+
+Erasure, kept through restores; the first pack, `datumo_erasure` 0.1.
+
+- `Datumo.Ledger`, with `Datumo.Ledger.Files` (JSON lines, synced before
+  it returns) and `Datumo.Ledger.Memory`. With `personal: [ledger: …]`,
+  `Datumo.Store.Personal.erase/3` records each erasure there first, and the
+  layer erases every entry again when it starts, before `Datumo.App`
+  starts anything else: a vault restored from an older backup can't bring
+  a forgotten person back. Keep the ledger off the backups.
+- Every event Datumo writes records when (`"recorded_at"` in its
+  metadata): a retention period may run from it.
+- A purpose may say why the data is kept: `purpose :eudr, retain: {5,
+  :years}, ground: "EUDR Art. 12"`.
+- Packs: a pack's automation names its to-do view in the namespace (its
+  read model and processor names are namespaced too); a pack module may
+  define `problems/2`, its own checks of the app's model for `mix
+  datumo.check`; `Datumo.Pack.model/1`, `app_model/1` and `audit/2`.
+  `Datumo.Model.Test`, `datumo.check` and `Datumo.Verify` register the
+  model's packs, so their scenarios run in the app.
+- A scenario's `given` map may carry `metadata:`.
+- `datumo_erasure` 0.1 (in this repo, `packs/erasure`): request, extend,
+  refuse, the to-do list, the erasing automation and the record, as a
+  pack. Deferrals end when the purpose's period does, read from the app's
+  events. See its README for what stays with the app.
+- Restricting deferred data to the read models that declare its purpose
+  moves to 0.7.43.
+- `datumo_new` 0.7.42: depends on Datumo 0.7.42.
+
 ## 0.7.41 (2026-12-12)
 
 Packs: a whole capability brought into an app's model by one line. Nothing

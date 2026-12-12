@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.41"
+  @version "0.7.42"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -72,6 +72,7 @@ defmodule Datumo.MixProject do
         ],
         Runtime: [Datumo.App, Datumo.Processor],
         Store: [Datumo.Query, Datumo.Store, Datumo.Store.Fact, Datumo.Store.Memory, Datumo.Reader],
+        "Personal data": [~r/^Datumo\.Store\.Personal/, ~r/^Datumo\.Vault/, ~r/^Datumo\.Ledger/],
         "Ways in": [
           Datumo.Entry,
           Datumo.Identity,

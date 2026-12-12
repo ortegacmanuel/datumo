@@ -21,6 +21,12 @@ defmodule Datumo.Model.Test do
 
       @datumo_personal Datumo.Model.personal(Keyword.fetch!(opts, :model).__datumo_model__())
 
+      @datumo_model_module Keyword.fetch!(opts, :model)
+
+      setup_all do
+        :ok = Datumo.Pack.register(@datumo_model_module)
+      end
+
       for {_chapter, slice} <-
             Datumo.Model.slices(Keyword.fetch!(opts, :model).__datumo_model__()),
           slice.scenarios_module != nil do

@@ -179,6 +179,9 @@ defmodule Datumo.Pack do
                     pack: mark,
                     # Served only as the app says: the pack can't open the app.
                     access: atom_access(Map.get(access, s.name)),
+                    todo: if(is_binary(s.todo), do: "#{ns}/#{s.todo}", else: s.todo),
+                    read_model: named(s.read_model, ns),
+                    processor: named(s.processor, ns),
                     command: label(s.command, labels, ns),
                     produces: Enum.map(s.produces, &label(&1, labels, ns))
                 }
@@ -197,6 +200,12 @@ defmodule Datumo.Pack do
 
     {chapters, use, problems}
   end
+
+  # A read model's or processor's name, in the namespace too: an automation's
+  # `todo` names its view by it, and two packs' processors mustn't collide.
+  defp named(nil, _ns), do: nil
+  defp named(%Element{name: name} = e, ns) when is_binary(name), do: %{e | name: "#{ns}/#{name}"}
+  defp named(e, _ns), do: e
 
   defp atom_access(nil), do: nil
   defp atom_access(access) when is_atom(access), do: access
@@ -289,25 +298,75 @@ defmodule Datumo.Pack do
   ## At run time
 
   @doc """
-  Makes `model`'s packs' hooks and settings known to `hook/3` and
-  `settings/1`. `Datumo.App` calls it when it starts.
+  Makes `model`'s packs known to `hook/3`, `settings/1` and `model/1`: a
+  module with `use Datumo.Model` (`Datumo.App` calls it when it starts), or
+  the model as data (`Datumo.Model.Test` and `mix datumo.check` call it to
+  run the packs' scenarios).
   """
-  def register(model) do
-    for %Use{} = use <- model.__datumo_model__().packs,
-        do: :persistent_term.put({__MODULE__, use.module}, use)
+  def register(model) when is_atom(model), do: register(model.__datumo_model__(), model)
+  def register(%Model{} = model), do: register(model, nil)
+
+  defp register(%Model{} = model, module) do
+    for %Use{} = use <- model.packs do
+      entry = %{use: use, model: model, module: module}
+      key = {__MODULE__, use.module}
+
+      if :persistent_term.get(key, nil) != entry, do: :persistent_term.put(key, entry)
+    end
 
     :ok
   end
 
   @doc "The app's settings for `pack` (its `pack` line, with the defaults)."
-  def settings(pack), do: registered!(pack).settings
+  def settings(pack), do: registered!(pack).use.settings
 
   @doc "Calls the app's hook `name` of `pack` with `args`."
-  def hook(pack, name, args) when is_list(args), do: apply(registered!(pack).hooks, name, args)
+  def hook(pack, name, args) when is_list(args),
+    do: apply(registered!(pack).use.hooks, name, args)
+
+  @doc """
+  The app's model, as data, that brought `pack` in: what a pack reads of
+  the app (its purposes, its personal fields), never its slices.
+  """
+  def model(pack), do: registered!(pack).model
+
+  @doc """
+  The app's model module (`use Datumo.Model`) that brought `pack` in; `nil`
+  when only the data was registered (scenarios).
+  """
+  def app_model(pack), do: registered!(pack).module
+
+  @doc """
+  The actor as the app's identity audits it (`audit/1`, the map kept in an
+  event's metadata): `%{"system" => true}` for an automation, `%{}` when
+  the identity doesn't say. What a pack's command records of who sent it.
+  """
+  def audit(_pack, :system), do: %{"system" => true}
+
+  def audit(pack, actor) do
+    with module when module != nil <- app_model(pack),
+         identity when identity != nil <- module.__datumo_identity__(),
+         true <- Datumo.Exported.exported?(identity, :audit, 1) do
+      identity.audit(actor)
+    else
+      _ -> %{}
+    end
+  end
+
+  @doc false
+  # The pack's own checks of the app's model (`problems/2` in the pack
+  # module, optional), for `mix datumo.check`.
+  def problems(%Model{} = model) do
+    for %Use{module: pack} = use <- model.packs,
+        Code.ensure_loaded?(pack),
+        function_exported?(pack, :problems, 2),
+        message <- pack.problems(model, use),
+        do: "pack #{use.name}: #{message}"
+  end
 
   defp registered!(pack) do
     :persistent_term.get({__MODULE__, pack}, nil) ||
       raise ArgumentError,
-            "#{inspect(pack)} isn't in a running app's model (Datumo.App registers it)"
+            "#{inspect(pack)} isn't in a registered app model (Datumo.App registers it)"
   end
 end

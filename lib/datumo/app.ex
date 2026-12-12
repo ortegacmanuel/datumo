@@ -21,6 +21,8 @@ defmodule Datumo.App do
       processor's own: `%{"Send reminder" => [max_in_flight: 2]}`.
     * `:personal` — `[vault: {adapter, opts}, secret: …]`: keeps the
       model's personal fields out of the store (`Datumo.Store.Personal`).
+      Add `ledger: {adapter, opts}` (`Datumo.Ledger`) to keep erasures
+      through restores.
       Required when the model declares any.
     * `:start?` — `false` starts every processor idle (tests: `config
       :library, Datumo.App, start?: false` and call `Datumo.Processor.run_once/2`).

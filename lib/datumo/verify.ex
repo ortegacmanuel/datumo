@@ -38,6 +38,8 @@ defmodule Datumo.Verify do
   the architecture rules with (left out, they don't run).
   """
   def run(%Model{} = model, opts \\ []) do
+    :ok = Datumo.Pack.register(model)
+
     scenarios =
       for {_chapter, slice} <- Model.slices(model),
           slice.scenarios_module != nil,

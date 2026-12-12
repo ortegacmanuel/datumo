@@ -58,3 +58,9 @@ A pack never names an app's events or modules. The app:
 A new package release changes code only, never the model: the app's
 version stays until the app raises `version:` itself. A new model version
 may add slices or retire some; read the pack's notes before raising it.
+
+## Datumo's packs
+
+- `datumo_erasure` (`Datumo.Erasure`): the right to erasure on the
+  personal data layer. Its README says what it does and what stays with
+  the app. Give the layer a `ledger:` with it.

@@ -30,6 +30,23 @@ jobs:
       - run: mix format --check-formatted
       - run: mix test
 
+  # Datumo's own packs, against the Datumo beside them.
+  erasure-pack:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packs/erasure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix format --check-formatted
+      - run: mix test
+
   # A new app on a clean machine, for each of datumo.new's shapes: it
   # compiles without warnings, and its tests, check and freeze pass.
   installer:

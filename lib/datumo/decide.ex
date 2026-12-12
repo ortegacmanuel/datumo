@@ -55,7 +55,8 @@ defmodule Datumo.Decide do
 
     * `:metadata` — a JSON-able map stored with each event written
       (`"event_metadata"` when read back). `Datumo.Entry` puts who caused
-      them there; `Datumo.Processor` puts the automation.
+      them there; `Datumo.Processor` puts the automation. Datumo adds
+      `"recorded_at"`, the time it was written (ISO 8601, UTC).
     * `:extra_tags`, `:retries`.
   """
   def execute(db, decider, cmd, opts \\ []) do
@@ -189,8 +190,14 @@ defmodule Datumo.Decide do
     end
   end
 
-  defp with_metadata(events, nil), do: events
-  defp with_metadata(events, metadata), do: Enum.map(events, &Map.put(&1, :metadata, metadata))
+  # Every event records when it was written (`"recorded_at"`, since 0.7.42):
+  # a retention period may run from it.
+  defp with_metadata(events, metadata) do
+    metadata =
+      Map.put(metadata || %{}, "recorded_at", DateTime.utc_now() |> DateTime.to_iso8601())
+
+    Enum.map(events, &Map.put(&1, :metadata, metadata))
+  end
 
   defp append_extra_tags(events, []), do: events
 
