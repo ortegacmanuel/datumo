@@ -143,7 +143,8 @@ defmodule Datumo.InspectorTest do
     assert {:error, "this view reads its arguments as query params" <> _} =
              Inspector.view(Datumo.InspectorTest.Model, "Job", "j1")
 
-    assert {:error, "zz_never_an_atom_zz=1: a key the code doesn't know"} =
+    # without args/1, key=value is what the web hands it: string keys and values
+    assert %{"args" => ~s(%{"zz_never_an_atom_zz" => "1"})} =
              Inspector.view(Jobs.Model, "Jobs to do", "zz_never_an_atom_zz=1")
   end
 

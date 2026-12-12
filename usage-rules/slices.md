@@ -134,12 +134,28 @@ An argument the events' tags can't narrow by (a date, as in "overdue on
 ```elixir
 def project(state, today), do: Enum.filter(state, &(Date.from_iso8601!(&1.due_on) < today))
 ```
+
+A **served** view (one with `access`) is read over HTTP and MCP with the
+request's params: a map of strings (`%{"member_id" => "m1"}`), or `nil`
+without any. Its scenarios read it with what `project/2` takes (`read "m1"`,
+`read ~D[2026-12-12]`), so when that isn't the params, write `args/1` to turn
+them into it, with a clause for no params:
+
+```elixir
+def args(%{"member_id" => member_id}), do: member_id
+def args(_params), do: nil
+```
+
+Without it the scenarios pass and the endpoint answers wrongly;
+`mix datumo.done` and `mix datumo.check` refuse it. A to-do view an
+automation works isn't served: its argument is `todo_args/0`'s.
 - `scope(actor)` (optional): the arguments the caller's identity imposes
   (only their own rows).
 - `visible?(view, actor)` (optional): for a view of one record read by id,
   whether this actor may see it.
-- `args(params)` (optional): a web request's query params (string keys) as
-  the view's arguments.
+- `args(params)` (optional): a request's query params (string keys and
+  values) as the view's arguments; needed when its scenarios read it with
+  anything else (above). The IDE's inspector reads `k=v` the same way.
 
 ## Automation: a to-do view worked by a processor
 

@@ -220,9 +220,57 @@ defmodule Datumo.Gen.Status do
     spec ++
       leaves ++
       shape ++
+      served_args(s) ++
       rule_problems(opts[:rules], folder) ++
       changed_problems(opts[:changed], folder, opts[:model_file])
   end
+
+  @doc """
+  A served view (a `:state_view` with `access`) read over HTTP or MCP gets
+  the request's params (`Datumo.Transport.view_args/2`): a map of strings,
+  or `nil`. When its scenarios read it with anything else (a bare id, a
+  date, atom keys) and its read model has no `args/1` to turn the params
+  into that, the scenarios pass while the endpoint answers wrongly. One
+  message for the slice, or `[]`.
+  """
+  def served_args(%Slice{type: :state_view, access: access, read_model: %{module: rm}} = s)
+      when access != nil and is_atom(rm) and rm != nil do
+    with {:module, _} <- Code.ensure_loaded(rm),
+         false <- Datumo.Exported.exported?(rm, :args, 1),
+         [{name, input} | _] <- unreachable_reads(s) do
+      [
+        "scenario #{inspect(name)} reads it with #{inspect(input)}, but served it gets the " <>
+          "query params (a map of strings): write `args/1` in #{inspect(rm)} turning them " <>
+          "into that, e.g. `def args(%{\"member_id\" => id}), do: id` and " <>
+          "`def args(_params), do: nil`"
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  def served_args(_slice), do: []
+
+  # The scenarios module's reads, as written (the model keeps no inputs).
+  defp unreachable_reads(%Slice{scenarios_module: m}) when is_atom(m) and m != nil do
+    if Code.ensure_loaded?(m) and function_exported?(m, :__datumo_scenarios__, 0) do
+      for %{name: name, action: :read} <- m.__datumo_scenarios__().scenarios,
+          input = m.__datumo_scenario__(name).input,
+          not reachable?(input),
+          do: {name, input}
+    else
+      []
+    end
+  end
+
+  defp unreachable_reads(_slice), do: []
+
+  defp reachable?(nil), do: true
+
+  defp reachable?(%{} = map) when not is_struct(map),
+    do: Enum.all?(map, fn {k, v} -> is_binary(k) and is_binary(v) end)
+
+  defp reachable?(_input), do: false
 
   defp first_lines(nil), do: ""
 
@@ -287,7 +335,8 @@ defmodule Datumo.Gen.Status do
                 leaf <- unwritten(s),
                 do: "#{inspect(leaf.module)}.#{leaf.function}/#{leaf.arity} isn't written"
               ) ++
-              if(declared?(s, model), do: shape(s), else: []),
+              if(declared?(s, model), do: shape(s), else: []) ++
+              served_args(s),
           do: "#{s.name}: #{message}"
 
     not_checked = for s <- slices, not declared?(s, model), do: s.name

@@ -125,14 +125,13 @@ defmodule Datumo.Inspector do
       raw == "" ->
         {:ok, nil}
 
+      # As its web route hands them over: string keys and values.
       String.contains?(raw, "=") ->
-        {:ok, Map.new(URI.decode_query(raw), fn {k, v} -> {String.to_existing_atom(k), v} end)}
+        {:ok, URI.decode_query(raw)}
 
       true ->
         {:ok, raw}
     end
-  rescue
-    ArgumentError -> {:error, "#{raw}: a key the code doesn't know"}
   end
 
   @doc "The event types the model names (produced, read, or produced elsewhere)."

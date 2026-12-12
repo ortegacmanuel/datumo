@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.39 (2026-12-12)
+
+A served view whose scenarios pass while its endpoint answers wrongly is
+refused.
+
+- A view with `access` is read over HTTP and MCP with the request's params
+  (a map of strings, or `nil`). When one of its scenarios reads it with
+  anything else (`read "m1"`, a date, atom keys) and its read model has no
+  `args/1`, `mix datumo.done` and `mix datumo.check` say so, with the
+  `args/1` to write (`Datumo.Gen.Status.served_args/1`). To-do views
+  (no `access`) aren't served and aren't checked.
+- The IDE's inspector reads `key=value` without `args/1` as the web does:
+  string keys and values (it made atom keys).
+- `usage-rules/slices.md`: served views and `args/1`, with its clause for
+  no params.
+- `datumo_new` 0.7.39: depends on Datumo 0.7.39.
+
 ## 0.7.38 (2026-12-12)
 
 Personal data in the model, and the store contract fixed. Nothing in your
