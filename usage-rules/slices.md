@@ -52,6 +52,15 @@ def query(%EnrollStudent{course_id: course, student_id: student}) do
 end
 ```
 
+A joined query's events don't say which item they matched: fold by the
+entity's id (open loans by `loan_id`), then pick what the command names in
+`execute/2`.
+
+```elixir
+def apply_event(state, %{"event_type" => "BookLent", "event_data" => data}),
+  do: put_in(state.open_loans[data["loan_id"]], %{book_id: data["book_id"], member_id: data["member_id"]})
+```
+
 A decider or a view reads other slices' events too: add an `apply_event/2`
 clause for each event its query reads, before the catch-all.
 
@@ -113,6 +122,18 @@ The read model (`@behaviour Datumo.StateView`):
   event the view reads.
 - `project(state, args)` (optional): what the caller gets. Without it, the
   state is the view.
+
+A list view (a catalogue, a member's loans) keeps its state as a list of row
+maps: `initial_state` is `[]`, a row is added on its first event and changed
+by id on later ones, through a helper module in the slice's folder
+(`Books.update(state, book_id, fun)`).
+
+An argument the events' tags can't narrow by (a date, as in "overdue on
+`today`") isn't in `query/1`: fold every row, then filter in `project/2`.
+
+```elixir
+def project(state, today), do: Enum.filter(state, &(Date.from_iso8601!(&1.due_on) < today))
+```
 - `scope(actor)` (optional): the arguments the caller's identity imposes
   (only their own rows).
 - `visible?(view, actor)` (optional): for a view of one record read by id,

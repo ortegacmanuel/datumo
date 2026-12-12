@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.37 (2026-12-12)
+
+Guidance only. Nothing in your app has to change.
+
+- `usage-rules/slices.md`, from building a library app slice by slice with
+  an agent: a joined query's decider folds by the entity's id and picks in
+  `execute/2`; a list view's state is a list of row maps from `[]`, changed
+  by id through a helper module; an argument the tags can't narrow by
+  (`today`) is filtered in `project/2`.
+- `datumo_new` 0.7.37: depends on Datumo 0.7.37.
+
 ## 0.7.36 (2026-12-11)
 
 Events before their producer. Nothing in your app has to change.
