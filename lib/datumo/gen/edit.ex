@@ -417,9 +417,12 @@ defmodule Datumo.Gen.Edit do
     )
   end
 
-  @doc "An event's source with `defstruct` and `@derive` as given."
-  def set_event(source, module, type, keys, tags, lwp \\ []) do
-    derive = if tags == [], do: "", else: ", tags: #{inspect(tags)}"
+  @doc """
+  An event's source with `defstruct` and `@derive` as given. `personal` (the
+  fields `@derive` keeps out of `inspect/1`) is written when not `[]`.
+  """
+  def set_event(source, module, type, keys, tags, lwp \\ [], personal \\ []) do
+    derive = derive_opts(tags, personal)
 
     edit(
       source,
@@ -436,6 +439,132 @@ defmodule Datumo.Gen.Edit do
              s
          end)}
       end),
+      lwp
+    )
+  end
+
+  @doc "An event's source with its `@derive` as given, the rest kept."
+  def set_derive(source, module, type, tags, personal, lwp \\ []) do
+    edit(
+      source,
+      &update_module(&1, module, fn list ->
+        if Enum.any?(list, fn s -> match?({:@, _, [{:derive, _, _}]}, s) end),
+          do:
+            {:ok,
+             Enum.map(list, fn
+               {:@, _, [{:derive, _, _}]} ->
+                 quoted(
+                   "@derive {Datumo.Event, type: #{inspect(type)}#{derive_opts(tags, personal)}}"
+                 )
+
+               s ->
+                 s
+             end)},
+          else: {:error, "#{inspect(module)} has no `@derive {Datumo.Event, …}`"}
+      end),
+      lwp
+    )
+  end
+
+  @doc false
+  def derive_opts(tags, personal) do
+    if(tags == [], do: "", else: ", tags: #{inspect(tags)}") <>
+      if personal == [], do: "", else: ", personal: #{inspect(personal)}"
+  end
+
+  @doc """
+  The model with the option `key` (its source `text`) set on the `event`
+  whose module ends in `name`: produced by the slice `title`, or, with
+  `title` `nil`, in a chapter (the contract).
+  """
+  def set_event_option(source, title, name, key, text, lwp \\ []) do
+    put = fn list ->
+      {list, found} =
+        Enum.map_reduce(list, false, fn
+          {:event, meta, [alias_node | rest]} = s, false ->
+            if last(alias_node) == name do
+              opts = List.first(rest) || []
+              {{:event, meta, [alias_node, put_opts(opts, [{key, text}])]}, true}
+            else
+              {s, false}
+            end
+
+          s, found ->
+            {s, found}
+        end)
+
+      if found, do: {:ok, list}, else: {:error, "no `event` #{name} in the model's source"}
+    end
+
+    edit(
+      source,
+      fn ast ->
+        if title, do: update_slice(ast, title, put), else: update_contract(ast, name, put)
+      end,
+      lwp
+    )
+  end
+
+  defp update_contract(ast, name, fun) do
+    {ast, found} =
+      Macro.prewalk(ast, :none, fn
+        {:chapter, meta, [chapter, opts]} = node, :none ->
+          with {:ok, key, body} <- do_body(opts),
+               list = statements(body),
+               true <- Enum.any?(list, &contract_event?(&1, name)),
+               {:ok, list} <- fun.(list) do
+            {{:chapter, meta, [chapter, [{key, block(list)}]]}, :ok}
+          else
+            {:error, _} = error -> {node, error}
+            _ -> {node, :none}
+          end
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    case found do
+      :ok -> {:ok, ast}
+      :none -> {:error, "no `event` #{name} in a chapter of the model's source"}
+      error -> error
+    end
+  end
+
+  @doc """
+  The model with `purpose` (its source, `purpose :account, erase:
+  :on_request`) added to its `personal_purposes` block, which is added at the
+  end of the model when it has none.
+  """
+  def add_purpose(source, purpose, lwp \\ []) do
+    edit(
+      source,
+      fn
+        {:defmodule, _, [{:__aliases__, _, parts} | _]} = ast ->
+          update_module(ast, Module.concat(parts), fn list ->
+            {list, found} =
+              Enum.map_reduce(list, false, fn
+                {:personal_purposes, meta, [opts]} = s, false ->
+                  case do_body(opts) do
+                    {:ok, key, body} ->
+                      {{:personal_purposes, meta,
+                        [[{key, block(statements(body) ++ [quoted(purpose)])}]]}, true}
+
+                    :error ->
+                      {s, false}
+                  end
+
+                s, found ->
+                  {s, found}
+              end)
+
+            if found,
+              do: {:ok, list},
+              else: {:ok, list ++ [quoted("personal_purposes do\n#{purpose}\nend")]}
+          end)
+
+        _ ->
+          {:error, "the model's source isn't one `defmodule`"}
+      end,
       lwp
     )
   end

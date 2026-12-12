@@ -49,6 +49,9 @@ mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
   type), with the same marks. A frozen event refuses.
 - `gen.reads`: an event a view reads, with a new `apply_event/2` leaf.
 - `gen.scenario`: a draft scenario.
+- `gen.personal_field`: a field of an event is personal (`--subject`,
+  `--purpose`, `--unique`, `--forgotten`); `--erase-on-request` or
+  `--retain 5:years` declares the purpose when the model hasn't yet.
 
 ## The contract before its producer
 

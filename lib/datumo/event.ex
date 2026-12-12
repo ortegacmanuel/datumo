@@ -14,6 +14,9 @@ defprotocol Datumo.Event do
     `:plot_id` gives `"plot:<value>"`. A subfield goes by its path:
     `region: [:address, "regionId"]` gives `"region:<value>"`. Through a list,
     one tag per element: `lot: [:lots, :lot_id]`. A nil value gives no tag.
+  * `personal` (since 0.7.38) are the fields the model declares personal
+    (`event … personal:`): `inspect/1` leaves them out, so a logged event
+    doesn't print a name or an email. The model checks the two lists agree.
 
   `to_event/1` returns `%{type:, data:, tags:}`, the shape FACT and UmaDB both
   store.
@@ -27,8 +30,22 @@ defimpl Datumo.Event, for: Any do
     type = Keyword.fetch!(opts, :type)
 
     {:ok, tags} = Datumo.Event.Any.tag_paths(Keyword.get(opts, :tags, []))
+    personal = Keyword.get(opts, :personal, [])
+
+    unless is_list(personal) and Enum.all?(personal, &is_atom/1),
+      do: raise(ArgumentError, "`personal:` is a list of field names, not #{inspect(personal)}")
+
+    inspect_impl =
+      if personal != [] do
+        quote do
+          require Protocol
+          Protocol.derive(Inspect, unquote(module), except: unquote(personal))
+        end
+      end
 
     quote do
+      unquote(inspect_impl)
+
       defimpl Datumo.Event, for: unquote(module) do
         def to_event(event) do
           %{
@@ -42,7 +59,8 @@ defimpl Datumo.Event, for: Any do
           do: %{
             type: unquote(type),
             tags: unquote(Enum.map(tags, &elem(&1, 0))),
-            paths: unquote(Macro.escape(tags))
+            paths: unquote(Macro.escape(tags)),
+            personal: unquote(personal)
           }
       end
     end

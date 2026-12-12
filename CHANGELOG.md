@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.38 (2026-12-12)
+
+Personal data in the model, and the store contract fixed. Nothing in your
+app has to change until it declares personal fields.
+
+- `event … personal: [email: [subject: :user_id, purpose: :account,
+  unique: true]]`: which fields hold a person's data, whose, why, and
+  (`forgotten:`) what they read as once erased. `personal_purposes do
+  purpose :account, erase: :on_request; purpose :eudr, retain: {5, :years}
+  end` declares the purposes. The model checks the subject is a
+  non-personal field, every purpose is declared, a non-string field says
+  its forgotten value, `unique:` is on a string, and **no tag is built from
+  a personal field**. `Datumo.Model.personal/1`; the JSON model and
+  `Model.diff/2` carry them. Keeping the values out of the store is 0.7.39.
+- `@derive {Datumo.Event, …, personal: [...]}` keeps those fields out of
+  `inspect/1`; the model checks it agrees with `personal:`.
+- `mix datumo.gen.personal_field UserRegistered email --subject user_id
+  --purpose account [--unique] [--forgotten v] [--erase-on-request |
+  --retain 5:years [--from field]]`. A frozen event or a tagged field
+  refuses.
+- `Datumo.Store`'s contract is fixed and tested: `Datumo.Store.Conformance`
+  (`use` it in an ExUnit module with `store: …`) runs against FACT and
+  Memory, and is what another adapter (UmaDB, a Postgres store) passes.
+- `usage-rules/events.md`: personal data.
+- `datumo_new` 0.7.38: depends on Datumo 0.7.38.
+
 ## 0.7.37 (2026-12-12)
 
 Guidance only. Nothing in your app has to change.

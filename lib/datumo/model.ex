@@ -122,14 +122,33 @@ defmodule Datumo.Model do
   `:reference_model` rule compare the code with that reference.
   """
 
-  defstruct name: nil, chapters: [], produced_elsewhere: [], retired: []
+  defstruct name: nil, chapters: [], produced_elsewhere: [], retired: [], purposes: []
 
   @type t :: %__MODULE__{
           name: String.t(),
           chapters: [Datumo.Model.Chapter.t()],
           produced_elsewhere: [String.t()],
-          retired: [Datumo.Model.Retirement.t()]
+          retired: [Datumo.Model.Retirement.t()],
+          purposes: [Datumo.Model.Purpose.t()]
         }
+
+  defmodule Purpose do
+    @moduledoc """
+    Why personal data is kept (`personal_purposes`), and for how long:
+    `erase: :on_request` (erased when the person asks), or `retain: {5,
+    :years}` (kept that long, then erased; a request meanwhile is recorded and
+    refused). `from` names the date field the period runs from; `nil` is the
+    append time of the latest event holding the person's data for the purpose.
+    """
+    defstruct name: nil, erase: nil, retain: nil, from: nil
+
+    @type t :: %__MODULE__{
+            name: atom(),
+            erase: :on_request | nil,
+            retain: {pos_integer(), :days | :months | :years} | nil,
+            from: atom() | nil
+          }
+  end
 
   defmodule Retirement do
     @moduledoc """
@@ -166,9 +185,17 @@ defmodule Datumo.Model do
     known. A command or an event may carry its `fields`, as the model declares
     them (`[{name, type}]`, in order); `nil` when the model doesn't say. A
     command with fields also carries which the server fills (`generated`) and
-    which may be left out (`optional`), `[]` when none.
+    which may be left out (`optional`), `[]` when none. An event with fields
+    may carry its `personal` fields (`[{field, %{subject:, purpose:, forgotten:,
+    unique:}}]`, in order); `nil` when it has none.
     """
-    defstruct name: nil, module: nil, tags: nil, fields: nil, generated: nil, optional: nil
+    defstruct name: nil,
+              module: nil,
+              tags: nil,
+              fields: nil,
+              generated: nil,
+              optional: nil,
+              personal: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -176,7 +203,8 @@ defmodule Datumo.Model do
             tags: [String.t()] | nil,
             fields: [{atom(), Datumo.Model.field_type()}] | nil,
             generated: [atom()] | nil,
-            optional: [atom()] | nil
+            optional: [atom()] | nil,
+            personal: [{atom(), map()}] | nil
           }
   end
 
@@ -267,6 +295,8 @@ defmodule Datumo.Model do
     status: 2,
     produced_elsewhere: 1,
     retired: 2,
+    personal_purposes: 1,
+    purpose: 2,
     # Datumo.Model.Scenarios
     scenario: 2,
     scenario: 3,
@@ -364,7 +394,9 @@ defmodule Datumo.Model do
           status: 1,
           status: 2,
           produced_elsewhere: 1,
-          retired: 2
+          retired: 2,
+          personal_purposes: 1,
+          purpose: 2
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
@@ -374,6 +406,7 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_retired, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_purposes, accumulate: true)
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -446,6 +479,25 @@ defmodule Datumo.Model do
   Both options are optional. Given, they must match the event's struct and
   its `@derive {Datumo.Event, tags: …}` (same syntax: `region: [:address,
   "regionId"]` for a nested tag).
+
+  ## Personal fields
+
+  `personal:` (since 0.7.38) says which fields hold a person's data, whose
+  (`subject:`, a field that's an id) and why they're kept (`purpose:`, one
+  of `personal_purposes/1`):
+
+      event Slices.Register.UserRegistered,
+        fields: [user_id: :string, email: :string, born_on: :date],
+        tags: [:user_id],
+        personal: [
+          email: [subject: :user_id, purpose: :account, unique: true],
+          born_on: [subject: :user_id, purpose: :account, forgotten: nil]
+        ]
+
+  `forgotten:` is what the field reads as once erased (`""` for a string;
+  any other type says it). `unique: true`: no two subjects hold the same
+  value. The model refuses a tag built from a personal field, and checks the
+  struct's `@derive {Datumo.Event, personal: …}` lists the same fields.
 
   ## In a chapter: the contract before its producer
 
@@ -595,6 +647,37 @@ defmodule Datumo.Model do
     end
   end
 
+  @doc """
+  Why the model's personal data is kept, and for how long (since 0.7.38).
+  Every `purpose:` an event's `personal:` names is declared here, once:
+
+      personal_purposes do
+        purpose :account, erase: :on_request
+        purpose :eudr, retain: {5, :years}
+      end
+
+  `erase: :on_request`: erased as soon as the person asks. `retain: {n, unit}`
+  (`:days`, `:months`, `:years`): kept that long by law, then erased; a
+  request meanwhile is recorded and refused. The period runs from the append
+  time of the latest event holding the person's data for the purpose, or from
+  a date field every such event has (`from: :exported_on`).
+  """
+  defmacro personal_purposes(do: block) do
+    quote do
+      if @datumo_chapter,
+        do: raise(ArgumentError, "personal_purposes inside a chapter")
+
+      unquote(block)
+    end
+  end
+
+  @doc "A purpose, inside `personal_purposes`."
+  defmacro purpose(name, opts) do
+    quote do
+      @datumo_purposes {unquote(name), unquote(opts)}
+    end
+  end
+
   defp element(module, opts) do
     quote do: {:element, unquote(module), unquote(opts)}
   end
@@ -622,8 +705,9 @@ defmodule Datumo.Model do
     chapters = env.module |> Module.get_attribute(:datumo_chapters) |> Enum.reverse()
     elsewhere = Module.get_attribute(env.module, :datumo_produced_elsewhere)
     retired = env.module |> Module.get_attribute(:datumo_retired) |> Enum.reverse()
+    purposes = env.module |> Module.get_attribute(:datumo_purposes) |> Enum.reverse()
 
-    {model, problems} = build(name, chapters, elsewhere, retired)
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes)
 
     # A module the compiler calls `:unavailable` is in this build but couldn't
     # finish compiling: its file has the real error. Raising here would stop
@@ -649,7 +733,7 @@ defmodule Datumo.Model do
           def __after_verify__(module) do
             Datumo.Model.__late_check__(
               module,
-              unquote(Macro.escape({name, chapters, elsewhere, retired})),
+              unquote(Macro.escape({name, chapters, elsewhere, retired, purposes})),
               unquote(stuck)
             )
           end
@@ -731,8 +815,8 @@ defmodule Datumo.Model do
   # `stuck` modules. If one of them failed, the build has stopped on its real
   # error and this never runs. If they all compiled (one needed the model to
   # compile: a cycle), the model is checked now, against the same declarations.
-  def __late_check__(module, {name, chapters, elsewhere, retired}, stuck) do
-    {model, problems} = build(name, chapters, elsewhere, retired)
+  def __late_check__(module, {name, chapters, elsewhere, retired, purposes}, stuck) do
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes)
 
     problems =
       if problems == [] and model != module.__datumo_model__(),
@@ -749,9 +833,10 @@ defmodule Datumo.Model do
     :ok
   end
 
-  def build(name, declared, elsewhere, retired \\ []) do
+  def build(name, declared, elsewhere, retired \\ [], purposes \\ []) do
     declared = Enum.map(declared, &with_events/1)
     {retired, retired_problems} = Enum.map_reduce(retired, [], &retirement/2)
+    {purposes, purpose_problems} = Enum.map_reduce(purposes, [], &resolve_purpose/2)
 
     contract_types =
       for {_, _, events} <- declared, {:element, type, _} <- events, is_binary(type), do: type
@@ -782,13 +867,17 @@ defmodule Datumo.Model do
       name: name,
       chapters: chapters,
       produced_elsewhere: elsewhere,
-      retired: retired
+      retired: retired,
+      purposes: purposes
     }
 
     {model,
      problems ++
        elsewhere_problems ++
-       retired_problems ++ undeclared ++ model_problems(model) ++ retirement_problems(model)}
+       retired_problems ++
+       purpose_problems ++
+       undeclared ++
+       model_problems(model) ++ retirement_problems(model) ++ personal_problems(model)}
   end
 
   defp with_events({chapter, slices}), do: {chapter, slices, []}
@@ -797,26 +886,28 @@ defmodule Datumo.Model do
   # An event of the contract no slice produces yet: a struct, checked like a
   # produced one, or a type string with its fields and tags as declared.
   defp contract_event({:element, type, opts}) when is_binary(type) do
-    {opts, option_problems} = options(type, opts, [:fields, :tags])
+    {opts, option_problems} = options(type, opts, [:fields, :tags, :personal])
     {fields, field_problems} = declared_fields(type, opts)
 
-    {tags, tag_problems} =
+    {tags, paths, tag_problems} =
       case Keyword.fetch(opts, :tags) do
         :error ->
-          {nil, []}
+          {nil, [], []}
 
         {:ok, tags} ->
           case Datumo.Event.Any.tag_paths(tags) do
             {:ok, paths} ->
-              {paths |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort(), []}
+              {paths |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort(), paths, []}
 
             :error ->
-              {nil, ["`tags:` is a list of fields (or name: path), not #{inspect(tags)}"]}
+              {nil, [], ["`tags:` is a list of fields (or name: path), not #{inspect(tags)}"]}
           end
       end
 
-    {%Element{name: type, tags: tags, fields: fields},
-     option_problems ++ field_problems ++ tag_problems}
+    {personal, personal_problems} = declared_personal(type, opts, fields, paths)
+
+    {%Element{name: type, tags: tags, fields: fields, personal: personal},
+     option_problems ++ field_problems ++ tag_problems ++ personal_problems}
   end
 
   defp contract_event({:element, _module, _opts} = element), do: event_element(element, [])
@@ -1236,23 +1327,284 @@ defmodule Datumo.Model do
 
   defp event_element({:element, module, opts}, problems) do
     {element, found} = event_element(module, [])
-    {opts, option_problems} = options(module, opts, [:fields, :tags])
+    {opts, option_problems} = options(module, opts, [:fields, :tags, :personal])
     {fields, field_problems} = declared_fields(module, opts)
     event? = found == [] and is_atom(module)
+
+    paths =
+      case {Keyword.fetch(opts, :tags), event?} do
+        {{:ok, tags}, _} ->
+          case Datumo.Event.Any.tag_paths(tags),
+            do: (
+              {:ok, paths} -> paths
+              :error -> []
+            )
+
+        {:error, true} ->
+          Module.concat(Datumo.Event, module).spec().paths
+
+        _ ->
+          []
+      end
+
+    {personal, personal_problems} = declared_personal(module, opts, fields, paths)
 
     drift =
       if(event? and fields != nil, do: field_drift(module, fields), else: []) ++
         if(event? and Keyword.has_key?(opts, :tags),
           do: tag_drift(module, Keyword.fetch!(opts, :tags)),
           else: []
-        )
+        ) ++ if(event?, do: personal_drift(module, personal), else: [])
 
-    {%{element | fields: fields}, problems ++ found ++ option_problems ++ field_problems ++ drift}
+    {%{element | fields: fields, personal: personal},
+     problems ++ found ++ option_problems ++ field_problems ++ personal_problems ++ drift}
   end
 
   defp event_element(module, problems) do
     {name, problems} = event_name(module, problems)
     {%Element{name: name, module: module, tags: event_tags(module)}, problems}
+  end
+
+  # An event's `personal:`: which fields hold personal data, whose, why, and
+  # what a reader gets once they're erased. `nil` when the model says none.
+  @personal_options [:subject, :purpose, :forgotten, :unique]
+
+  defp declared_personal(name, opts, fields, paths) do
+    say = &"#{if is_binary(name), do: name, else: inspect(name)}: `personal:` #{&1}"
+
+    case Keyword.fetch(opts, :personal) do
+      :error ->
+        {nil, []}
+
+      {:ok, declared} ->
+        cond do
+          fields == nil ->
+            {nil, [say.("needs the event's `fields:`")]}
+
+          not (Keyword.keyword?(declared) and Enum.all?(declared, &Keyword.keyword?(elem(&1, 1)))) ->
+            {nil,
+             [
+               say.(
+                 "is a keyword list (field: [subject: …, purpose: …]), not #{inspect(declared)}"
+               )
+             ]}
+
+          true ->
+            types = Map.new(fields)
+            names = Keyword.keys(declared)
+
+            problems =
+              for(
+                {field, field_opts} <- declared,
+                p <- personal_field_problems(field, field_opts, types, names),
+                do: say.(p)
+              ) ++
+                for(name <- Enum.uniq(names -- Enum.uniq(names)), do: say.("names #{name} twice")) ++
+                for(
+                  {tag, [source | _]} <- paths,
+                  source in names,
+                  uniq: true,
+                  do:
+                    "#{if is_binary(name), do: name, else: inspect(name)}: the tag #{inspect(tag)} comes from " <>
+                      "the personal field #{source}; a tag can't hold personal data (tag an id instead)"
+                )
+
+            personal =
+              for {field, field_opts} <- declared do
+                {field,
+                 %{
+                   subject: field_opts[:subject],
+                   purpose: field_opts[:purpose],
+                   forgotten: Keyword.get(field_opts, :forgotten, ""),
+                   unique: Keyword.get(field_opts, :unique, false)
+                 }}
+              end
+
+            {personal, problems}
+        end
+    end
+  end
+
+  defp personal_field_problems(field, opts, types, personal) do
+    type = Map.get(types, field)
+    subject = opts[:subject]
+
+    cond do
+      type == nil ->
+        ["names #{field}, not a field"]
+
+      (unknown = Keyword.keys(opts) -- @personal_options) != [] ->
+        ["#{field}: unknown option(s) #{inspect(unknown)}"]
+
+      true ->
+        [
+          cond do
+            not is_atom(subject) or subject == nil ->
+              "#{field}: `subject:` names the field that says whose it is"
+
+            not Map.has_key?(types, subject) ->
+              "#{field}: the subject #{inspect(subject)} isn't a field"
+
+            subject in personal ->
+              "#{field}: the subject #{subject} is personal itself; a subject is an id"
+
+            true ->
+              nil
+          end,
+          if(not (is_atom(opts[:purpose]) and opts[:purpose] != nil),
+            do: "#{field}: `purpose:` names a purpose of `personal_purposes`"
+          ),
+          cond do
+            not Keyword.has_key?(opts, :forgotten) and type != :string ->
+              "#{field}: a #{inspect(type)} field says what it reads as once erased (`forgotten:`)"
+
+            Keyword.has_key?(opts, :forgotten) and not forgotten?(opts[:forgotten], type) ->
+              "#{field}: `forgotten:` #{inspect(opts[:forgotten])} isn't a #{inspect(type)} as an event's data holds it"
+
+            true ->
+              nil
+          end,
+          cond do
+            not is_boolean(Keyword.get(opts, :unique, false)) ->
+              "#{field}: `unique:` is true or false"
+
+            Keyword.get(opts, :unique, false) and type != :string ->
+              "#{field}: only a :string field can be `unique:`"
+
+            true ->
+              nil
+          end
+        ]
+        |> Enum.reject(&is_nil/1)
+    end
+  end
+
+  # A forgotten value as the event's data holds it: decoded JSON, so a date
+  # or an instant is a string. `nil` is always allowed, said on purpose.
+  defp forgotten?(nil, _type), do: true
+  defp forgotten?(value, :string), do: is_binary(value)
+  defp forgotten?(value, :integer), do: is_integer(value)
+
+  defp forgotten?(value, type) when type in [:float, :decimal],
+    do: is_number(value) or is_binary(value)
+
+  defp forgotten?(value, :boolean), do: is_boolean(value)
+  defp forgotten?(value, :map), do: is_map(value)
+  defp forgotten?(value, {:array, _}), do: is_list(value)
+  defp forgotten?(value, _date_or_time), do: is_binary(value)
+
+  # The code's `@derive {Datumo.Event, personal: …}` against the model's: the
+  # derive is what keeps personal fields out of `inspect/1`.
+  defp personal_drift(module, personal) do
+    model = personal |> List.wrap() |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+    code = Module.concat(Datumo.Event, module).spec() |> Map.get(:personal, []) |> Enum.sort()
+
+    if model == code,
+      do: [],
+      else: [
+        "the personal fields of #{inspect(module)} differ from the model's: " <>
+          "#{inspect(model)} in the model, #{inspect(code)} in the code " <>
+          "(`@derive {Datumo.Event, …, personal: #{inspect(model)}}`)"
+      ]
+  end
+
+  @units [:days, :months, :years]
+
+  defp resolve_purpose({name, opts}, problems) do
+    say = &"purpose #{inspect(name)}: #{&1}"
+    opts = if Keyword.keyword?(opts), do: opts, else: []
+    unknown = Keyword.keys(opts) -- [:erase, :retain, :from]
+
+    found =
+      [
+        if(not is_atom(name), do: say.("its name is an atom")),
+        if(unknown != [], do: say.("unknown option(s) #{inspect(unknown)}")),
+        case {opts[:erase], opts[:retain]} do
+          {:on_request, nil} ->
+            nil
+
+          {nil, {n, unit}} when is_integer(n) and n > 0 and unit in @units ->
+            nil
+
+          {nil, nil} ->
+            say.("says `erase: :on_request` or `retain: {n, unit}`")
+
+          {nil, other} ->
+            say.(
+              "`retain:` is {n, unit} with unit one of #{inspect(@units)}, not #{inspect(other)}"
+            )
+
+          {:on_request, _} ->
+            say.("says `erase:` or `retain:`, not both")
+
+          {other, _} ->
+            say.("`erase:` is :on_request, not #{inspect(other)}")
+        end,
+        if(opts[:from] != nil and opts[:retain] == nil, do: say.("`from:` goes with `retain:`")),
+        if(opts[:from] != nil and not is_atom(opts[:from]),
+          do: say.("`from:` names a date field")
+        )
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    {%Purpose{name: name, erase: opts[:erase], retain: opts[:retain], from: opts[:from]},
+     problems ++ found}
+  end
+
+  @date_types [:date, :utc_datetime, :naive_datetime]
+
+  # On the built model: each personal field's purpose is declared, and a
+  # purpose's `from:` is a date field of every event that names the purpose.
+  defp personal_problems(model) do
+    purposes = Map.new(model.purposes, &{&1.name, &1})
+    names = Enum.map(model.purposes, & &1.name)
+
+    Enum.map(Enum.uniq(names -- Enum.uniq(names)), &"purpose #{inspect(&1)} is declared twice") ++
+      for {element, field, %{purpose: purpose}} <- personal_fields(model),
+          problem <-
+            (case Map.fetch(purposes, purpose) do
+               :error ->
+                 [
+                   "#{element.name}: the personal field #{field} has the purpose #{inspect(purpose)}, " <>
+                     "which `personal_purposes` doesn't declare"
+                 ]
+
+               {:ok, %Purpose{from: nil}} ->
+                 []
+
+               {:ok, %Purpose{from: from}} ->
+                 if Keyword.get(element.fields, from) in @date_types,
+                   do: [],
+                   else: [
+                     "#{element.name}: the purpose #{inspect(purpose)} runs from #{from}, " <>
+                       "which isn't a date field of this event"
+                   ]
+             end),
+          uniq: true,
+          do: problem
+  end
+
+  defp personal_fields(model) do
+    elements =
+      for({_, s} <- all_slices(model), e <- s.produces, do: e) ++
+        for({_, e} <- contract_events(model), do: e)
+
+    for %Element{personal: [_ | _] = personal} = e <- elements,
+        {field, opts} <- personal,
+        do: {e, field, opts}
+  end
+
+  @doc """
+  The personal fields of every event the model produces or declares, by type:
+  `%{"UserRegistered" => [email: %{subject: :user_id, purpose: :account,
+  forgotten: "", unique: true}]}`. What the personal-data store layer keeps out of
+  the store (since 0.7.38).
+  """
+  def personal(%__MODULE__{} = model) do
+    model
+    |> personal_fields()
+    |> Enum.group_by(fn {e, _, _} -> e.name end, fn {_, field, opts} -> {field, opts} end)
+    |> Map.new(fn {type, fields} -> {type, Enum.uniq(fields)} end)
   end
 
   defp tag_drift(module, tags) do
@@ -1537,6 +1889,8 @@ defmodule Datumo.Model do
     code = for %Element{fields: f} = e <- elements, f != nil, into: %{}, do: {e.name, f}
     marks = for %Element{} = e <- elements, e.fields != nil, into: %{}, do: {e.name, e}
 
+    # Which fields are personal is the board's to say; whose and why are
+    # the model's, so only the names are compared.
     for(
       %Element{name: name, fields: fields} <- reference,
       fields != nil,
@@ -1545,15 +1899,28 @@ defmodule Datumo.Model do
       do:
         "#{name}: fields #{inspect(code[name])} in the model, #{inspect(fields)} in the reference"
     ) ++
-      for %Element{name: name} = r <- reference,
-          r.fields != nil,
+      for(
+        %Element{name: name} = r <- reference,
+        r.fields != nil,
+        Map.has_key?(marks, name),
+        key <- [:generated, :optional],
+        Enum.sort(Map.get(r, key) || []) != Enum.sort(Map.get(marks[name], key) || []),
+        do:
+          "#{name}: #{key} #{inspect(Map.get(marks[name], key) || [])} in the model, " <>
+            "#{inspect(Map.get(r, key) || [])} in the reference"
+      ) ++
+      for %Element{name: name, personal: personal} <- reference,
+          personal != nil,
           Map.has_key?(marks, name),
-          key <- [:generated, :optional],
-          Enum.sort(Map.get(r, key) || []) != Enum.sort(Map.get(marks[name], key) || []),
+          model = personal_names(marks[name].personal),
+          personal_names(personal) != model,
           do:
-            "#{name}: #{key} #{inspect(Map.get(marks[name], key) || [])} in the model, " <>
-              "#{inspect(Map.get(r, key) || [])} in the reference"
+            "#{name}: personal #{inspect(model)} in the model, " <>
+              "#{inspect(personal_names(personal))} in the reference"
   end
+
+  defp personal_names(personal),
+    do: personal |> List.wrap() |> Enum.map(&elem(&1, 0)) |> Enum.sort()
 
   defp same(_what, value, value), do: nil
 
@@ -1598,6 +1965,7 @@ defmodule Datumo.Model do
         %{"type" => r.type, "because" => to_string(r.because)}
       end
     )
+    |> put_some("purposes", Enum.map(model.purposes, &purpose_to_map/1))
   end
 
   defp slice_to_map(%Slice{} = s) do
@@ -1645,6 +2013,24 @@ defmodule Datumo.Model do
       |> put_known("fields", fields && Enum.map(fields, &field_to_map/1))
       |> put_some("generated", e.generated && Enum.map(e.generated, &to_string/1))
       |> put_some("optional", e.optional && Enum.map(e.optional, &to_string/1))
+      |> put_some("personal", e.personal && Enum.map(e.personal, &personal_to_map/1))
+
+  defp personal_to_map({field, opts}) do
+    %{
+      "field" => to_string(field),
+      "subject" => to_string(opts.subject),
+      "purpose" => to_string(opts.purpose),
+      "forgotten" => opts.forgotten
+    }
+    |> put_some("unique", if(opts.unique, do: true))
+  end
+
+  defp purpose_to_map(%Purpose{} = p) do
+    %{"name" => to_string(p.name)}
+    |> put_some("erase", p.erase && to_string(p.erase))
+    |> put_some("retain", p.retain && [elem(p.retain, 0), to_string(elem(p.retain, 1))])
+    |> put_some("from", p.from && to_string(p.from))
+  end
 
   defp field_to_map({name, type}), do: %{"name" => to_string(name), "type" => type_name(type)}
 
@@ -1683,7 +2069,7 @@ defmodule Datumo.Model do
   atoms; they aren't checked to exist.
   """
   def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
-    known!(map, ~w(datumo_model name produced_elsewhere retired chapters), "the model")
+    known!(map, ~w(datumo_model name produced_elsewhere retired chapters purposes), "the model")
     model = model_from_map(map)
 
     if version == 1 and fields?(model),
@@ -1703,6 +2089,27 @@ defmodule Datumo.Model do
     %__MODULE__{
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
+      purposes:
+        for p <- map["purposes"] || [] do
+          known!(p, ~w(name erase retain from), "a purpose")
+
+          %Purpose{
+            name: String.to_atom(p["name"]),
+            erase: p["erase"] && String.to_atom(p["erase"]),
+            retain:
+              case p["retain"] do
+                nil ->
+                  nil
+
+                [n, unit] when unit in ~w(days months years) ->
+                  {n, String.to_atom(unit)}
+
+                other ->
+                  raise ArgumentError, "a purpose's retain is [n, unit], not #{inspect(other)}"
+              end,
+            from: p["from"] && String.to_atom(p["from"])
+          }
+        end,
       retired:
         for r <- map["retired"] || [] do
           known!(r, ~w(type because), "a retired event")
@@ -1782,7 +2189,7 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module tags fields generated optional), "an element")
+    known!(map, ~w(name module tags fields generated optional personal), "an element")
     fields = map["fields"] && Enum.map(map["fields"], &field_from_map/1)
     marks = &(map[&1] && Enum.map(map[&1], fn name -> String.to_atom(name) end))
 
@@ -1792,8 +2199,21 @@ defmodule Datumo.Model do
       tags: map["tags"],
       fields: fields,
       generated: marks.("generated") || if(fields, do: []),
-      optional: marks.("optional") || if(fields, do: [])
+      optional: marks.("optional") || if(fields, do: []),
+      personal: map["personal"] && Enum.map(map["personal"], &personal_from_map/1)
     }
+  end
+
+  defp personal_from_map(map) do
+    known!(map, ~w(field subject purpose forgotten unique), "a personal field")
+
+    {String.to_atom(map["field"]),
+     %{
+       subject: String.to_atom(map["subject"]),
+       purpose: String.to_atom(map["purpose"]),
+       forgotten: Map.get(map, "forgotten", ""),
+       unique: map["unique"] == true
+     }}
   end
 
   defp field_from_map(map) do

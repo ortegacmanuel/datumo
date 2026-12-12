@@ -188,6 +188,61 @@ defmodule Datumo.GenChangeTest do
     assert message =~ "BookLent is frozen (deployed)"
   end
 
+  test "a personal field: in the model, its purpose and the event's derive", ctx do
+    model = change!(ctx, Change.add_fields(ctx, "BookLent", [email: :string], []))
+    ctx = %{ctx | model: model}
+
+    assert {:error, [message]} =
+             Change.set_personal(ctx, "BookLent", :email, subject: :loan_id, purpose: :account)
+
+    assert message =~ "the purpose :account isn't declared"
+
+    model =
+      change!(
+        ctx,
+        Change.set_personal(
+          ctx,
+          "BookLent",
+          :email,
+          [subject: :loan_id, purpose: :account, unique: true],
+          erase: :on_request
+        )
+      )
+
+    [lent] = slice!(model, "Lend book").produces
+
+    assert lent.personal == [
+             email: %{subject: :loan_id, purpose: :account, forgotten: "", unique: true}
+           ]
+
+    assert [%Model.Purpose{name: :account, erase: :on_request}] = model.purposes
+    assert Module.concat(Datumo.Event, lent.module).spec().personal == [:email]
+    assert Status.shape(slice!(model, "Lend book")) == []
+
+    assert File.read!(ctx.model_file) =~
+             "personal: [email: [subject: :loan_id, purpose: :account, unique: true]]"
+
+    # More fields keep the derive's personal list.
+    ctx = %{ctx | model: model}
+    model = change!(ctx, Change.add_fields(ctx, "BookLent", [note: :string], []))
+    [lent] = slice!(model, "Lend book").produces
+    assert Module.concat(Datumo.Event, lent.module).spec().personal == [:email]
+
+    ctx = %{ctx | model: model}
+
+    assert {:error, [message]} =
+             Change.set_personal(ctx, "BookLent", :book_id, subject: :loan_id, purpose: :account)
+
+    assert message =~ "a tag can't hold personal data"
+
+    frozen = %{ctx | frozen: MapSet.new(["BookLent"])}
+
+    assert {:error, [message]} =
+             Change.set_personal(frozen, "BookLent", :note, subject: :loan_id, purpose: :account)
+
+    assert message =~ "BookLent is frozen"
+  end
+
   test "fields the server fills: in the model, the `use` line and a generated/1 leaf", ctx do
     model =
       change!(

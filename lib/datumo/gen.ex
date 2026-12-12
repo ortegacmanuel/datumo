@@ -402,7 +402,7 @@ defmodule Datumo.Gen do
   @doc false
   def event_source(%{module: module, type: type, fields: fields} = event) do
     tags = Map.get(event, :tag_terms) || Map.get(event, :tags, [])
-    derive = if tags == [], do: "", else: ", tags: #{inspect(tags)}"
+    derive = Datumo.Gen.Edit.derive_opts(tags, Map.get(event, :personal, []))
 
     """
     defmodule #{module} do

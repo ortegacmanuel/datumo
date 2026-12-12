@@ -102,7 +102,8 @@ defmodule Datumo.Gen.Status do
                 type: e.name,
                 fields: e.fields,
                 tag_terms:
-                  Datumo.Event.Any.derive_tags(Module.concat(Datumo.Event, m).spec().paths)
+                  Datumo.Event.Any.derive_tags(Module.concat(Datumo.Event, m).spec().paths),
+                personal: e.personal |> List.wrap() |> Enum.map(&elem(&1, 0))
               })
             ),
           do: message

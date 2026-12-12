@@ -28,6 +28,43 @@ over: same module, same file. Different fields are refused: change the
 contract first. Without `--by` it's a type only (brainstormed), which a
 view can read by name but a scenario can't use until it has its module.
 
+## Personal data
+
+A field holding a person's data (a name, an email, a phone) is declared
+personal in the model, with whose it is and why it's kept:
+
+```elixir
+personal_purposes do
+  purpose :account, erase: :on_request
+  purpose :eudr, retain: {5, :years}
+end
+
+event Slices.Register.UserRegistered,
+  fields: [user_id: :string, name: :string, email: :string],
+  tags: [:user_id],
+  personal: [
+    name: [subject: :user_id, purpose: :account],
+    email: [subject: :user_id, purpose: :account, unique: true]
+  ]
+```
+
+Declare it with `mix datumo.gen.personal_field UserRegistered email
+--subject user_id --purpose account --unique`: the model's entry and the
+struct's `@derive {Datumo.Event, …, personal: [...]}` (which keeps the field
+out of `inspect/1`) together.
+
+- **Never tag a personal field.** A tag is indexed by every store and is
+  part of the frozen fact: an erased person's email would stay in it. Tag
+  the person's id (`:user_id`) instead; the model refuses a tag built from a
+  personal field.
+- **The subject is an id**, a field of the same event that isn't personal.
+- A field that isn't a string says what it reads as once erased
+  (`forgotten:`); a string reads as `""`. Folds and views must accept it.
+- **Don't log events or records whole** in a leaf: `inspect/1` of a struct
+  hides personal fields, a plain record map doesn't.
+- A deployed event can't be declared personal by the generator: its stored
+  records hold the value in the clear.
+
 ## Deployed events never change
 
 Once deployed, an event is frozen: its type, fields, tags and meaning stay as

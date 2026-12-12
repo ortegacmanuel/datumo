@@ -247,7 +247,8 @@ defmodule Datumo.Gen.Change do
         element.name,
         Enum.map(fields, &elem(&1, 0)),
         tags,
-        ctx.lwp
+        ctx.lwp,
+        Map.get(Module.concat(Datumo.Event, element.module).spec(), :personal, [])
       )
 
   defp element(ctx, name) do
@@ -290,6 +291,161 @@ defmodule Datumo.Gen.Change do
     if taken == [],
       do: :ok,
       else: {:error, "#{inspect(element.module)} has #{Enum.join(taken, ", ")} already"}
+  end
+
+  ## A personal field
+
+  @doc """
+  Declares `field` of the event `type` personal (since 0.7.38): `opts` are
+  its `subject:`, `purpose:` and, when given, `forgotten:` and `unique:`. In
+  the model's entry (`personal:`) and in the event's `@derive` (which keeps it
+  out of `inspect/1`). `rule` declares the purpose when the model hasn't yet
+  (`[erase: :on_request]`, `[retain: {5, :years}]`). Declared again, the field's
+  options are replaced. A frozen event refuses: its stored records hold the
+  value in the clear, which only the one-time copy changes.
+  """
+  def set_personal(ctx, type, field, opts, rule \\ nil) do
+    with {:ok, {title, element}} <- personal_event(ctx, type),
+         :ok <- personal_not_frozen(ctx, element),
+         :ok <- declared(element),
+         :ok <- personal_fits(element, field, opts),
+         {:ok, purpose_edit} <- purpose_edit(ctx, opts[:purpose], rule),
+         {:ok, file} <- Shape.source(element.module) do
+      personal =
+        Keyword.put(
+          Enum.map(element.personal || [], fn {f, o} -> {f, declared_opts(o)} end),
+          field,
+          opts
+        )
+
+      # In the order the fields are declared.
+      personal = for {f, _} <- element.fields, Keyword.has_key?(personal, f), do: {f, personal[f]}
+      last = element.module |> Module.split() |> List.last()
+      spec = Module.concat(Datumo.Event, element.module).spec()
+      file = Path.relative_to_cwd(file)
+
+      with {:ok, model} <-
+             Edit.set_event_option(
+               File.read!(ctx.model_file),
+               title,
+               last,
+               :personal,
+               personal_text(personal),
+               ctx.lwp
+             ),
+           {:ok, model} <- purpose_edit.(model),
+           {:ok, source} <-
+             Edit.set_derive(
+               File.read!(file),
+               element.module,
+               spec.type,
+               Datumo.Event.Any.derive_tags(spec.paths),
+               Keyword.keys(personal),
+               ctx.lwp
+             ) do
+        {:ok, [{:write, file, source}, {:write, ctx.model_file, model}]}
+      end
+    end
+    |> errors()
+  end
+
+  defp personal_not_frozen(ctx, %Element{name: type}) do
+    if MapSet.member?(ctx.frozen, type),
+      do:
+        {:error,
+         "#{type} is frozen (deployed): its records hold the value in the clear. " <>
+           "Declaring it personal goes with the one-time copy that moves those values out"},
+      else: :ok
+  end
+
+  defp personal_event(ctx, type) do
+    produced =
+      for {_, s} <- Model.slices(ctx.model),
+          %Element{name: ^type, module: m} = e when is_atom(m) and m != nil <- s.produces,
+          do: {s.name, e}
+
+    contract =
+      for {_, %Element{name: ^type, module: m} = e} <- Model.contract_events(ctx.model),
+          is_atom(m) and m != nil,
+          do: {nil, e}
+
+    case Enum.sort_by(produced ++ contract, fn {_, e} -> if e.fields, do: 0, else: 1 end) do
+      [first | _] -> {:ok, first}
+      [] -> {:error, "no event #{type} with a module in the model"}
+    end
+  end
+
+  defp personal_fits(element, field, opts) do
+    types = Map.new(element.fields)
+    type = types[field]
+    subject = opts[:subject]
+    others = for {f, _} <- element.personal || [], f != field, do: f
+
+    tag_sources =
+      for {_, [source | _]} <- Module.concat(Datumo.Event, element.module).spec().paths,
+          do: source
+
+    cond do
+      type == nil ->
+        {:error, "#{element.name} has no field #{field}"}
+
+      not Map.has_key?(types, subject) ->
+        {:error, "#{element.name} has no field #{subject} to be the subject"}
+
+      subject == field or subject in others ->
+        {:error, "the subject #{subject} is personal; a subject is an id"}
+
+      field in tag_sources ->
+        {:error,
+         "#{element.name} tags #{field}: a tag can't hold personal data. " <>
+           "A new event without that tag records it (the tags of an event don't change)"}
+
+      type != :string and not Keyword.has_key?(opts, :forgotten) ->
+        {:error, "#{field} is #{inspect(type)}: say what it reads as once erased (--forgotten)"}
+
+      opts[:unique] && type != :string ->
+        {:error, "only a :string field can be unique"}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp purpose_edit(ctx, purpose, rule) do
+    declared? = Enum.any?(ctx.model.purposes, &(&1.name == purpose))
+
+    cond do
+      declared? and rule != nil ->
+        {:error, "the purpose #{inspect(purpose)} is declared already; its rule is in the model"}
+
+      declared? ->
+        {:ok, &{:ok, &1}}
+
+      rule == nil ->
+        {:error,
+         "the purpose #{inspect(purpose)} isn't declared: say its rule " <>
+           "(--erase-on-request, or --retain 5:years)"}
+
+      true ->
+        text =
+          "purpose #{inspect(purpose)}, " <>
+            Enum.map_join(rule, ", ", fn {k, v} -> "#{k}: #{inspect(v)}" end)
+
+        {:ok, &Edit.add_purpose(&1, text, ctx.lwp)}
+    end
+  end
+
+  defp declared_opts(o) do
+    [subject: o.subject, purpose: o.purpose] ++
+      if(o.forgotten != "", do: [forgotten: o.forgotten], else: []) ++
+      if o.unique, do: [unique: true], else: []
+  end
+
+  defp personal_text(personal) do
+    "[" <>
+      Enum.map_join(personal, ", ", fn {f, o} ->
+        "#{f}: [" <> Enum.map_join(o, ", ", fn {k, v} -> "#{k}: #{inspect(v)}" end) <> "]"
+      end) <> "]"
   end
 
   ## An event a view reads

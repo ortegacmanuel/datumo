@@ -5,9 +5,11 @@ defmodule Datumo.Store do
   asks for a store, and `Datumo.Store.Fact` serves it.
 
   This behaviour is the seam that keeps the rest of Datumo, and every slice,
-  from naming the store. It is **unstable**: it exists so a second store can be
-  added if FACT ever reaches a limit, not as a plugin API. Its only other
-  implementation, `Datumo.Store.Memory`, keeps the seam honest and runs tests.
+  from naming the store. Since 0.7.38 its contract (below) is fixed and
+  tested: `Datumo.Store.Conformance` runs it against FACT and
+  `Datumo.Store.Memory`, and any other adapter (UmaDB, a Postgres store) is
+  one that passes the same tests. Layers over it (personal data, 0.7.39) are
+  written against the contract, never against FACT.
 
   A store is either a FACT database id (a string) or `{adapter, ref}`.
 
