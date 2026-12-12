@@ -353,15 +353,13 @@ defmodule Datumo.Gen.Status do
   `Datumo.NotWritten`, as messages.
   """
   def hooks(%Model{packs: packs}) do
-    for %Datumo.Pack.Use{hooks: module, module: pack} = use <- packs,
+    for %Datumo.Pack.Use{hooks: module, module: pack, retired: nil} = use <- packs,
         module != nil,
-        message <- hook_messages(pack, module),
+        message <- hook_messages(Datumo.Pack.hooks(pack, use.version), module),
         do: "pack #{use.name}: #{message}"
   end
 
-  defp hook_messages(pack, module) do
-    specs = pack.__datumo_pack__().hooks
-
+  defp hook_messages(specs, module) do
     if Code.ensure_loaded?(module) do
       missing =
         for {name, arity} <- specs,

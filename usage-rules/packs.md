@@ -40,8 +40,10 @@ hooks module. Change the line by hand after that: it is the app's.
   `Datumo.Pack.hook/3`; its settings are `Datumo.Pack.settings/1`.
 - Nothing inside the pack. Its deciders, read models and scenarios are the
   pack's code: don't copy or edit them. To change one, the pack's
-  maintainers release a new model version; or the app takes the slice over
-  (leaves it out with `except:` and builds its own).
+  maintainers release a new model version; or the app takes the slice over:
+  `mix datumo.pack.eject Datumo.Erasure "Request erasure"` copies its entry
+  into `model.ex` (its name kept) and its leaves into the app, and leaves
+  it out of the pack with `except:`. Its events stay the pack's.
 
 ## How the app and the pack talk
 
@@ -57,7 +59,23 @@ A pack never names an app's events or modules. The app:
 
 A new package release changes code only, never the model: the app's
 version stays until the app raises `version:` itself. A new model version
-may add slices or retire some; read the pack's notes before raising it.
+may add slices, retire some, or ask for another hook. Before raising it,
+`mix datumo.pack.diff Datumo.Erasure` lists what changes, and which slices
+the app took over that it must port by hand.
+
+To stop using a pack, `mix datumo.pack.remove Datumo.Erasure`: its line
+gets `retired: <today>`, its slices become tombstones, nothing of it runs,
+and the events it wrote stay readable. Keep the package as a dependency
+(the store holds its events); its hooks module can go.
+
+## Writing a pack
+
+A pack is a package with `use Datumo.Pack` and one model module per
+version. What it released doesn't change: commit `mix datumo.pack.lock`'s
+files (`priv/datumo/`) before each release, and run `mix
+datumo.pack.check` in its CI. A change to a released version's model or
+hooks is a new version (`{2, MyPack.Model.V2, hooks: [...]}` when it asks
+for another hook); a released event type never changes.
 
 ## Datumo's packs
 

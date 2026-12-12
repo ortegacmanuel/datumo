@@ -711,6 +711,7 @@ defmodule Datumo.Gen.Change do
         Keyword.get(opts, :version) || spec.versions |> Enum.map(&elem(&1, 0)) |> Enum.max()
 
       settings = Keyword.get(opts, :settings, [])
+      spec = %{spec | hooks: Datumo.Pack.hooks(spec, version)}
       last = pack |> Module.split() |> List.last()
       hooks = Keyword.get(opts, :hooks) || "#{ctx.namespace}.Packs.#{last}"
       known = Enum.map(spec.options, &elem(&1, 0))
@@ -722,7 +723,7 @@ defmodule Datumo.Gen.Change do
             do: name
 
       problems =
-        if(List.keymember?(spec.versions, version, 0),
+        if(Datumo.Pack.version_model(spec, version) != nil,
           do: [],
           else: [
             "#{inspect(pack)} has no model version #{inspect(version)}: #{inspect(Enum.map(spec.versions, &elem(&1, 0)))}"

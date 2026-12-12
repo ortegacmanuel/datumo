@@ -1,0 +1,626 @@
+{
+  "datumo_pack_lock": 1,
+  "namespace": "datumo.erasure",
+  "versions": {
+    "1": {
+      "chapters": [
+        {
+          "events": [],
+          "name": "Erasure",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purposes",
+                    "type": "array:string"
+                  },
+                  {
+                    "name": "received_on",
+                    "type": "date"
+                  },
+                  {
+                    "name": "requested_by",
+                    "type": "map"
+                  },
+                  {
+                    "name": "rules",
+                    "type": "array:map"
+                  }
+                ],
+                "generated": [
+                  "received_on",
+                  "requested_by",
+                  "rules"
+                ],
+                "name": "RequestErasure",
+                "optional": [
+                  "purposes"
+                ]
+              },
+              "name": "Request erasure",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "received_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "due_on",
+                      "type": "date"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureRequested",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                },
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "received_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "until",
+                      "type": "date"
+                    },
+                    {
+                      "name": "ground",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureDeferred",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "due_on",
+                    "type": "date"
+                  },
+                  {
+                    "name": "reason",
+                    "type": "string"
+                  }
+                ],
+                "name": "ExtendErasureDeadline"
+              },
+              "name": "Extend erasure deadline",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "due_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "reason",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureExtended",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purpose",
+                    "type": "string"
+                  },
+                  {
+                    "name": "ground",
+                    "type": "string"
+                  },
+                  {
+                    "name": "refused_on",
+                    "type": "date"
+                  }
+                ],
+                "generated": [
+                  "refused_on"
+                ],
+                "name": "RefuseErasure"
+              },
+              "name": "Refuse erasure",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "refused_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "ground",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureRefused",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "name": "Erasures to do",
+              "read_model": "Erasures to do",
+              "reads": [
+                "datumo.erasure.ErasureRequested",
+                "datumo.erasure.ErasureDeferred",
+                "datumo.erasure.ErasureExtended",
+                "datumo.erasure.ErasureRefused",
+                "datumo.erasure.ErasureCompleted"
+              ],
+              "type": "state_view"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purpose",
+                    "type": "string"
+                  },
+                  {
+                    "name": "completed_on",
+                    "type": "date"
+                  }
+                ],
+                "generated": [
+                  "completed_on"
+                ],
+                "name": "CompleteErasure"
+              },
+              "name": "Erase",
+              "processor": "Eraser",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "completed_on",
+                      "type": "date"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureCompleted",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "todo": "Erasures to do",
+              "type": "automation"
+            },
+            {
+              "name": "Erasure record",
+              "read_model": "Erasure record",
+              "reads": [
+                "datumo.erasure.ErasureRequested",
+                "datumo.erasure.ErasureDeferred",
+                "datumo.erasure.ErasureExtended",
+                "datumo.erasure.ErasureRefused",
+                "datumo.erasure.ErasureCompleted"
+              ],
+              "type": "state_view"
+            }
+          ]
+        }
+      ],
+      "hooks": [
+        [
+          "may_request?",
+          2
+        ],
+        [
+          "notify_recipients",
+          1
+        ]
+      ]
+    },
+    "2": {
+      "chapters": [
+        {
+          "events": [],
+          "name": "Erasure",
+          "slices": [
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purposes",
+                    "type": "array:string"
+                  },
+                  {
+                    "name": "received_on",
+                    "type": "date"
+                  },
+                  {
+                    "name": "requested_by",
+                    "type": "map"
+                  },
+                  {
+                    "name": "rules",
+                    "type": "array:map"
+                  }
+                ],
+                "generated": [
+                  "received_on",
+                  "requested_by",
+                  "rules"
+                ],
+                "name": "RequestErasure",
+                "optional": [
+                  "purposes"
+                ]
+              },
+              "name": "Request erasure",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "received_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "due_on",
+                      "type": "date"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureRequested",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                },
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "received_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "until",
+                      "type": "date"
+                    },
+                    {
+                      "name": "ground",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureDeferred",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "due_on",
+                    "type": "date"
+                  },
+                  {
+                    "name": "reason",
+                    "type": "string"
+                  }
+                ],
+                "name": "ExtendErasureDeadline"
+              },
+              "name": "Extend erasure deadline",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "due_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "reason",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureExtended",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purpose",
+                    "type": "string"
+                  },
+                  {
+                    "name": "ground",
+                    "type": "string"
+                  },
+                  {
+                    "name": "refused_on",
+                    "type": "date"
+                  }
+                ],
+                "generated": [
+                  "refused_on"
+                ],
+                "name": "RefuseErasure"
+              },
+              "name": "Refuse erasure",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "refused_on",
+                      "type": "date"
+                    },
+                    {
+                      "name": "ground",
+                      "type": "string"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureRefused",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "type": "state_change"
+            },
+            {
+              "name": "Restrictions to apply",
+              "read_model": "Restrictions to apply",
+              "reads": [
+                "datumo.erasure.ErasureDeferred",
+                "datumo.erasure.ErasureRestricted",
+                "datumo.erasure.ErasureRefused",
+                "datumo.erasure.ErasureCompleted"
+              ],
+              "type": "state_view"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purpose",
+                    "type": "string"
+                  },
+                  {
+                    "name": "restricted_on",
+                    "type": "date"
+                  }
+                ],
+                "generated": [
+                  "restricted_on"
+                ],
+                "name": "RecordRestriction"
+              },
+              "name": "Restrict",
+              "processor": "Restrictor",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "restricted_on",
+                      "type": "date"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureRestricted",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "todo": "Restrictions to apply",
+              "type": "automation"
+            },
+            {
+              "name": "Erasures to do",
+              "read_model": "Erasures to do",
+              "reads": [
+                "datumo.erasure.ErasureRequested",
+                "datumo.erasure.ErasureDeferred",
+                "datumo.erasure.ErasureExtended",
+                "datumo.erasure.ErasureRefused",
+                "datumo.erasure.ErasureCompleted"
+              ],
+              "type": "state_view"
+            },
+            {
+              "command": {
+                "fields": [
+                  {
+                    "name": "subject_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "purpose",
+                    "type": "string"
+                  },
+                  {
+                    "name": "completed_on",
+                    "type": "date"
+                  }
+                ],
+                "generated": [
+                  "completed_on"
+                ],
+                "name": "CompleteErasure"
+              },
+              "name": "Erase",
+              "processor": "Eraser",
+              "produces": [
+                {
+                  "fields": [
+                    {
+                      "name": "subject_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "purpose",
+                      "type": "string"
+                    },
+                    {
+                      "name": "completed_on",
+                      "type": "date"
+                    }
+                  ],
+                  "name": "datumo.erasure.ErasureCompleted",
+                  "tags": [
+                    "datumo.erasure.subject"
+                  ]
+                }
+              ],
+              "todo": "Erasures to do",
+              "type": "automation"
+            },
+            {
+              "name": "Erasure record",
+              "read_model": "Erasure record",
+              "reads": [
+                "datumo.erasure.ErasureRequested",
+                "datumo.erasure.ErasureDeferred",
+                "datumo.erasure.ErasureExtended",
+                "datumo.erasure.ErasureRefused",
+                "datumo.erasure.ErasureCompleted",
+                "datumo.erasure.ErasureRestricted"
+              ],
+              "type": "state_view"
+            }
+          ]
+        }
+      ],
+      "hooks": [
+        [
+          "may_request?",
+          2
+        ],
+        [
+          "notify_recipients",
+          1
+        ]
+      ]
+    }
+  }
+}

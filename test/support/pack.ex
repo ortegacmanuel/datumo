@@ -239,3 +239,86 @@ defmodule Datumo.PackTest.Model do
     end
   end
 end
+
+# Releases of the test pack, for the pack lock: one that changed a released
+# version, one that dropped one, one that changed a released event, and one
+# whose new version asks for another hook.
+defmodule Datumo.TestPack.Events.ThingRequestedWider do
+  @moduledoc false
+  @derive {Datumo.Event,
+           type: "datumo.testpack.ThingRequested",
+           tags: ["datumo.testpack.subject": [:subject_id]]}
+  defstruct [:subject_id, :note, :priority]
+end
+
+defmodule Datumo.TestPack.Model.Wider do
+  @moduledoc false
+  use Datumo.Model, name: "Test pack"
+
+  alias Datumo.TestPack, as: P
+
+  chapter "Things" do
+    state_change "Request thing" do
+      command P.RequestThing, fields: [subject_id: :string, note: :string]
+      decider P.RequestDecider
+
+      event P.Events.ThingRequestedWider,
+        fields: [subject_id: :string, note: :string, priority: :string],
+        tags: ["datumo.testpack.subject": [:subject_id]]
+    end
+  end
+end
+
+defmodule Datumo.TestPack.ChangedV1 do
+  @moduledoc false
+  use Datumo.Pack,
+    namespace: "datumo.testpack",
+    versions: [{1, Datumo.TestPack.Model.V2}, {2, Datumo.TestPack.Model.V2}],
+    hooks: [allowed?: 1]
+end
+
+defmodule Datumo.TestPack.DroppedV1 do
+  @moduledoc false
+  use Datumo.Pack,
+    namespace: "datumo.testpack",
+    versions: [{2, Datumo.TestPack.Model.V2}],
+    hooks: [allowed?: 1]
+end
+
+defmodule Datumo.TestPack.WiderEvent do
+  @moduledoc false
+  use Datumo.Pack,
+    namespace: "datumo.testpack",
+    versions: [
+      {1, Datumo.TestPack.Model.V1},
+      {2, Datumo.TestPack.Model.V2},
+      {3, Datumo.TestPack.Model.Wider}
+    ],
+    hooks: [allowed?: 1]
+end
+
+defmodule Datumo.TestPack.NewHook do
+  @moduledoc false
+  use Datumo.Pack,
+    namespace: "datumo.testpack",
+    versions: [
+      {1, Datumo.TestPack.Model.V1},
+      {2, Datumo.TestPack.Model.V2},
+      {3, Datumo.TestPack.Model.V2, hooks: [allowed?: 1, notify: 1]}
+    ],
+    hooks: [allowed?: 1]
+end
+
+defmodule Datumo.PackTest.RemovedModel do
+  @moduledoc false
+  use Datumo.Model, name: "Host without the pack"
+
+  pack Datumo.TestPack, version: 1, subject: :member_id, retired: ~D[2026-12-12]
+
+  chapter "Host" do
+    state_view "Host things" do
+      read_model Datumo.PackTest.HostThings
+      reads Datumo.TestPack.Events.ThingRequested
+    end
+  end
+end

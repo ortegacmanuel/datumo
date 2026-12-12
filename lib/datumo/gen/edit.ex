@@ -600,6 +600,72 @@ defmodule Datumo.Gen.Edit do
     )
   end
 
+  @doc """
+  The model with the options of its `pack` line for `pack` changed: `fun`
+  gets them as `[{key, node}]` and returns them changed (`{:ok, list}` or
+  `{:error, message}`). A new value is a node: `quoted("~D[2026-12-12]")`.
+  """
+  def update_pack(source, pack, fun, lwp \\ []) do
+    edit(
+      source,
+      fn
+        {:defmodule, _, [{:__aliases__, _, parts} | _]} = ast ->
+          update_module(ast, Module.concat(parts), fn list ->
+            case Enum.find_index(list, &pack_line?(&1, pack)) do
+              nil ->
+                {:error, "the model doesn't bring in #{inspect(pack)}"}
+
+              i ->
+                {:pack, meta, [name | rest]} = Enum.at(list, i)
+                opts = for {k, v} <- List.flatten(rest), do: {lit(k), v}
+
+                with {:ok, opts} <- fun.(opts) do
+                  keyword =
+                    for {k, v} <- opts, do: {{:__block__, [format: :keyword], [k]}, v}
+
+                  {:ok, List.replace_at(list, i, {:pack, meta, [name, keyword]})}
+                end
+            end
+          end)
+
+        _ ->
+          {:error, "the model's source isn't one `defmodule`"}
+      end,
+      lwp
+    )
+  end
+
+  @doc "The `pack` line's options for `pack`, as `[{key, node}]`; `nil` without one."
+  def pack_options(source, pack) do
+    with {:ok, ast, _} <- parse(source) do
+      {_, found} =
+        Macro.prewalk(ast, nil, fn
+          {:pack, _, [{:__aliases__, _, parts} | rest]} = node, nil ->
+            if Module.concat(parts) == pack,
+              do: {node, for({k, v} <- List.flatten(rest), do: {lit(k), v})},
+              else: {node, nil}
+
+          node, acc ->
+            {node, acc}
+        end)
+
+      found
+    else
+      _ -> nil
+    end
+  end
+
+  @doc "A node as plain Elixir data (literals, lists, keywords, dates)."
+  def plain(node) do
+    node
+    |> Macro.prewalk(fn
+      {:__block__, _, [value]} -> value
+      other -> other
+    end)
+    |> Code.eval_quoted()
+    |> elem(0)
+  end
+
   defp pack_line?({:pack, _, [{:__aliases__, _, parts} | _]}, pack),
     do: Module.concat(parts) == pack
 

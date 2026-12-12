@@ -45,6 +45,8 @@ jobs:
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
       - run: mix format --check-formatted
+      # Released model versions and event types don't change.
+      - run: mix datumo.pack.check
       - run: mix test
 
   # A new app on a clean machine, for each of datumo.new's shapes: it

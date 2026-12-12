@@ -59,7 +59,10 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
         settings: settings,
         hooks: opts[:hooks]
       ),
-      checklist(spec)
+      checklist(%{
+        spec
+        | hooks: Datumo.Pack.hooks(spec, opts[:version] || Enum.max(Datumo.Pack.versions(spec)))
+      })
     )
   end
 

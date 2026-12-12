@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.44 (2026-12-12)
+
+Living with a pack: what a new version changes, taking a slice over,
+removing it, and holding a pack's releases still.
+
+- `mix datumo.pack.diff Pack [--to N]`: the slices a newer model version
+  adds, removes or changes, the hooks it asks for, and the slices the app
+  took over that it must port by hand.
+- `mix datumo.pack.eject Pack "Slice"`: the slice becomes the app's. Its
+  entry joins `model.ex` with its name kept (nothing served or stored
+  changes), its `access:` moves with it, its leaves are copied into the
+  app (`<App>.<Pack>.…`), and the `pack` line gets it in `except:`. Its
+  events stay the pack's. It names the copied calls to the pack.
+- `mix datumo.pack.remove Pack`: the `pack` line gets `retired: <date>`.
+  Its slices become tombstones, nothing of it runs, no hook is asked for,
+  and the app's views of its events still check and read.
+- For pack authors: `mix datumo.pack.lock` writes `priv/datumo/` (each
+  released model version as apps see it, and its event types, as
+  `Datumo.Freeze` does); `mix datumo.pack.check` fails when one changed or
+  is gone. `datumo_erasure`'s CI runs it.
+- A model version may ask for its own hooks: `{2, Model.V2, hooks: [...]}`.
+  An app on an older version isn't asked for them.
+- `datumo_new` 0.7.44: depends on Datumo 0.7.44.
+
 ## 0.7.43 (2026-12-12)
 
 Restricted personal data: kept, but read only for its purpose.

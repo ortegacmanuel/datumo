@@ -31,13 +31,17 @@ defmodule Datumo.Pack do
       `datumo.erasure.subject:u1`. The app's queries never match the pack's
       events by accident, nor the pack's the app's.
     * `versions:` the model versions this release provides, each with its
-      model module. A release adds versions; it never drops one an app may
-      be on, and never changes a type an app may have deployed.
+      model module (`{2, MyPack.Model.V2}`, or `{2, MyPack.Model.V2, hooks:
+      [...]}` when the version asks for other hooks). A release adds
+      versions; it never drops one an app may be on, and never changes a
+      type an app may have deployed: `mix datumo.pack.lock` and `mix
+      datumo.pack.check` hold it to that.
     * `options:` the settings an app may give on its `pack` line: a type
       (`:atom`, `:integer`, `:string`, `:boolean`), or `{type, default}`.
     * `hooks:` the functions the app writes (name and arity), in the module
       its `pack` line names (`hooks:`); `mix datumo.pack.install` writes them
-      as unwritten leaves. The pack calls them with `hook/3`.
+      as unwritten leaves. The pack calls them with `hook/3`. A version may
+      ask for others (above).
 
   ## In the app
 
@@ -48,7 +52,9 @@ defmodule Datumo.Pack do
   the chapter (`chapter:`), slices, commands and events; stored names never
   change. `access:` serves a pack slice like an app's (without, it isn't
   served). `except:` leaves pack slices out: ones the app doesn't use, or
-  has taken over as its own.
+  has taken over as its own (`mix datumo.pack.eject`). `retired: ~D[…]`
+  removes the pack (`mix datumo.pack.remove`): its slices stay as
+  tombstones, so its events stay readable, and nothing of it runs.
 
   The rule that keeps the two apart: **a pack never names an app's events or
   modules**. The app reads the pack's events and sends its commands; what
@@ -69,25 +75,33 @@ defmodule Datumo.Pack do
     A pack as one app's model uses it: its namespace and module, the model
     version, the app's hooks module and settings, and the slices left out.
     """
-    defstruct name: nil, module: nil, version: nil, hooks: nil, settings: %{}, except: []
+    defstruct name: nil,
+              module: nil,
+              version: nil,
+              hooks: nil,
+              settings: %{},
+              except: [],
+              retired: nil
+
     @type t :: %__MODULE__{}
   end
 
   defmacro __using__(opts) do
     quote bind_quoted: [opts: opts] do
+      @datumo_pack_opts opts
       @doc false
       def __datumo_pack__,
         do: %Datumo.Pack.Spec{
           module: __MODULE__,
-          namespace: Keyword.fetch!(unquote(opts), :namespace),
-          versions: Keyword.fetch!(unquote(opts), :versions),
-          options: Keyword.get(unquote(opts), :options, []),
-          hooks: Keyword.get(unquote(opts), :hooks, [])
+          namespace: Keyword.fetch!(@datumo_pack_opts, :namespace),
+          versions: Keyword.fetch!(@datumo_pack_opts, :versions),
+          options: Keyword.get(@datumo_pack_opts, :options, []),
+          hooks: Keyword.get(@datumo_pack_opts, :hooks, [])
         }
     end
   end
 
-  @known [:version, :hooks, :labels, :access, :except]
+  @known [:version, :hooks, :labels, :access, :except, :retired]
 
   @doc false
   # The pack's chapters as the app uses them, its `Use`, and the problems:
@@ -101,7 +115,7 @@ defmodule Datumo.Pack do
       say = fn message -> "pack #{spec.namespace}: #{message}" end
       version = Keyword.get(opts, :version)
 
-      case List.keyfind(spec.versions, version, 0) do
+      case version_model(spec, version) do
         nil ->
           {[], nil,
            [
@@ -110,7 +124,7 @@ defmodule Datumo.Pack do
              )
            ]}
 
-        {^version, model_module} ->
+        model_module ->
           expand(spec, model_module.__datumo_model__(), version, opts, say)
       end
     else
@@ -126,7 +140,16 @@ defmodule Datumo.Pack do
     access = Map.new(Keyword.get(opts, :access, []), fn {k, v} -> {to_string(k), v} end)
     except = opts |> Keyword.get(:except, []) |> Enum.map(&to_string/1)
     {settings, setting_problems} = settings(spec.options, opts)
-    hook_problems = hooks(spec.hooks, Keyword.get(opts, :hooks))
+    retired = Keyword.get(opts, :retired)
+
+    # A retired pack runs nothing: its hooks may be gone.
+    hook_problems =
+      if retired, do: [], else: hook_problems(hooks(spec, version), Keyword.get(opts, :hooks))
+
+    retired_problems =
+      if retired == nil or is_struct(retired, Date),
+        do: [],
+        else: [say.("`retired:` is the date it was removed (~D[…]), not #{inspect(retired)}")]
 
     labelled =
       ["chapter" | names] ++
@@ -143,6 +166,7 @@ defmodule Datumo.Pack do
       Enum.map(Keyword.keys(opts) -- (@known ++ option_names), &say.("unknown option `#{&1}:`")) ++
         setting_problems ++
         hook_problems ++
+        retired_problems ++
         for(
           n <- except,
           n not in names,
@@ -185,6 +209,7 @@ defmodule Datumo.Pack do
                     command: label(s.command, labels, ns),
                     produces: Enum.map(s.produces, &label(&1, labels, ns))
                 }
+                |> retire(retired)
               end
         }
       end
@@ -195,7 +220,8 @@ defmodule Datumo.Pack do
       version: version,
       hooks: Keyword.get(opts, :hooks),
       settings: settings,
-      except: except
+      except: except,
+      retired: if(is_struct(retired, Date), do: retired)
     }
 
     {chapters, use, problems}
@@ -206,6 +232,49 @@ defmodule Datumo.Pack do
   defp named(nil, _ns), do: nil
   defp named(%Element{name: name} = e, ns) when is_binary(name), do: %{e | name: "#{ns}/#{name}"}
   defp named(e, _ns), do: e
+
+  # Removed from the app: every slice a tombstone, its events still readable.
+  defp retire(slice, %Date{} = date) do
+    if slice.status == :retired,
+      do: slice,
+      else: %{slice | status: :retired, since: date, sunset: nil, access: nil}
+  end
+
+  defp retire(slice, _retired), do: slice
+
+  @doc """
+  The model module of `version` of a pack (its spec or module); `nil` when
+  it has none.
+  """
+  def version_model(%Spec{versions: versions}, version) do
+    case Enum.find(versions, &(elem(&1, 0) == version)) do
+      nil -> nil
+      found -> elem(found, 1)
+    end
+  end
+
+  def version_model(pack, version) when is_atom(pack),
+    do: version_model(pack.__datumo_pack__(), version)
+
+  @doc """
+  The hooks `version` of a pack asks the app for: the version's own
+  (`{2, Model.V2, hooks: [...]}`), or the pack's `hooks:`. A new hook is a
+  new model version: an app on an older one isn't asked for it.
+  """
+  def hooks(%Spec{} = spec, version) do
+    case Enum.find(spec.versions, &(elem(&1, 0) == version)) do
+      {_, _, opts} -> Keyword.get(opts, :hooks, spec.hooks)
+      _ -> spec.hooks
+    end
+  end
+
+  def hooks(pack, version) when is_atom(pack), do: hooks(pack.__datumo_pack__(), version)
+
+  @doc "The model versions a pack provides, in order."
+  def versions(pack) do
+    spec = if is_atom(pack), do: pack.__datumo_pack__(), else: pack
+    spec.versions |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+  end
 
   defp atom_access(nil), do: nil
   defp atom_access(access) when is_atom(access), do: access
@@ -269,12 +338,12 @@ defmodule Datumo.Pack do
   defp type?(:boolean, v), do: is_boolean(v)
   defp type?(_type, _v), do: true
 
-  defp hooks([], nil), do: []
+  defp hook_problems([], nil), do: []
 
-  defp hooks([_ | _], nil),
+  defp hook_problems([_ | _], nil),
     do: ["`hooks:` names the module with its hooks (mix datumo.pack.install writes it)"]
 
-  defp hooks(specs, module) do
+  defp hook_problems(specs, module) do
     case Code.ensure_compiled(module) do
       {:module, _} ->
         missing =
@@ -357,7 +426,7 @@ defmodule Datumo.Pack do
   # The pack's own checks of the app's model (`problems/2` in the pack
   # module, optional), for `mix datumo.check`.
   def problems(%Model{} = model) do
-    for %Use{module: pack} = use <- model.packs,
+    for %Use{module: pack, retired: nil} = use <- model.packs,
         Code.ensure_loaded?(pack),
         function_exported?(pack, :problems, 2),
         message <- pack.problems(model, use),

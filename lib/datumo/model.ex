@@ -1021,8 +1021,10 @@ defmodule Datumo.Model do
     types = Enum.map(retired, & &1.type)
     accounted = MapSet.new(Map.keys(producers) ++ types)
 
+    # A removed pack's events are the pack's to account for.
     unaccounted =
       for {chapter, s} <- tombstones(model),
+          s.pack == nil,
           e <- s.produces,
           not MapSet.member?(accounted, e.name),
           uniq: true,
@@ -1832,10 +1834,12 @@ defmodule Datumo.Model do
 
     produced =
       MapSet.new(
+        # A removed pack's events stay in the store: readable.
         for({_, s} <- slices, e <- s.produces, do: e.name) ++
           model.produced_elsewhere ++
           Enum.map(model.retired, & &1.type) ++
-          for({_, e} <- contract_events(model), do: e.name)
+          for({_, e} <- contract_events(model), do: e.name) ++
+          for({_, %Slice{pack: %{}} = s} <- tombstones(model), e <- s.produces, do: e.name)
       )
 
     views = for {_, %Slice{type: :state_view} = s} <- slices, s.read_model, do: s.read_model.name

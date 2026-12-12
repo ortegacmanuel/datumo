@@ -1,0 +1,87 @@
+{
+  "datumo_events_lock": 1,
+  "events": {
+    "datumo.erasure.ErasureCompleted": {
+      "fields": [
+        "completed_on",
+        "purpose",
+        "subject_id"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    },
+    "datumo.erasure.ErasureDeferred": {
+      "fields": [
+        "ground",
+        "purpose",
+        "received_on",
+        "subject_id",
+        "until"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    },
+    "datumo.erasure.ErasureExtended": {
+      "fields": [
+        "due_on",
+        "reason",
+        "subject_id"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    },
+    "datumo.erasure.ErasureRefused": {
+      "fields": [
+        "ground",
+        "purpose",
+        "refused_on",
+        "subject_id"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    },
+    "datumo.erasure.ErasureRequested": {
+      "fields": [
+        "due_on",
+        "purpose",
+        "received_on",
+        "subject_id"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    },
+    "datumo.erasure.ErasureRestricted": {
+      "fields": [
+        "purpose",
+        "restricted_on",
+        "subject_id"
+      ],
+      "frozen": "2026-12-12",
+      "tags": {
+        "datumo.erasure.subject": [
+          "subject_id"
+        ]
+      }
+    }
+  }
+}
