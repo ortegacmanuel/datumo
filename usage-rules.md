@@ -12,6 +12,7 @@ in `deps/datumo/usage-rules/`:
 - `scenarios.md`: writing a slice's scenarios.
 - `generators.md`: every `mix datumo.*` task that changes the model.
 - `events.md`: deployed events never change; how to evolve them.
+- `packs.md`: a capability brought in by one `pack` line; its hooks.
 
 ## Who writes what
 
@@ -20,6 +21,7 @@ in `deps/datumo/usage-rules/`:
 | `model.ex`, the command and event modules, `@derive`, the slice's files | the generators (`mix datumo.gen.*`, `datumo.deprecate`, `datumo.retire`) |
 | `scenarios.ex` (the spec) | a person, or you only when asked |
 | the leaves: the bodies that raise `Datumo.NotWritten` | you |
+| a pack's hooks module, after `mix datumo.pack.install` | you |
 
 A slice's leaves are the functions of its decider, its read model or its
 processor, plus a command's `changeset/2` or `generated/1` when it has them.

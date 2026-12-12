@@ -52,6 +52,7 @@ defmodule Datumo.App do
   @impl true
   def init(opts) do
     model = Keyword.fetch!(opts, :model)
+    :ok = Datumo.Pack.register(model)
     inner = Keyword.fetch!(opts, :store)
     personal = Keyword.get(opts, :personal)
 

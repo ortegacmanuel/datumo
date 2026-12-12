@@ -1,0 +1,60 @@
+# Datumo packs
+
+A pack is a whole capability (erasure, authentication, …) brought into an
+app's model through one line. Its chapters, slices, events and scenarios
+live in its package; the app's `model.ex` says which pack, at which model
+version, with which settings:
+
+```elixir
+pack Datumo.TestPack,
+  version: 1,
+  hooks: Library.Packs.TestPack,
+  subject: :member_id,
+  labels: [chapter: "Cosas", "Request thing": "Pedir cosa"],
+  access: ["Request thing": :member],
+  except: []
+```
+
+`mix datumo.pack.install <Pack> --set name=value` writes the line and the
+hooks module. Change the line by hand after that: it is the app's.
+
+## What you see
+
+- The pack's slices are in the model as `<namespace>/<name>`
+  (`datumo.testpack/Request thing`), with `pack` and `label`. The IDE, the
+  JSON model, the transports and `mix datumo.check` see them like the
+  app's own.
+- Its event types and tags start with its namespace
+  (`datumo.testpack.ThingRequested`, `datumo.testpack.subject:s1`). Its
+  events never collide with the app's.
+- `labels:` names it in the app's language: the chapter (`chapter:`),
+  slices, commands and events. The stored names don't change.
+- `access:` serves a pack slice; without it the slice isn't served.
+- `except:` leaves pack slices out.
+
+## What you write
+
+- The hooks: the functions in the hooks module that raise
+  `Datumo.NotWritten`. They are leaves, like a decider's. `mix
+  datumo.check` names the ones left. The pack calls them with
+  `Datumo.Pack.hook/3`; its settings are `Datumo.Pack.settings/1`.
+- Nothing inside the pack. Its deciders, read models and scenarios are the
+  pack's code: don't copy or edit them. To change one, the pack's
+  maintainers release a new model version; or the app takes the slice over
+  (leaves it out with `except:` and builds its own).
+
+## How the app and the pack talk
+
+A pack never names an app's events or modules. The app:
+
+- reads the pack's events from its own views and automations, by type
+  (`reads "datumo.testpack.ThingRequested"` or the event's module);
+- sends the pack's commands, from its UI or its automations;
+- gives the pack what it needs from the app through the hooks, or as
+  command data.
+
+## Updates
+
+A new package release changes code only, never the model: the app's
+version stays until the app raises `version:` itself. A new model version
+may add slices or retire some; read the pack's notes before raising it.

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.41 (2026-12-12)
+
+Packs: a whole capability brought into an app's model by one line. Nothing
+changes for an app that uses none.
+
+- `use Datumo.Pack` declares a pack: its `namespace:` (`owner.pack`), its
+  model `versions:` (each a model module, `use Datumo.Model`), the
+  `options:` an app may set, and the `hooks:` the app writes.
+- `pack Mod, version:, hooks:, labels:, access:, except:, <settings>` in
+  the app's model: the pack's chapters join the model when it compiles,
+  its slices named `<namespace>/<name>` and marked with `pack` and the
+  app's `label`. The line is checked: the version, the settings and their
+  types, the hooks module and its functions, what `labels:`, `access:`
+  and `except:` name, and one namespace per pack.
+- A pack's event types and tags must start with its namespace.
+- `Datumo.App` registers the packs: `Datumo.Pack.settings/1`,
+  `Datumo.Pack.hook/3`.
+- `mix datumo.check` names the hooks still raising `Datumo.NotWritten`; a
+  pack's slices aren't shape-checked in the app (they're the pack's code)
+  and `datumo.validate` doesn't ask the board for them.
+- The JSON model carries `packs`, and each pack chapter, slice and element
+  its `pack` mark and `label`.
+- `mix datumo.pack.install Pack --set name=value [--version N] [--hooks M]`
+  writes the `pack` line and a hooks module with each hook unwritten, and
+  prints what's left to do.
+- `Datumo.Store.Conformance` checks dotted (namespaced) types and tags.
+- `usage-rules/packs.md`.
+- The erasure chapter is the first pack, `datumo_erasure`, in 0.7.42.
+- `datumo_new` 0.7.41: depends on Datumo 0.7.41.
+
 ## 0.7.40 (2026-12-12)
 
 Personal values kept out of the events. Nothing changes for an app that

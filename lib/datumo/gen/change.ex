@@ -695,6 +695,92 @@ defmodule Datumo.Gen.Change do
   defp fields(fields),
     do: "[#{Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end)}]"
 
+  @doc """
+  Brings a pack (`Datumo.Pack`) into the model: its `pack` line in the
+  model, and a hooks module (next to the model, in `packs/`) with each hook
+  an unwritten leaf. `opts`: `version:` (default: the pack's latest),
+  `settings:` (its options, typed), `hooks:` (the module's name, default
+  `<Namespace>.Packs.<Pack>`). A hooks file already there is kept.
+  """
+  def install_pack(ctx, pack, opts \\ []) do
+    with {:module, _} <- Code.ensure_loaded(pack),
+         true <- function_exported?(pack, :__datumo_pack__, 0) do
+      spec = pack.__datumo_pack__()
+
+      version =
+        Keyword.get(opts, :version) || spec.versions |> Enum.map(&elem(&1, 0)) |> Enum.max()
+
+      settings = Keyword.get(opts, :settings, [])
+      last = pack |> Module.split() |> List.last()
+      hooks = Keyword.get(opts, :hooks) || "#{ctx.namespace}.Packs.#{last}"
+      known = Enum.map(spec.options, &elem(&1, 0))
+
+      required =
+        for {name, type} <- spec.options,
+            not is_tuple(type),
+            not Keyword.has_key?(settings, name),
+            do: name
+
+      problems =
+        if(List.keymember?(spec.versions, version, 0),
+          do: [],
+          else: [
+            "#{inspect(pack)} has no model version #{inspect(version)}: #{inspect(Enum.map(spec.versions, &elem(&1, 0)))}"
+          ]
+        ) ++
+          for(n <- Keyword.keys(settings) -- known, do: "#{inspect(pack)} has no option #{n}") ++
+          for(n <- required, do: "#{inspect(pack)} needs the option #{n} (--set #{n}=…)")
+
+      line =
+        "pack #{inspect(pack)}, version: #{version}" <>
+          if(spec.hooks != [], do: ", hooks: #{hooks}", else: "") <>
+          Enum.map_join(settings, "", fn {k, v} -> ", #{k}: #{inspect(v)}" end)
+
+      hooks_file =
+        Path.join([
+          Path.dirname(ctx.model_file),
+          "packs",
+          Macro.underscore(last) <> ".ex"
+        ])
+
+      with [] <- problems,
+           {:ok, model} <- Edit.add_pack(File.read!(ctx.model_file), pack, line, ctx.lwp) do
+        hooks_op =
+          if spec.hooks != [] and not File.exists?(hooks_file),
+            do: [{:write, hooks_file, hooks_source(hooks, spec)}],
+            else: []
+
+        {:ok, hooks_op ++ [{:write, ctx.model_file, model}]}
+      else
+        [_ | _] = problems -> {:error, problems}
+        {:error, message} -> {:error, [message]}
+      end
+    else
+      _ -> {:error, ["#{inspect(pack)} isn't a pack (use Datumo.Pack)"]}
+    end
+  end
+
+  defp hooks_source(module, spec) do
+    clauses =
+      Enum.map_join(spec.hooks, "\n\n", fn {name, arity} ->
+        args = Enum.map_join(1..arity//1, ", ", &"_arg#{&1}")
+
+        "def #{name}(#{args}),\n do: raise(Datumo.NotWritten, \"#{name}/#{arity}\")"
+      end)
+
+    """
+    defmodule #{module} do
+      @moduledoc \"\"\"
+      The app's hooks for the pack #{spec.namespace} (`#{inspect(spec.module)}`):
+      what the pack asks of this app. Each is a leaf to write; `mix
+      datumo.check` names the ones still raising `Datumo.NotWritten`.
+      \"\"\"
+
+    #{clauses}
+    end
+    """
+  end
+
   defp errors({:error, message}) when is_binary(message), do: {:error, [message]}
   defp errors(other), do: other
 end

@@ -122,14 +122,20 @@ defmodule Datumo.Model do
   `:reference_model` rule compare the code with that reference.
   """
 
-  defstruct name: nil, chapters: [], produced_elsewhere: [], retired: [], purposes: []
+  defstruct name: nil,
+            chapters: [],
+            produced_elsewhere: [],
+            retired: [],
+            purposes: [],
+            packs: []
 
   @type t :: %__MODULE__{
           name: String.t(),
           chapters: [Datumo.Model.Chapter.t()],
           produced_elsewhere: [String.t()],
           retired: [Datumo.Model.Retirement.t()],
-          purposes: [Datumo.Model.Purpose.t()]
+          purposes: [Datumo.Model.Purpose.t()],
+          packs: [Datumo.Pack.Use.t()]
         }
 
   defmodule Purpose do
@@ -166,9 +172,11 @@ defmodule Datumo.Model do
     @moduledoc """
     A chapter of the model: a name, its slices in order, and its `events`: the
     events of the contract no slice produces yet (`Datumo.Model.event/2` in a
-    chapter), as `Datumo.Model.Element`s, `module` `nil` for a type only.
+    chapter), as `Datumo.Model.Element`s, `module` `nil` for a type only. A
+    pack's chapter (`Datumo.Pack`) carries `pack` (`%{name:, version:}`) and
+    the app's `label`.
     """
-    defstruct name: nil, slices: [], events: []
+    defstruct name: nil, slices: [], events: [], pack: nil, label: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -187,9 +195,11 @@ defmodule Datumo.Model do
     command with fields also carries which the server fills (`generated`) and
     which may be left out (`optional`), `[]` when none. An event with fields
     may carry its `personal` fields (`[{field, %{subject:, purpose:, forgotten:,
-    unique:}}]`, in order); `nil` when it has none.
+    unique:}}]`, in order); `nil` when it has none. A pack's element may carry
+    the app's `label`.
     """
     defstruct name: nil,
+              label: nil,
               module: nil,
               tags: nil,
               fields: nil,
@@ -213,9 +223,13 @@ defmodule Datumo.Model do
     One slice. `type` is `:state_change`, `:state_view` or `:automation`; the
     other fields are filled as the kind needs (`nil` / `[]` otherwise).
     `status` is `nil` (live), `:deprecated` or `:retired` (a tombstone, see
-    `Datumo.Model.status/2`), with its `since` and `sunset` dates.
+    `Datumo.Model.status/2`), with its `since` and `sunset` dates. A pack's
+    slice (`Datumo.Pack`) carries `pack` (`%{name:, version:}`) and the app's
+    `label`.
     """
     defstruct name: nil,
+              label: nil,
+              pack: nil,
               type: nil,
               command: nil,
               decider: nil,
@@ -297,6 +311,8 @@ defmodule Datumo.Model do
     retired: 2,
     personal_purposes: 1,
     purpose: 2,
+    pack: 1,
+    pack: 2,
     # Datumo.Model.Scenarios
     scenario: 2,
     scenario: 3,
@@ -396,7 +412,9 @@ defmodule Datumo.Model do
           produced_elsewhere: 1,
           retired: 2,
           personal_purposes: 1,
-          purpose: 2
+          purpose: 2,
+          pack: 1,
+          pack: 2
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
@@ -407,6 +425,7 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_retired, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_purposes, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_packs, accumulate: true)
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -671,6 +690,21 @@ defmodule Datumo.Model do
     end
   end
 
+  @doc """
+  A pack (`Datumo.Pack`) in the app's model: its chapters join the model,
+  with the app's settings, `hooks:`, `labels:`, `access:` and `except:`.
+
+      pack Datumo.Erasure, version: 1, hooks: Namu.Packs.Erasure, subject: :usuario_id
+  """
+  defmacro pack(module, opts \\ []) do
+    quote do
+      if @datumo_chapter,
+        do: raise(ArgumentError, "pack #{inspect(unquote(module))} inside a chapter")
+
+      @datumo_packs {unquote(module), unquote(opts)}
+    end
+  end
+
   @doc "A purpose, inside `personal_purposes`."
   defmacro purpose(name, opts) do
     quote do
@@ -706,14 +740,18 @@ defmodule Datumo.Model do
     elsewhere = Module.get_attribute(env.module, :datumo_produced_elsewhere)
     retired = env.module |> Module.get_attribute(:datumo_retired) |> Enum.reverse()
     purposes = env.module |> Module.get_attribute(:datumo_purposes) |> Enum.reverse()
+    packs = env.module |> Module.get_attribute(:datumo_packs) |> Enum.reverse()
 
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes)
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs)
 
     # A module the compiler calls `:unavailable` is in this build but couldn't
     # finish compiling: its file has the real error. Raising here would stop
     # the build on "X doesn't exist" and hide it, so the model steps aside and
     # checks again once everything has compiled (`__after_verify__/1`).
-    stuck = if problems != [], do: stuck_modules({chapters, elsewhere, retired}), else: []
+    stuck =
+      if problems != [],
+        do: stuck_modules({chapters, elsewhere, retired, packs}),
+        else: []
 
     if problems != [] and stuck == [] do
       raise CompileError,
@@ -733,7 +771,7 @@ defmodule Datumo.Model do
           def __after_verify__(module) do
             Datumo.Model.__late_check__(
               module,
-              unquote(Macro.escape({name, chapters, elsewhere, retired, purposes})),
+              unquote(Macro.escape({name, chapters, elsewhere, retired, purposes, packs})),
               unquote(stuck)
             )
           end
@@ -821,8 +859,8 @@ defmodule Datumo.Model do
   # `stuck` modules. If one of them failed, the build has stopped on its real
   # error and this never runs. If they all compiled (one needed the model to
   # compile: a cycle), the model is checked now, against the same declarations.
-  def __late_check__(module, {name, chapters, elsewhere, retired, purposes}, stuck) do
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes)
+  def __late_check__(module, {name, chapters, elsewhere, retired, purposes, packs}, stuck) do
+    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs)
 
     problems =
       if problems == [] and model != module.__datumo_model__(),
@@ -839,8 +877,27 @@ defmodule Datumo.Model do
     :ok
   end
 
-  def build(name, declared, elsewhere, retired \\ [], purposes \\ []) do
+  def build(name, declared, elsewhere, retired \\ [], purposes \\ [], packs \\ []) do
     declared = Enum.map(declared, &with_events/1)
+
+    {pack_chapters, pack_uses, pack_problems} =
+      Enum.reduce(packs, {[], [], []}, fn {module, opts}, {cs, us, ps} ->
+        {chapters, use, problems} = Datumo.Pack.expand(module, opts)
+        {cs ++ chapters, us ++ List.wrap(use), ps ++ problems}
+      end)
+
+    namespaces = Enum.map(pack_uses, & &1.name)
+
+    pack_problems =
+      pack_problems ++
+        for(
+          n <- Enum.uniq(namespaces -- Enum.uniq(namespaces)),
+          do: "two packs use the namespace #{n}"
+        )
+
+    pack_types =
+      for c <- pack_chapters, e <- Enum.flat_map(c.slices, & &1.produces) ++ c.events, do: e.name
+
     {retired, retired_problems} = Enum.map_reduce(retired, [], &retirement/2)
     {purposes, purpose_problems} = Enum.map_reduce(purposes, [], &resolve_purpose/2)
 
@@ -848,7 +905,10 @@ defmodule Datumo.Model do
       for {_, _, events} <- declared, {:element, type, _} <- events, is_binary(type), do: type
 
     undeclared =
-      undeclared_types(declared, elsewhere ++ Enum.map(retired, & &1.type) ++ contract_types)
+      undeclared_types(
+        declared,
+        elsewhere ++ Enum.map(retired, & &1.type) ++ contract_types ++ pack_types
+      )
 
     {chapters, problems} =
       Enum.map_reduce(declared, [], fn {chapter_name, slices, events}, problems ->
@@ -871,14 +931,16 @@ defmodule Datumo.Model do
 
     model = %__MODULE__{
       name: name,
-      chapters: chapters,
+      chapters: chapters ++ pack_chapters,
       produced_elsewhere: elsewhere,
       retired: retired,
-      purposes: purposes
+      purposes: purposes,
+      packs: pack_uses
     }
 
     {model,
-     problems ++
+     pack_problems ++
+       problems ++
        elsewhere_problems ++
        retired_problems ++
        purpose_problems ++
@@ -1798,8 +1860,11 @@ defmodule Datumo.Model do
               else: {name, "#{name}: in the reference, not in the model"}
             )
 
+    # A pack's slices come from the pack, not the board: missing from the
+    # reference is how the board leaves them.
     invented =
       for name <- Map.keys(code_slices) -- Map.keys(ref_slices),
+          code_slices[name].pack == nil,
           do: {name, "#{name}: in the model, not in the reference"}
 
     differing =
@@ -1811,7 +1876,7 @@ defmodule Datumo.Model do
 
     # The events of the contract no slice produces yet, against the
     # reference's event of the same type (produced or in its contract).
-    contract = for {_, e} <- contract_events(code), do: e
+    contract = for %Chapter{pack: nil} = c <- code.chapters, e <- c.events, do: e
 
     reference_events =
       for({_, s} <- slices(reference), e <- s.produces, do: e) ++
@@ -1963,6 +2028,8 @@ defmodule Datumo.Model do
         for chapter <- model.chapters do
           %{"name" => chapter.name, "slices" => Enum.map(chapter.slices, &slice_to_map/1)}
           |> put_some("events", Enum.map(chapter.events, &element_to_map/1))
+          |> put_some("pack", pack_mark_to_map(chapter.pack))
+          |> put_some("label", chapter.label)
         end
     }
     |> put_some(
@@ -1972,10 +2039,31 @@ defmodule Datumo.Model do
       end
     )
     |> put_some("purposes", Enum.map(model.purposes, &purpose_to_map/1))
+    |> put_some("packs", Enum.map(model.packs, &pack_to_map/1))
+  end
+
+  defp pack_mark_to_map(nil), do: nil
+
+  defp pack_mark_to_map(%{name: name, version: version}),
+    do: %{"name" => name, "version" => version}
+
+  defp pack_mark_from_map(nil), do: nil
+
+  defp pack_mark_from_map(map) do
+    known!(map, ~w(name version), "a pack mark")
+    %{name: map["name"], version: map["version"]}
+  end
+
+  defp pack_to_map(%Datumo.Pack.Use{} = u) do
+    %{"name" => u.name, "module" => module_name(u.module), "version" => u.version}
+    |> put_some("hooks", module_name(u.hooks))
+    |> put_some("except", u.except)
   end
 
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
+    |> put_some("label", s.label)
+    |> put_some("pack", pack_mark_to_map(s.pack))
     |> put_some("command", element_to_map(s.command))
     |> put_some("decider", module_name(s.decider))
     |> put_some("produces", Enum.map(s.produces, &element_to_map/1))
@@ -2014,6 +2102,7 @@ defmodule Datumo.Model do
   defp element_to_map(%Element{name: name, module: module, tags: tags, fields: fields} = e),
     do:
       %{"name" => name}
+      |> put_some("label", e.label)
       |> put_some("module", module_name(module))
       |> put_tags(tags)
       |> put_known("fields", fields && Enum.map(fields, &field_to_map/1))
@@ -2075,7 +2164,12 @@ defmodule Datumo.Model do
   atoms; they aren't checked to exist.
   """
   def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
-    known!(map, ~w(datumo_model name produced_elsewhere retired chapters purposes), "the model")
+    known!(
+      map,
+      ~w(datumo_model name produced_elsewhere retired chapters purposes packs),
+      "the model"
+    )
+
     model = model_from_map(map)
 
     if version == 1 and fields?(model),
@@ -2095,6 +2189,18 @@ defmodule Datumo.Model do
     %__MODULE__{
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
+      packs:
+        for p <- map["packs"] || [] do
+          known!(p, ~w(name module version hooks except), "a pack")
+
+          %Datumo.Pack.Use{
+            name: p["name"],
+            module: module_from_name(p["module"]),
+            version: p["version"],
+            hooks: module_from_name(p["hooks"]),
+            except: p["except"] || []
+          }
+        end,
       purposes:
         for p <- map["purposes"] || [] do
           known!(p, ~w(name erase retain from), "a purpose")
@@ -2131,10 +2237,12 @@ defmodule Datumo.Model do
         end,
       chapters:
         for chapter <- map["chapters"] || [] do
-          known!(chapter, ~w(name slices events), "a chapter")
+          known!(chapter, ~w(name slices events pack label), "a chapter")
 
           %Chapter{
             name: chapter["name"],
+            pack: pack_mark_from_map(chapter["pack"]),
+            label: chapter["label"],
             slices: Enum.map(chapter["slices"] || [], &slice_from_map/1),
             events: Enum.map(chapter["events"] || [], &element_from_map/1)
           }
@@ -2145,7 +2253,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name type command decider produces read_model reads processor todo scenarios_module scenarios access status since sunset),
+      ~w(name label pack type command decider produces read_model reads processor todo scenarios_module scenarios access status since sunset),
       "a slice"
     )
 
@@ -2157,6 +2265,8 @@ defmodule Datumo.Model do
 
     %Slice{
       name: map["name"],
+      label: map["label"],
+      pack: pack_mark_from_map(map["pack"]),
       type: type,
       command: element_from_map(map["command"]),
       decider: module_from_name(map["decider"]),
@@ -2195,12 +2305,13 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name module tags fields generated optional personal), "an element")
+    known!(map, ~w(name label module tags fields generated optional personal), "an element")
     fields = map["fields"] && Enum.map(map["fields"], &field_from_map/1)
     marks = &(map[&1] && Enum.map(map[&1], fn name -> String.to_atom(name) end))
 
     %Element{
       name: map["name"],
+      label: map["label"],
       module: module_from_name(map["module"]),
       tags: map["tags"],
       fields: fields,

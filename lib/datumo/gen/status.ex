@@ -218,7 +218,8 @@ defmodule Datumo.Gen.Status do
           do:
             "#{inspect(leaf.module)}.#{leaf.function}/#{leaf.arity} isn't written (#{leaf.file}:#{leaf.line})"
 
-    shape = if declared?(s, model), do: shape(s), else: []
+    # A pack's slice is the pack's code: its own CI checks the shape.
+    shape = if s.pack == nil and declared?(s, model), do: shape(s), else: []
 
     spec ++
       leaves ++
@@ -338,11 +339,42 @@ defmodule Datumo.Gen.Status do
                 leaf <- unwritten(s),
                 do: "#{inspect(leaf.module)}.#{leaf.function}/#{leaf.arity} isn't written"
               ) ++
-              if(declared?(s, model), do: shape(s), else: []) ++
+              if(s.pack == nil and declared?(s, model), do: shape(s), else: []) ++
               served_args(s),
           do: "#{s.name}: #{message}"
 
-    not_checked = for s <- slices, not declared?(s, model), do: s.name
-    {problems, not_checked}
+    not_checked = for s <- slices, s.pack == nil, not declared?(s, model), do: s.name
+    {problems ++ hooks(model), not_checked}
+  end
+
+  @doc """
+  The app's hooks for its packs that are missing or still raise
+  `Datumo.NotWritten`, as messages.
+  """
+  def hooks(%Model{packs: packs}) do
+    for %Datumo.Pack.Use{hooks: module, module: pack} = use <- packs,
+        module != nil,
+        message <- hook_messages(pack, module),
+        do: "pack #{use.name}: #{message}"
+  end
+
+  defp hook_messages(pack, module) do
+    specs = pack.__datumo_pack__().hooks
+
+    if Code.ensure_loaded?(module) do
+      missing =
+        for {name, arity} <- specs,
+            not function_exported?(module, name, arity),
+            do: "#{inspect(module)}.#{name}/#{arity} is missing"
+
+      unwritten =
+        for leaf <- Shape.unwritten(module),
+            do:
+              "#{inspect(module)}.#{leaf.function}/#{leaf.arity} isn't written (#{leaf.file}:#{leaf.line})"
+
+      missing ++ unwritten
+    else
+      ["the hooks module #{inspect(module)} doesn't exist"]
+    end
   end
 end

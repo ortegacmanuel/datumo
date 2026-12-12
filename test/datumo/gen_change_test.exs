@@ -357,4 +357,47 @@ defmodule Datumo.GenChangeTest do
     assert Enum.sort(File.ls!(folder(ctx, "lend_book"))) == ["book_lent.ex"]
     assert slice!(model, "Loans").reads == ["BookLent"]
   end
+
+  describe "install_pack" do
+    test "writes the pack line and the hooks to write; the model takes it in", ctx do
+      assert {:error, [message]} = Change.install_pack(ctx, Datumo.TestPack)
+      assert message =~ "needs the option subject (--set subject=…)"
+      assert {:error, [_]} = Change.install_pack(ctx, Datumo.PackTest.Hooks)
+
+      assert {:error, [m]} =
+               Change.install_pack(ctx, Datumo.TestPack, version: 9, settings: [subject: :s])
+
+      assert m =~ "no model version 9"
+
+      model =
+        change!(
+          ctx,
+          Change.install_pack(ctx, Datumo.TestPack, version: 1, settings: [subject: :loan_id])
+        )
+
+      source = File.read!(ctx.model_file)
+
+      assert source =~
+               "pack Datumo.TestPack, version: 1, hooks: #{ctx.namespace}.Packs.TestPack, subject: :loan_id"
+
+      # After the alias, before the chapters.
+      assert source =~ ~r/alias .*\n\n?\s+pack Datumo.TestPack/
+      assert [%Datumo.Pack.Use{version: 1}] = model.packs
+
+      assert Enum.any?(Model.all_slices(model), fn {_, s} ->
+               s.name == "datumo.testpack/Request thing"
+             end)
+
+      {problems, _} = Status.check(model)
+      assert Enum.any?(problems, &(&1 =~ "Packs.TestPack.allowed?/1 isn't written"))
+
+      # Once is enough.
+      assert {:error, [m]} =
+               Change.install_pack(%{ctx | model: model}, Datumo.TestPack,
+                 settings: [subject: :s]
+               )
+
+      assert m =~ "already brings in Datumo.TestPack"
+    end
+  end
 end

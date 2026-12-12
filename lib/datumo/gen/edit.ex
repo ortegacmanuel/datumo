@@ -570,6 +570,42 @@ defmodule Datumo.Gen.Edit do
   end
 
   @doc """
+  The model's source with a `pack` line, after its `use`, `alias` and
+  other `pack` lines. Refuses a second line for the same pack.
+  """
+  def add_pack(source, pack, line, lwp \\ []) do
+    edit(
+      source,
+      fn
+        {:defmodule, _, [{:__aliases__, _, parts} | _]} = ast ->
+          update_module(ast, Module.concat(parts), fn list ->
+            if Enum.any?(list, &pack_line?(&1, pack)) do
+              {:error, "the model already brings in #{inspect(pack)}"}
+            else
+              at =
+                list
+                |> Enum.find_index(
+                  &(not match?({k, _, _} when k in [:use, :alias, :pack, :require, :import], &1))
+                )
+                |> Kernel.||(length(list))
+
+              {:ok, List.insert_at(list, at, quoted(line))}
+            end
+          end)
+
+        _ ->
+          {:error, "the model's source isn't one `defmodule`"}
+      end,
+      lwp
+    )
+  end
+
+  defp pack_line?({:pack, _, [{:__aliases__, _, parts} | _]}, pack),
+    do: Module.concat(parts) == pack
+
+  defp pack_line?(_, _), do: false
+
+  @doc """
   A read model's source with an `apply_event/2` clause for `type` that
   raises `Datumo.NotWritten`, before its catch-all clause when it has one.
   """

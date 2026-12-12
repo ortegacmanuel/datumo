@@ -55,6 +55,19 @@ defmodule Datumo.Store.Conformance do
         assert b["store_position"] == last
       end
 
+      test "#{unquote(label)}: a namespaced type and tag (a pack's) are stored as they are" do
+        store = unquote(store)
+        run = conformance_run()
+        type = "#{run}.pack.ThingRequested"
+        tag = "#{run}.pack.subject:s1"
+
+        {:ok, _} =
+          Datumo.Store.append(store, [%{type: type, data: %{"i" => 1}, tags: [tag]}], {:none, 0})
+
+        assert [%{"event_type" => ^type, "event_tags" => [^tag]}] =
+                 Datumo.Store.read(store, types([type]) |> tags([tag]))
+      end
+
       test "#{unquote(label)}: a query's types are any of, its tags all of; a join, any item" do
         store = unquote(store)
         run = conformance_run()

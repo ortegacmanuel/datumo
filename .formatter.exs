@@ -23,6 +23,8 @@ locals_without_parens = [
   retired: 2,
   personal_purposes: 1,
   purpose: 2,
+  pack: 1,
+  pack: 2,
   scenario: 2,
   scenario: 3,
   given: 1,
