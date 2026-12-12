@@ -19,6 +19,9 @@ defmodule Datumo.App do
       calls it once when it starts, so the store may still be booting).
     * `:config` — per automation, by slice name, options that override the
       processor's own: `%{"Send reminder" => [max_in_flight: 2]}`.
+    * `:personal` — `[vault: {adapter, opts}, secret: …]`: keeps the
+      model's personal fields out of the store (`Datumo.Store.Personal`).
+      Required when the model declares any.
     * `:start?` — `false` starts every processor idle (tests: `config
       :library, Datumo.App, start?: false` and call `Datumo.Processor.run_once/2`).
 
@@ -49,7 +52,24 @@ defmodule Datumo.App do
   @impl true
   def init(opts) do
     model = Keyword.fetch!(opts, :model)
-    store = Keyword.fetch!(opts, :store)
+    inner = Keyword.fetch!(opts, :store)
+    personal = Keyword.get(opts, :personal)
+
+    if personal == nil and Datumo.Model.personal(model.__datumo_model__()) != %{},
+      do:
+        raise(
+          ArgumentError,
+          "#{inspect(model)} declares personal fields: start Datumo.App with " <>
+            "`personal: [vault: …, secret: …]` to keep them out of the store"
+        )
+
+    {layer, store} =
+      if personal,
+        do:
+          {[{Datumo.Store.Personal, [model: model, inner: inner] ++ personal}],
+           {Datumo.Store.Personal, model}},
+        else: {[], inner}
+
     {config, global} = opts |> Keyword.get(:config, %{}) |> split_config()
     global = Keyword.merge(global, Keyword.take(opts, [:start?]))
 
@@ -60,7 +80,7 @@ defmodule Datumo.App do
       end
 
     # The counts behind the transports' `rate_limit:` (one table per node).
-    children = [Datumo.RateLimit | processors]
+    children = layer ++ [Datumo.RateLimit | processors]
 
     Supervisor.init(children, strategy: :one_for_one)
   end

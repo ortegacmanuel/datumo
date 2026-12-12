@@ -55,10 +55,52 @@ defmodule Datumo.Scenario do
     %__MODULE__{store: store}
   end
 
-  @doc "Runs a write slice's decision against the `given`."
-  def decide(%__MODULE__{store: store} = scenario, decider, cmd) do
+  @doc """
+  Runs a write slice's decision against the `given`. `personal:` (the
+  model's `Datumo.Model.personal/1`) makes a `unique: true` value another
+  subject holds in the `given` refuse the decision with `{:error,
+  :<field>_taken}`, as `Datumo.Store.Personal` would on append.
+  """
+  def decide(%__MODULE__{store: store} = scenario, decider, cmd, opts \\ []) do
     {state, _last, _first, items} = Datumo.Decide.fold(decider, cmd, &select(store, &1))
-    %{scenario | value: decider.execute(cmd, state), read: items}
+    value = decider.execute(cmd, state) |> taken(store, Keyword.get(opts, :personal, %{}))
+    %{scenario | value: value, read: items}
+  end
+
+  defp taken({:ok, events} = result, store, personal) when personal != %{} do
+    held =
+      for %{"event_type" => type, "event_data" => data} <- store,
+          {key, holder} <- claims(type, data, personal),
+          into: %{},
+          do: {key, holder}
+
+    Enum.reduce_while(events, {:ok, held}, fn event, {:ok, held} ->
+      %{type: type, data: data} = Datumo.Event.to_event(event)
+      data = Map.new(data, fn {k, v} -> {to_string(k), v} end)
+
+      case Enum.find(claims(type, data, personal), fn {key, holder} ->
+             Map.get(held, key, holder) != holder
+           end) do
+        nil -> {:cont, {:ok, Map.merge(held, Map.new(claims(type, data, personal)))}}
+        {{_ns, field, _value}, _} -> {:halt, {:error, :"#{field}_taken"}}
+      end
+    end)
+    |> case do
+      {:ok, _} -> result
+      error -> error
+    end
+  end
+
+  defp taken(result, _store, _personal), do: result
+
+  # {{namespace, field, normalized value}, subject} for each unique value an event holds.
+  defp claims(type, data, personal) do
+    for {field, %{unique: true, subject: subject}} <- Map.get(personal, type, []),
+        value = data[to_string(field)],
+        is_binary(value) and String.trim(value) != "",
+        do:
+          {{"#{subject}.#{field}", field, value |> String.trim() |> String.downcase()},
+           to_string(data[to_string(subject)])}
   end
 
   @doc "Computes a read slice's view from the `given`."

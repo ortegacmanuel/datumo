@@ -65,6 +65,16 @@ out of `inspect/1`) together.
 - A deployed event can't be declared personal by the generator: its stored
   records hold the value in the clear.
 
+The values live in a vault beside the store, not in the events: start
+`Datumo.App` with `personal: [vault: {Datumo.Vault.Files, path: …}, secret:
+{:env, "APP_VAULT_SECRET"}]` (it refuses to start without it once the model
+declares a personal field). Deciders, views and processors get the values
+as before; an erased one reads as its `forgotten:` value. A `unique: true`
+value another subject holds refuses the command with `{:error,
+:<field>_taken}` (`:email_taken`), in the store and in scenarios alike, so
+write that scenario instead of checking in the decider. Find who holds one
+with `Model.lookup(:email, email)` (sign-in), never with a tag query.
+
 ## Deployed events never change
 
 Once deployed, an event is frozen: its type, fields, tags and meaning stay as

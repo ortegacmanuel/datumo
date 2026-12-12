@@ -66,39 +66,72 @@ defmodule Datumo.Decide do
     do_execute(db, decider, cmd, {extra_tags, metadata}, retries)
   end
 
-  defp do_execute(db, decider, cmd, {extra_tags, metadata} = extra, retries) do
+  defp do_execute(db, decider, cmd, extra, retries) do
     {state, last_position, follow_ups} = read_and_fold(db, decider, cmd)
 
     case decider.execute(cmd, state) do
       {:ok, events} ->
-        new_events =
-          events
-          |> Enum.map(&Datumo.Event.to_event/1)
-          |> append_extra_tags(extra_tags)
-          |> with_metadata(metadata)
+        unprotected(db, events) ||
+          append(db, decider, cmd, extra, retries, events, last_position, follow_ups)
 
-        condition =
-          {Datumo.Query.join(List.wrap(decider.append_condition(cmd)) ++ follow_ups),
-           last_position}
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
 
-        case Datumo.Store.append(db, new_events, condition) do
-          {:ok, _position} ->
-            {:ok, events}
+  # An event with personal fields goes only to a store that keeps them out
+  # of the events (`Datumo.Store.Personal`): never written in the clear.
+  defp unprotected(db, events) do
+    personal =
+      for event <- events,
+          impl = Datumo.Event.impl_for(event),
+          impl != nil and function_exported?(impl, :spec, 0),
+          Map.get(impl.spec(), :personal, []) != [],
+          do: impl.spec().type
 
-          {:error, :conflict} when retries > 0 ->
-            Logger.debug("concurrency conflict, retrying (#{retries} left)")
-            do_execute(db, decider, cmd, extra, retries - 1)
+    if personal != [] and not Datumo.Store.Personal.protects?(db) do
+      Logger.error(
+        "#{Enum.join(Enum.uniq(personal), ", ")} hold personal data and the store doesn't keep it " <>
+          "out of the events: start Datumo.App with `personal:` (nothing written)"
+      )
 
-          {:error, :retry} when retries > 0 ->
-            Logger.warning(
-              "the store couldn't check the condition in time, retrying (#{retries} left)"
-            )
+      {:error, :personal_data_unprotected}
+    end
+  end
 
-            do_execute(db, decider, cmd, extra, retries - 1)
+  defp append(
+         db,
+         decider,
+         cmd,
+         {extra_tags, metadata} = extra,
+         retries,
+         events,
+         last_position,
+         follow_ups
+       ) do
+    new_events =
+      events
+      |> Enum.map(&Datumo.Event.to_event/1)
+      |> append_extra_tags(extra_tags)
+      |> with_metadata(metadata)
 
-          {:error, reason} ->
-            {:error, reason}
-        end
+    condition =
+      {Datumo.Query.join(List.wrap(decider.append_condition(cmd)) ++ follow_ups), last_position}
+
+    case Datumo.Store.append(db, new_events, condition) do
+      {:ok, _position} ->
+        {:ok, events}
+
+      {:error, :conflict} when retries > 0 ->
+        Logger.debug("concurrency conflict, retrying (#{retries} left)")
+        do_execute(db, decider, cmd, extra, retries - 1)
+
+      {:error, :retry} when retries > 0 ->
+        Logger.warning(
+          "the store couldn't check the condition in time, retrying (#{retries} left)"
+        )
+
+        do_execute(db, decider, cmd, extra, retries - 1)
 
       {:error, reason} ->
         {:error, reason}

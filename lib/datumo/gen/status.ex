@@ -141,13 +141,16 @@ defmodule Datumo.Gen.Status do
   end
 
   @doc "The slice's scenarios, each run: `%{name:, draft:, passes:, message:}`."
-  def scenarios(%Slice{scenarios: nil}), do: []
+  def scenarios(slice, model \\ nil)
+  def scenarios(%Slice{scenarios: nil}, _model), do: []
 
-  def scenarios(%Slice{} = s) do
+  def scenarios(%Slice{} = s, model) do
+    personal = if model, do: Datumo.Model.personal(model), else: %{}
+
     for scenario <- s.scenarios do
       result =
         try do
-          Datumo.Model.Test.check(s, scenario.name)
+          Datumo.Model.Test.check(s, scenario.name, personal: personal)
         rescue
           e -> {:error, Exception.message(e)}
         end
@@ -193,7 +196,7 @@ defmodule Datumo.Gen.Status do
   """
   def done(%Slice{} = s, %Model{} = model, opts \\ []) do
     folder = folder(s)
-    scenarios = scenarios(s)
+    scenarios = scenarios(s, model)
 
     spec =
       if(scenarios == [],

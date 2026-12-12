@@ -19,6 +19,8 @@ defmodule Datumo.Model.Test do
     quote bind_quoted: [opts: opts] do
       use ExUnit.Case, async: Keyword.get(opts, :async, true)
 
+      @datumo_personal Datumo.Model.personal(Keyword.fetch!(opts, :model).__datumo_model__())
+
       for {_chapter, slice} <-
             Datumo.Model.slices(Keyword.fetch!(opts, :model).__datumo_model__()),
           slice.scenarios_module != nil do
@@ -27,7 +29,7 @@ defmodule Datumo.Model.Test do
             @datumo_scenario {slice, scenario.name}
             test Datumo.Model.Test.test_name(slice.name, scenario.name) do
               {slice, name} = @datumo_scenario
-              Datumo.Model.Test.run(slice, name)
+              Datumo.Model.Test.run(slice, name, personal: @datumo_personal)
             end
           end
         end
@@ -60,8 +62,8 @@ defmodule Datumo.Model.Test do
   defp fit(_graphemes, _room, acc), do: acc
 
   @doc "Runs one scenario of a slice; raises `ExUnit.AssertionError` when it fails."
-  def run(%Datumo.Model.Slice{} = slice, name) do
-    case check(slice, name) do
+  def run(%Datumo.Model.Slice{} = slice, name, opts \\ []) do
+    case check(slice, name, opts) do
       {:ok, value} -> value
       {:error, message} -> raise ExUnit.AssertionError, message: message
     end
@@ -70,15 +72,16 @@ defmodule Datumo.Model.Test do
   @doc """
   Runs one scenario of a slice: `{:ok, result}` when the result matches
   `expect`, `{:error, message}` when it doesn't (with the `given` events the
-  slice never read) or when the slice raised.
+  slice never read) or when the slice raised. `personal:` is the model's
+  `Datumo.Model.personal/1`, for unique values (`Datumo.Scenario.decide/4`).
   """
-  def check(%Datumo.Model.Slice{} = slice, name) do
+  def check(%Datumo.Model.Slice{} = slice, name, opts \\ []) do
     scenario = slice.scenarios_module.__datumo_scenario__(name)
     given = Datumo.Scenario.given(scenario.given)
 
     run =
       case scenario.action do
-        :decide -> Datumo.Scenario.decide(given, slice.decider, scenario.input)
+        :decide -> Datumo.Scenario.decide(given, slice.decider, scenario.input, opts)
         :read -> Datumo.Scenario.read(given, slice.read_model.module, scenario.input)
       end
 

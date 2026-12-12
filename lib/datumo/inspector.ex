@@ -243,7 +243,9 @@ defmodule Datumo.Inspector do
     |> Enum.reverse()
   end
 
-  defp store(module) do
+  defp store(module), do: Datumo.Store.Personal.over(module, raw_store(module))
+
+  defp raw_store(module) do
     case module.__datumo_store__() do
       nil -> raise ArgumentError, "#{inspect(module)} names no `store:`"
       {m, f, a} when is_atom(m) and is_atom(f) -> apply(m, f, a)

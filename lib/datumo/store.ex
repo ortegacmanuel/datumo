@@ -8,7 +8,7 @@ defmodule Datumo.Store do
   from naming the store. Since 0.7.38 its contract (below) is fixed and
   tested: `Datumo.Store.Conformance` runs it against FACT and
   `Datumo.Store.Memory`, and any other adapter (UmaDB, a Postgres store) is
-  one that passes the same tests. Layers over it (personal data, 0.7.39) are
+  one that passes the same tests. Layers over it (`Datumo.Store.Personal`) are
   written against the contract, never against FACT.
 
   A store is either a FACT database id (a string) or `{adapter, ref}`.

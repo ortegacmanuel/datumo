@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.40 (2026-12-12)
+
+Personal values kept out of the events. Nothing changes for an app that
+declares no `personal:` field.
+
+- `Datumo.Store.Personal` wraps the app's store: a declared personal value
+  goes to a vault and the event holds `%{"$personal" => ref}`; reads and
+  subscriptions put it back, and an erased one reads as its `forgotten:`
+  value. Start it with `Datumo.App`'s `personal: [vault: …, secret: …]`
+  (required once the model declares a personal field); the model's
+  `execute/3`, `read/3` and the processors use it with no other change.
+- `Datumo.Vault`, with `Datumo.Vault.Memory` and `Datumo.Vault.Files` (a
+  directory of files named by keyed hashes, written atomically). Values are
+  written pending and committed after the append; a sweeper drops what a
+  failed append left, and the first sweep after a start commits what a
+  crash left behind.
+- `unique: true`: the value is claimed for its subject (per subject and
+  field: `user_id.email`) before the append; another subject's claim
+  refuses it with `{:error, :email_taken}`. `Model.lookup(:email, value)`
+  finds the holder. `Datumo.Scenario.decide/4` and the model's scenarios
+  refuse the same way, from the `given`.
+- `Datumo.Store.Personal.erase(model, subject, purpose)` forgets a subject's
+  values for a purpose and frees its claims. The erasure chapter that calls
+  it, and re-applies erasures after a restore, is 0.7.41.
+- `Datumo.Decide` refuses (`{:error, :personal_data_unprotected}`) to write
+  an event with personal fields to a store that doesn't keep them out.
+- `Datumo.Store.Conformance` runs through the layer too.
+- `datumo_new` 0.7.40: depends on Datumo 0.7.40.
+
 ## 0.7.39 (2026-12-12)
 
 A served view whose scenarios pass while its endpoint answers wrongly is

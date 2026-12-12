@@ -760,7 +760,7 @@ defmodule Datumo.Model do
         do:
           Datumo.Entry.execute(
             __datumo_model__(),
-            unquote(Macro.escape(store)),
+            Datumo.Store.Personal.over(__MODULE__, unquote(Macro.escape(store))),
             unquote(identity),
             slice,
             params,
@@ -775,12 +775,18 @@ defmodule Datumo.Model do
         do:
           Datumo.Entry.read(
             __datumo_model__(),
-            unquote(Macro.escape(store)),
+            Datumo.Store.Personal.over(__MODULE__, unquote(Macro.escape(store))),
             unquote(identity),
             view,
             args,
             actor
           )
+
+      @doc """
+      Who holds a `unique: true` personal value: `{:ok, subject}` or
+      `:error`. See `Datumo.Store.Personal.lookup/3`.
+      """
+      def lookup(field, value), do: Datumo.Store.Personal.lookup(__MODULE__, field, value)
     end
   end
 
