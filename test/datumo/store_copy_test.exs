@@ -222,6 +222,7 @@ defmodule Datumo.Store.CopyFactTest do
     assert_reopens(from)
 
     # Opened alone, the copy is the app's database by name.
+    await_closed("app_db")
     {:ok, db} = Fact.open(to)
     assert Fact.Registry.get_database_id("app_db") == {:ok, db}
     Fact.close(db)
@@ -234,10 +235,25 @@ defmodule Datumo.Store.CopyFactTest do
     assert_reopens(from)
   end
 
-  # Closed: nothing in this VM holds it, so it opens again, by its name.
+  # Closed: nothing in this VM holds it, so it opens again, by its name. The
+  # registry drops a closed database's names a moment later, not at once.
   defp assert_reopens(path) do
-    assert Fact.Registry.get_database_id(Path.basename(path)) == {:error, :not_found}
+    await_closed(Path.basename(path))
     {:ok, db} = Fact.open(path)
     Fact.close(db)
+  end
+
+  defp await_closed(name, tries \\ 100) do
+    case Fact.Registry.get_database_id(name) do
+      {:error, :not_found} ->
+        :ok
+
+      {:ok, _} when tries > 0 ->
+        Process.sleep(10)
+        await_closed(name, tries - 1)
+
+      held ->
+        flunk("#{name} is still open: #{inspect(held)}")
+    end
   end
 end
