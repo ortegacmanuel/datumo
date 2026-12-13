@@ -89,8 +89,7 @@ defmodule Datumo.Store.Copy do
                 "(e.g. #{Path.join([Path.dirname(Path.expand(to)), "copy", name])})"
       end
 
-      File.mkdir_p!(Path.dirname(to))
-      Mix.Task.rerun("fact.create", ["--path", to, "--quiet"])
+      :ok = Datumo.Store.Fact.create(to)
       {:ok, to_db} = Fact.open(to)
 
       try do

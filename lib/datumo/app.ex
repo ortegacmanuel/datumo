@@ -41,6 +41,17 @@ defmodule Datumo.App do
     Supervisor.start_link(__MODULE__, opts, Keyword.take(opts, [:name]))
   end
 
+  @doc """
+  The running supervisor of `model`'s runtime, or `nil`. With every child up
+  it's what `Datumo.Health` calls started.
+  """
+  def whereis(model) do
+    case :persistent_term.get({__MODULE__, model}, nil) do
+      pid when is_pid(pid) -> if Process.alive?(pid), do: pid
+      _ -> nil
+    end
+  end
+
   @doc "The automations of `model` this supervisor would run, by slice name."
   def automations(model) do
     model = model.__datumo_model__()
@@ -55,6 +66,8 @@ defmodule Datumo.App do
   def init(opts) do
     model = Keyword.fetch!(opts, :model)
     :ok = Datumo.Pack.register(model)
+    # `Datumo.Health` finds the runtime by its model.
+    :persistent_term.put({__MODULE__, model}, self())
     inner = Keyword.fetch!(opts, :store)
     personal = Keyword.get(opts, :personal)
 

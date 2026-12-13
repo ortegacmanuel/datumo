@@ -30,7 +30,7 @@ defmodule Mix.Tasks.Datumo.Setup do
     end
 
     unless File.exists?(Path.join(path, ".bootstrap")) do
-      Mix.Task.run("fact.create", ["--path", path, "--name", "fact_db"])
+      :ok = Datumo.Store.Fact.create(path)
     end
   end
 end

@@ -60,6 +60,44 @@ defmodule Datumo.Store.Fact do
   @boot_wait_ms 20
 
   @doc """
+  Creates a FACT store in the folder `path`, named after it (FACT names a
+  database after its folder, and the app opens it by that name). The same as
+  `mix fact.create --path path --quiet`, without Mix: a release can run it.
+  """
+  @spec create(Path.t()) :: :ok | {:error, term()}
+  def create(path) do
+    path = Path.expand(path)
+    File.mkdir_p!(Path.dirname(path))
+
+    command = %Fact.Genesis.Command.CreateDatabase.V1{
+      args: [path: path, name: Path.basename(path)]
+    }
+
+    with {:ok, [genesis], encryption} <-
+           Fact.Genesis.Decider.decide(Fact.Genesis.Decider.initial_state(), command) do
+      Fact.Genesis.TheCreator.let_there_be_light(genesis, encryption)
+      :ok
+    end
+  end
+
+  @doc """
+  The absolute path FACT recorded in the store at `path` when it was created
+  (its `.bootstrap`). FACT works there, whatever folder the store is opened
+  from: a copy or a restore anywhere else still reads and writes the
+  original. `{:error, :no_store}` when `path` holds no store.
+  """
+  @spec recorded_path(Path.t()) :: {:ok, Path.t()} | {:error, :no_store}
+  def recorded_path(path) do
+    with true <- File.exists?(Path.join(path, ".bootstrap")),
+         {:ok, bootstrap} <- File.read(Path.join(path, ".bootstrap")),
+         {:ok, %{"storage" => %{"options" => %{"path" => recorded}}}} <- Jason.decode(bootstrap) do
+      {:ok, recorded}
+    else
+      _ -> {:error, :no_store}
+    end
+  end
+
+  @doc """
   The id of the FACT database named `name`, once it can take an append.
 
   It waits for the `Fact.EventLedger` to be alive, not just for the id to

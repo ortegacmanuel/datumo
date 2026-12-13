@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.48 (2026-12-13)
+
+The first part of the deploy recipe: what a deploy runs on the server, from
+the app's release, without Mix.
+
+- `Datumo.Release`: `setup/2` creates the store at the app's `:fact_path`
+  unless it's there; `preflight/2` refuses to start when the store's path is
+  relative, doesn't end in `/fact_db` or is too long for FACT's lock socket,
+  when there's no store, when FACT recorded the store somewhere else than
+  where the app opens it (a symlink to it is fine), and, when the model
+  declares personal fields, when the personal layer isn't configured, its
+  secret is missing or under 32 bytes, the ledger is inside the store's data
+  folder, or the vault holds values with no ledger. `freeze_check/2` and
+  `freeze/2` check and update a deployed events lock (`against:`, `to:`).
+  Each raises listing every problem, so `bin/app eval` exits non-zero:
+
+      bin/shop eval "Datumo.Release.preflight(:shop)"
+
+- `Datumo.Health`: a Plug answering `GET /up` with `200 ok`, or `503` and
+  the first thing missing (`store`, `runtime`, `personal`); nothing else in
+  the body, `cache-control: no-store`. In the endpoint, before the router:
+  `plug Datumo.Health, model: Shop.Model`. `Datumo.Health.status/1` gives
+  each check as a map.
+- `Datumo.App.whereis/1`: the running runtime of a model.
+- `Datumo.Store.Fact.create/1` creates a store without Mix (`mix
+  datumo.setup` and `mix datumo.store.copy` use it), and
+  `Datumo.Store.Fact.recorded_path/1` reads where FACT recorded a store.
+
 ## 0.7.47 (2026-12-13)
 
 What NAMU's one-time copy taught (its first in production).
