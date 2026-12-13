@@ -98,6 +98,9 @@ defmodule Datumo.Store.Fact do
       nil -> false
       _pid -> match?([{_pid, _}], Registry.lookup(registry, Fact.EventLedger))
     end
+  rescue
+    # The registry is registered a moment before its table is: not yet.
+    ArgumentError -> false
   end
 
   @impl true

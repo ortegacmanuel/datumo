@@ -180,6 +180,22 @@ defmodule Datumo.Freeze do
     end
   end
 
+  @doc """
+  The deployed types (in `lock`) that gained personal fields the model hasn't
+  adopted yet (no `personal_adopted`): what `mix datumo.store.copy
+  --adopt-personal` records, whether or not the store holds any of their
+  events (since 0.7.47; with none, there's nothing in the clear to move).
+  """
+  @spec unadopted(%{String.t() => contract()}, lock()) :: [String.t()]
+  def unadopted(contracts, lock) do
+    for {type, frozen} <- Enum.sort(lock),
+        current = Map.get(contracts, type),
+        is_map(current) and current.fields != nil and frozen.fields != nil,
+        not Map.get(current, :adopted, false),
+        Map.get(current, :personal, []) -- (Map.get(frozen, :personal) || []) != [],
+        do: type
+  end
+
   defp changes(nil, _frozen), do: [:gone]
   defp changes(%{fields: nil}, _frozen), do: []
   defp changes(_current, %{fields: nil}), do: []

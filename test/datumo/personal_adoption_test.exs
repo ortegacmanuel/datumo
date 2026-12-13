@@ -101,4 +101,18 @@ defmodule Datumo.PersonalAdoptionTest do
            personal_adopted "UserRegistered", on: ~D[2026-12-21]
            """) =~ "is declared twice"
   end
+
+  test "unadopted: the deployed types that became personal, events or not" do
+    assert Freeze.unadopted(Freeze.contracts(compile("")), @lock) == ["UserRegistered"]
+
+    adopted = compile(~s(personal_adopted "UserRegistered", on: ~D[2026-12-20]))
+    assert Freeze.unadopted(Freeze.contracts(adopted), @lock) == []
+
+    # Not deployed: new, nothing to adopt.
+    assert Freeze.unadopted(Freeze.contracts(compile("")), %{}) == []
+
+    # Deployed already personal: nothing gained.
+    lock = put_in(@lock["UserRegistered"][:personal], ["email", "name"])
+    assert Freeze.unadopted(Freeze.contracts(compile("")), lock) == []
+  end
 end

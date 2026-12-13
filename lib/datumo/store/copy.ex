@@ -63,6 +63,53 @@ defmodule Datumo.Store.Copy do
     end
   end
 
+  @doc """
+  Opens the FACT database at `from`, creates one at `to` (a path that
+  mustn't exist) and runs `fun.(from_db, to_db)`. Both are closed when it
+  returns or raises, so neither keeps its lock (since 0.7.47).
+
+  FACT names a database after its folder, and the app opens it by that
+  name: `to` must end in `from`'s name (`data/fact_db` →
+  `data/copy/fact_db`), or this raises `ArgumentError` before creating
+  anything. FACT also records `to`'s absolute path in it, so the copy can't
+  be moved or renamed afterwards: point the app at it (its `:fact_path`, or
+  a symlink at the old path).
+  """
+  def with_fact(from, to, fun) do
+    {:ok, _} = Application.ensure_all_started(:fact)
+    {:ok, from_db} = Fact.open(from)
+
+    try do
+      name = database_name(from_db, from)
+
+      if Path.basename(Path.expand(to)) != name do
+        raise ArgumentError,
+              "the copy must be a folder named #{name}: FACT names a database after its " <>
+                "folder, and the app opens it by that name " <>
+                "(e.g. #{Path.join([Path.dirname(Path.expand(to)), "copy", name])})"
+      end
+
+      File.mkdir_p!(Path.dirname(to))
+      Mix.Task.rerun("fact.create", ["--path", to, "--quiet"])
+      {:ok, to_db} = Fact.open(to)
+
+      try do
+        fun.(from_db, to_db)
+      after
+        Fact.close(to_db)
+      end
+    after
+      Fact.close(from_db)
+    end
+  end
+
+  defp database_name(db, path) do
+    case Fact.Registry.get_context(db) do
+      {:ok, %{database_name: name}} when is_binary(name) -> name
+      _ -> Path.basename(path)
+    end
+  end
+
   defp empty(to) do
     if events(to) == [], do: :ok, else: {:error, :target_not_empty}
   end

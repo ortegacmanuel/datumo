@@ -5,13 +5,13 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
   the copy event by event (`Datumo.Store.Copy`). Run it with the app
   stopped, then point the app at the new store.
 
-      mix datumo.store.copy --from data/fact_db --to data/fact_db_2
+      mix datumo.store.copy --from data/fact_db --to data/copy/fact_db
 
   Once per event type, to move the personal values its old records hold in
   the clear into the vault (the app declared them `personal:` after they
   were deployed):
 
-      mix datumo.store.copy --from data/fact_db --to data/fact_db_2 --adopt-personal \\
+      mix datumo.store.copy --from data/fact_db --to data/copy/fact_db --adopt-personal \\
         --vault data/vault --ledger data/ledger/erasures.jsonl --secret-env APP_VAULT_SECRET
 
   Then it records `personal_adopted "Type", on: <today>, fields: [...]` in `model.ex`, so
@@ -20,7 +20,12 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
   Options:
 
     * `--from PATH`, `--to PATH`: the FACT databases (`--to` mustn't exist:
-      the task creates it).
+      the task creates it). FACT names a database after its folder and the
+      app opens it by that name, so `--to` ends in `--from`'s name
+      (`--from data/fact_db --to data/copy/fact_db`; refused otherwise since
+      0.7.47). FACT records `--to`'s absolute path in it: don't move or
+      rename it afterwards, point the app at it (its `:fact_path`, or a
+      symlink at the old path).
     * `--adopt-personal`: move values in the clear into the vault.
     * `--vault PATH`, `--ledger PATH`, `--secret-env NAME`: the app's
       `Datumo.Vault.Files`, `Datumo.Ledger.Files` and the variable that holds
@@ -28,6 +33,12 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
       personal fields.
     * `--log PATH`: the report (default `<to>.copy.json`). It holds no
       personal data: keep it as the copy's evidence.
+
+  With `--adopt-personal` it also records the deployed types that became
+  personal and have no events in the store: nothing in the clear to move,
+  but `mix datumo.freeze --check` asks for them too (since 0.7.47).
+
+  Both databases are closed when it ends, so neither keeps its lock.
 
   Afterwards: check the app on the new store, switch, and destroy the old
   database (and its backups) after the window you stated.
@@ -67,10 +78,16 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
     ctx = Mix.DatumoGen.setup()
     module = ctx.config.model
 
-    {:ok, from_db} = Fact.open(from)
-    Mix.Task.run("fact.create", ["--path", to, "--name", Path.basename(to), "--quiet"])
-    {:ok, to_db} = Fact.open(to)
+    try do
+      Datumo.Store.Copy.with_fact(from, to, fn from_db, to_db ->
+        copy(opts, ctx, module, from, to, from_db, to_db)
+      end)
+    rescue
+      e in ArgumentError -> Mix.raise(Exception.message(e))
+    end
+  end
 
+  defp copy(opts, ctx, module, from, to, from_db, to_db) do
     layer =
       if Datumo.Model.personal(ctx.model) != %{} do
         secret =
@@ -78,7 +95,7 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
           |> System.get_env()
           |> Kernel.||(Mix.raise("#{opts[:secret_env]} isn't set"))
 
-        {:ok, _} =
+        {:ok, pid} =
           Datumo.Store.Personal.start_link(
             model: module,
             inner: to_db,
@@ -89,9 +106,19 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
             secret: secret
           )
 
-        {Datumo.Store.Personal, module}
+        {pid, {Datumo.Store.Personal, module}}
       end
 
+    {pid, layer} = layer || {nil, nil}
+
+    try do
+      run_copy(opts, ctx, module, from, to, from_db, to_db, layer)
+    after
+      if pid, do: GenServer.stop(pid)
+    end
+  end
+
+  defp run_copy(opts, ctx, module, from, to, from_db, to_db, layer) do
     case Datumo.Store.Copy.run(from_db, to_db,
            model: module,
            personal: layer,
@@ -100,20 +127,30 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
       {:ok, report} ->
         log = opts[:log] || to <> ".copy.json"
 
+        # Deployed types that became personal with no events here: nothing
+        # to move, but the freeze check asks for their adoption too.
+        without_events =
+          if opts[:adopt_personal],
+            do: Datumo.Freeze.contracts(ctx.model) |> Datumo.Freeze.unadopted(ctx.lock),
+            else: []
+
+        without_events = without_events -- report["adopted"]
+
         report =
           Map.merge(report, %{
             "from" => from,
             "to" => to,
-            "on" => Date.to_iso8601(Date.utc_today())
+            "on" => Date.to_iso8601(Date.utc_today()),
+            "adopted_without_events" => without_events
           })
 
         File.write!(log, Jason.encode!(report, pretty: true) <> "\n")
-        adopted = record_adoption(ctx, report["adopted"])
+        adopted = record_adoption(ctx, Enum.sort(report["adopted"] ++ without_events))
 
         Mix.shell().info("""
         Copied #{report["copied"]} events into #{to}, checked one by one. Report: #{log}
         #{if adopted != [], do: "Adopted (recorded in #{ctx.model_file}): #{Enum.join(adopted, ", ")}\n", else: ""}#{for f <- report["forgotten_unheld"], do: "Forgotten, held by nobody: #{f["type"]}.#{f["field"]} in #{f["events"]} event(s)\n"}
-        Next: start the app on #{to}, check it, switch; destroy #{from} and its backups after the window you stated.
+        Next: start the app on #{to} (point its fact_path, or a symlink, at it: FACT recorded this path, so don't move or rename it), check it, switch; destroy #{from} and its backups after the window you stated.
         """)
 
       {:error, {:personal_in_the_clear, types}} ->

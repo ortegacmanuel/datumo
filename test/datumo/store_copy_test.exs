@@ -198,4 +198,46 @@ defmodule Datumo.Store.CopyFactTest do
 
     assert [_, _, %{"event_data" => %{"email" => "a@x"}}] = Store.read({Personal, T.Model}, :all)
   end
+
+  test "with_fact: the copy has the source's name, and neither keeps its lock",
+       %{tmp_dir: dir} do
+    from = Path.join(dir, "app_db")
+    Mix.Task.rerun("fact.create", ["--path", from, "--quiet"])
+
+    # Another name would be another database to the app: refused, nothing made.
+    assert_raise ArgumentError, ~r/must be a folder named app_db/, fn ->
+      Copy.with_fact(from, Path.join(dir, "app_db_copy"), fn _, _ -> :ok end)
+    end
+
+    refute File.exists?(Path.join(dir, "app_db_copy"))
+    assert_reopens(from)
+
+    to = Path.join([dir, "copy", "app_db"])
+
+    assert Copy.with_fact(from, to, fn _from_db, to_db ->
+             {:ok, context} = Fact.Registry.get_context(to_db)
+             context.database_name
+           end) == "app_db"
+
+    assert_reopens(from)
+
+    # Opened alone, the copy is the app's database by name.
+    {:ok, db} = Fact.open(to)
+    assert Fact.Registry.get_database_id("app_db") == {:ok, db}
+    Fact.close(db)
+
+    # Closed even when the copy raises.
+    assert_raise RuntimeError, fn ->
+      Copy.with_fact(from, Path.join([dir, "again", "app_db"]), fn _, _ -> raise "boom" end)
+    end
+
+    assert_reopens(from)
+  end
+
+  # Closed: nothing in this VM holds it, so it opens again, by its name.
+  defp assert_reopens(path) do
+    assert Fact.Registry.get_database_id(Path.basename(path)) == {:error, :not_found}
+    {:ok, db} = Fact.open(path)
+    Fact.close(db)
+  end
 end

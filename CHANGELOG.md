@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.47 (2026-12-13)
+
+What NAMU's one-time copy taught (its first in production).
+
+- `mix datumo.store.copy` refuses a `--to` whose folder isn't named like
+  `--from`'s database: FACT names a database after its folder, and the app
+  opens it by that name, so a copy at `data/fact_db_2` would never be found
+  (`--from data/fact_db --to data/copy/fact_db`). Its docs and closing
+  message say FACT records the copy's absolute path: point the app at it
+  (`:fact_path`, or a symlink), don't move or rename it.
+- `Datumo.Store.Copy.with_fact/3`: opens the source, creates the target and
+  closes both when the copy returns or raises (the task used to exit with
+  both open).
+- With `--adopt-personal`, the copy also records `personal_adopted` for the
+  deployed types that became personal and have no events in the store
+  (`Datumo.Freeze.unadopted/2`): nothing in the clear to move, but the
+  freeze check asked for them. The report lists them under
+  `"adopted_without_events"`.
+- `Datumo.Store.Fact.database_id!/2` takes a database whose registry is
+  named but has no table yet as "not ready" and waits, instead of crashing
+  the caller (a processor crashed once at NAMU's boot).
+
 ## 0.7.46 (2026-12-13)
 
 Personal values in retired events, and in events that hold a person's
