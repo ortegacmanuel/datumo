@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.7.51 (2026-12-13)
+
+The deploy recipe, end to end: an app made with `mix datumo.new` goes to a
+VPS with one command, then every push to `main` deploys.
+
+- `mix datumo.gen.deploy` (run by `mix datumo.new`, `--no-deploy` to
+  skip; Phoenix apps for now) adds `rel/env.sh.eex` (the node on loopback),
+  `.github/workflows/deploy.yml`, `deploy/README.md`, `plug Datumo.Health`
+  in the endpoint, the endpoint listening on 127.0.0.1, and, when the model
+  declares personal fields, the production `:personal` config (vault,
+  ledger, `Datumo.Ledger.Mirror` when `LEDGER_BUCKET` is set, secret).
+  `--check` says whether the files match this Datumo; `--force` rewrites
+  them.
+- `mix datumo.deploy.setup USER@SERVER --domain D` prepares a server
+  (Ubuntu 24.04 or newer) over your `ssh`, safely again and again: a user
+  and `/opt/<app>`, `.env` with a free port and new secrets (once), the
+  systemd service (`ExecStartPre`: `Datumo.Release.setup` and `preflight`),
+  `bin/activate`, `bin/backup` and its nightly timer, a `deploy` user
+  allowed only `bin/activate`, with a new key for CI. The proxy is
+  detected: nginx (a site with the WebSocket headers, then certbot) when
+  the server runs it, Caddy when nothing listens on 80 and 443. Writes
+  `deploy/server.env` and sets the GitHub secrets with `gh` (asking first).
+- `bin/activate` (what CI runs): unpacks into `releases/`, checks the
+  deployed events lock, switches `current`, restarts, waits for `/up` (90 s,
+  or three failed starts), rolls back and shows the log on failure, freezes
+  the new events when up, keeps five releases. Also `--rollback`, `--list`,
+  `--lock`.
+- `bin/backup`: `Datumo.Backup.run/2` in the running node, then restic to
+  S3-compatible storage (`backup.env`), with an optional Healthchecks ping.
+- `Datumo.Deploy` renders all of it from `priv/templates/deploy`; every
+  file carries the Datumo version that wrote it.
+
+Tested on Ubuntu 24.04 containers with systemd, one running nginx and one
+empty (Caddy): setup, a deploy, a release that fails at start rolled back
+in about 20 s, and a backup.
+
 ## 0.7.50 (2026-12-13)
 
 The erasure ledger off the machine: losing the machine no longer loses the

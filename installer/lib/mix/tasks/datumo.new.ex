@@ -30,6 +30,9 @@ defmodule Mix.Tasks.Datumo.New do
       leaves), and where the rules of the app's Datumo version are
       (`deps/datumo/usage-rules.md`). With Phoenix, the block goes into the
       `AGENTS.md` Phoenix writes. `--no-agents` leaves out both.
+    * The deploy recipe (`mix datumo.gen.deploy`, with Phoenix): a VPS
+      prepared once with `mix datumo.deploy.setup`, then every push to
+      `main` deploys (`--no-deploy`).
 
   Other options:
 
@@ -53,6 +56,7 @@ defmodule Mix.Tasks.Datumo.New do
     ci: :boolean,
     agents: :boolean,
     install: :boolean,
+    deploy: :boolean,
     datumo_path: :string
   ]
 
@@ -67,7 +71,7 @@ defmodule Mix.Tasks.Datumo.New do
 
         _ ->
           Mix.raise(
-            "mix datumo.new PATH [--no-phoenix] [--no-web] [--no-mcp] [--no-ci] [--no-agents]"
+            "mix datumo.new PATH [--no-phoenix] [--no-web] [--no-mcp] [--no-ci] [--no-agents] [--no-deploy]"
           )
       end
 
@@ -111,8 +115,9 @@ defmodule Mix.Tasks.Datumo.New do
         :error -> Mix.shell().yes?("\nFetch and install dependencies?")
       end
 
-    if installed?, do: install(path)
-    next_steps(path, a, installed?)
+    deploy? = a.phoenix and Keyword.get(opts, :deploy, true)
+    if installed?, do: install(path, deploy?)
+    next_steps(path, a, installed?, deploy?)
   end
 
   defp phoenix!(path, a) do
@@ -178,8 +183,8 @@ defmodule Mix.Tasks.Datumo.New do
     end
   end
 
-  defp install(path) do
-    for args <- [["deps.get"], ["format"]] do
+  defp install(path, deploy?) do
+    for args <- [["deps.get"], ["format"]] ++ if(deploy?, do: [["datumo.gen.deploy"]], else: []) do
       Mix.shell().info([:green, "* running ", :reset, "mix #{Enum.join(args, " ")}"])
 
       case System.cmd("mix", args, cd: path, stderr_to_stdout: true) do
@@ -189,7 +194,19 @@ defmodule Mix.Tasks.Datumo.New do
     end
   end
 
-  defp next_steps(path, a, installed?) do
+  defp next_steps(path, a, installed?, deploy?) do
+    deploy =
+      cond do
+        deploy? and installed? ->
+          "\n    To deploy (a VPS, then every push to main): deploy/README.md\n"
+
+        deploy? ->
+          "\n    To deploy (a VPS, then every push to main): mix datumo.gen.deploy, then deploy/README.md\n"
+
+        true ->
+          ""
+      end
+
     Mix.shell().info("""
 
     #{a.title} is ready: a Datumo app with an empty model (lib/#{a.app}/model.ex).
@@ -204,6 +221,7 @@ defmodule Mix.Tasks.Datumo.New do
           --command "AddBook book_id:string title:string" \\
           --event "BookAdded book_id:string:tag title:string" \\
           --access member
+    #{deploy}
     """)
   end
 end

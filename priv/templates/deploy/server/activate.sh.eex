@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# <%= @stamp %>
+#
+# Puts a release of <%= @app %> live. Run as root (the deploy user through
+# sudo, from CI):
+#
+#   activate <%= @base %>/incoming/<file>.tar.gz   unpack, check, switch, restart, roll back on failure
+#   activate --rollback [<release>]                back to the previous release (or the one named)
+#   activate --list                                the releases kept, the live one marked
+#   activate --lock                                the deployed events lock, to mirror into git
+set -euo pipefail
+
+APP=<%= @app %>
+BASE=<%= @base %>
+KEEP=5
+UP_WAIT=90
+
+die() { echo "activate: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+# The app user must be able to read where it starts (sudo keeps the
+# caller's directory; the VM won't boot from one it can't read).
+cd "$BASE"
+
+# The app's environment, for `bin/<app> eval` (as systemd gives it).
+load_env() {
+  set -a
+  # shellcheck disable=SC1091
+  . "$BASE/.env"
+  set +a
+  export PHX_SERVER=true HOME="$BASE" RELEASE_TMP="$BASE/tmp"
+}
+
+as_app() { runuser -u "$APP" -- "$@"; }
+
+# Up when /up answers 200; not when it doesn't within UP_WAIT seconds, or
+# systemd restarted it three times (it fails at start).
+up() {
+  local i restarts
+  for ((i = 0; i < UP_WAIT; i++)); do
+    if curl -fs -o /dev/null "http://127.0.0.1:${PORT}/up"; then return 0; fi
+    restarts=$(systemctl show -p NRestarts --value "$APP" 2>/dev/null || echo 0)
+    if [ "${restarts:-0}" -ge 3 ]; then return 1; fi
+    sleep 1
+  done
+  return 1
+}
+
+switch_to() {
+  ln -sfn "$1" "$BASE/current.new"
+  mv -T "$BASE/current.new" "$BASE/current"
+}
+
+restart_and_wait() {
+  systemctl restart "$APP" || true
+  up
+}
+
+case "${1:-}" in
+  --list)
+    live=$(readlink -f "$BASE/current" 2>/dev/null || true)
+    for d in $(ls -1 "$BASE/releases" | sort); do
+      if [ "$BASE/releases/$d" = "$live" ]; then echo "* $d"; else echo "  $d"; fi
+    done
+    exit 0
+    ;;
+  --lock)
+    cat "$BASE/state/events.lock.json" 2>/dev/null || echo "{}"
+    exit 0
+    ;;
+  --rollback)
+    load_env
+    live=$(readlink -f "$BASE/current" 2>/dev/null || true)
+    if [ -n "${2:-}" ]; then
+      target="$BASE/releases/$2"
+    else
+      target=$(ls -1d "$BASE"/releases/* | sort | grep -vxF "$live" | tail -n 1 || true)
+    fi
+    [ -n "$target" ] && [ -d "$target" ] || die "no release to roll back to"
+    echo "==> rolling back to $(basename "$target")"
+    switch_to "$target"
+    restart_and_wait || die "$(basename "$target") didn't come up either: journalctl -u $APP"
+    echo "==> live: $(basename "$target")"
+    exit 0
+    ;;
+  "" | -*)
+    die "usage: activate <tarball> | --rollback [<release>] | --list | --lock"
+    ;;
+esac
+
+tarball=$(readlink -f "$1")
+case "$tarball" in
+  "$BASE"/incoming/*.tar.gz) ;;
+  *) die "the release must be a .tar.gz in $BASE/incoming" ;;
+esac
+[ -f "$tarball" ] || die "no such file: $tarball"
+
+load_env
+name="$(date -u +%Y%m%dT%H%M%SZ)-$(basename "$tarball" .tar.gz)"
+dir="$BASE/releases/$name"
+lock="$BASE/state/events.lock.json"
+
+echo "==> unpacking $name"
+mkdir -p "$dir"
+tar -xzf "$tarball" -C "$dir"
+chown -R root:"$APP" "$dir"
+chmod -R g+rX,o-rwx "$dir"
+rm -f "$tarball"
+
+echo "==> deployed events: did any change?"
+if ! as_app "$dir/bin/$APP" eval "Datumo.Release.freeze_check(:$APP, against: \"$lock\")"; then
+  rm -rf "$dir"
+  die "the release didn't pass the check of deployed events (see above: a changed event, or a release that doesn't run here): nothing was switched"
+fi
+
+previous=$(readlink -f "$BASE/current" 2>/dev/null || true)
+
+echo "==> switching to $name and restarting"
+switch_to "$dir"
+if restart_and_wait; then
+  echo "==> up; freezing the new events"
+  as_app "$dir/bin/$APP" eval "Datumo.Release.freeze(:$APP, to: \"$lock\")"
+  # Keep the last $KEEP releases.
+  ls -1d "$BASE"/releases/* | sort | head -n -"$KEEP" | while read -r old; do
+    [ "$old" = "$dir" ] || rm -rf "$old"
+  done
+  echo "==> live: $name"
+  exit 0
+fi
+
+echo "==> $name isn't up (no /up within ${UP_WAIT}s, or it keeps failing at start); its log:" >&2
+journalctl -u "$APP" -n 40 --no-pager >&2 || true
+
+if [ -n "$previous" ] && [ -d "$previous" ]; then
+  echo "==> rolling back to $(basename "$previous")" >&2
+  switch_to "$previous"
+  if restart_and_wait; then
+    die "deploy failed, rolled back to $(basename "$previous") (it's up)"
+  fi
+  die "deploy failed and $(basename "$previous") didn't come up either"
+fi
+die "deploy failed (first release: nothing to roll back to)"

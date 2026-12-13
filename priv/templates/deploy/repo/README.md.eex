@@ -1,0 +1,49 @@
+<!-- <%= @stamp %> -->
+# Deploying <%= @app %>
+
+A Linux VPS (Ubuntu 24.04 or newer), systemd, and the proxy the server
+already runs (nginx with certbot), or Caddy on an empty one. Several apps can
+share one server: each has its own user, folder (`<%= @base %>`), port and
+service.
+
+## Once per app
+
+1. Point the domain at the server (an A record).
+2. From this repo:
+
+       mix datumo.deploy.setup root@SERVER --domain DOMAIN
+
+   It prepares the server (user, folders, `.env` with new secrets, the
+   systemd service, the proxy site with HTTPS, the backup timer, a `deploy`
+   user CI uses), writes `deploy/server.env`, and sets the GitHub secrets
+   `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` with `gh` (or says how).
+<%= if @personal do %>3. Keep `<%= @vault_secret_var %>` (in `<%= @base %>/.env`) in your password
+   manager as well: without it, the vault can't be read.
+<% end %>4. Commit `deploy/server.env` and push to `main`.
+
+From then on every push to `main` deploys once CI passes.
+
+## Backups
+
+Fill `<%= @base %>/backup.env` (restic, S3-compatible storage such as
+DigitalOcean Spaces) and run `mix datumo.deploy.setup` again: the nightly
+backup timer starts. Run one now:
+
+    ssh root@SERVER systemctl start <%= @app %>-backup && journalctl -u <%= @app %>-backup -n 20
+<%= if @personal do %>
+The erasure ledger isn't in the backups, on purpose: mirror it off the
+server (`Datumo.Ledger.Mirror`, `LEDGER_*` in `config/runtime.exs`).
+<% end %>
+## By hand
+
+    ssh root@SERVER <%= @base %>/bin/activate --list           # releases kept
+    ssh root@SERVER <%= @base %>/bin/activate --rollback       # back to the previous one
+    ssh root@SERVER journalctl -u <%= @app %> -f                # the app's log
+    ssh -t root@SERVER 'set -a; . <%= @base %>/.env; set +a; HOME=<%= @base %> runuser -u <%= @app %> -- <%= @base %>/current/bin/<%= @app %> remote'
+
+## Restore
+
+With the app stopped: restore the cut with restic, bring the erasure ledger
+back from its mirror, then `Datumo.Restore.run(:<%= @app %>, from: DIR)` (see
+its docs). It refuses anything that would break the app or bring back an
+erased person.

@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# <%= @stamp %>
+#
+# Prepares this server for <%= @app %> (mix datumo.deploy.setup runs it as
+# root over SSH). Safe to run again: it keeps the port, the secrets and the
+# data, and rewrites only the files Datumo generates.
+set -euo pipefail
+
+APP=<%= @app %>
+BASE=<%= @base %>
+DOMAIN=<%= @domain %>
+PROXY=<%= @proxy %>
+CI_KEY='<%= @ci_key %>'
+PERSONAL=<%= if @personal, do: "yes", else: "no" %>
+VAULT_SECRET_VAR=<%= @vault_secret_var %>
+
+say() { echo "==> $*"; }
+die() { echo "setup: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+
+# --- The system -------------------------------------------------------------
+. /etc/os-release
+case "${ID}:${VERSION_ID}" in
+  ubuntu:2[4-9].*|ubuntu:[3-9]*|debian:1[3-9]*) ;;
+  *) die "this server runs ${PRETTY_NAME}: Datumo's releases are built on Ubuntu 24.04 and run on Ubuntu 24.04 or newer (or Debian 13)" ;;
+esac
+say "${PRETTY_NAME}"
+
+need=()
+for cmd in curl restic openssl ss; do command -v "$cmd" >/dev/null || need+=("$cmd"); done
+if [ ${#need[@]} -gt 0 ]; then
+  pkgs=()
+  for cmd in "${need[@]}"; do case "$cmd" in ss) pkgs+=(iproute2) ;; *) pkgs+=("$cmd") ;; esac; done
+  say "installing ${pkgs[*]}"
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${pkgs[@]}" >/dev/null
+fi
+
+# --- The proxy: what the server runs, or Caddy on an empty one --------------
+if [ "$PROXY" = auto ]; then
+  if systemctl is-active --quiet nginx; then
+    PROXY=nginx
+  elif systemctl is-active --quiet caddy; then
+    PROXY=caddy
+  elif [ -z "$(ss -ltnH '( sport = :80 or sport = :443 )')" ]; then
+    PROXY=caddy
+  else
+    die "something other than nginx or Caddy listens on port 80 or 443: run again with --proxy none and point it at the app yourself"
+  fi
+fi
+say "proxy: $PROXY"
+
+# --- Users and folders ------------------------------------------------------
+id -u "$APP" >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --no-create-home --shell /usr/sbin/nologin "$APP"
+id -u deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
+
+install -d -o root -g root -m 0755 "$BASE" "$BASE/bin"
+install -d -o root -g "$APP" -m 0750 "$BASE/releases"
+for d in data ledger state backup tmp; do install -d -o "$APP" -g "$APP" -m 0700 "$BASE/$d"; done
+install -d -o deploy -g deploy -m 0755 "$BASE/incoming"
+
+if [ -n "$CI_KEY" ]; then
+  install -d -o deploy -g deploy -m 0700 /home/deploy/.ssh
+  touch /home/deploy/.ssh/authorized_keys
+  grep -qxF "$CI_KEY" /home/deploy/.ssh/authorized_keys || echo "$CI_KEY" >> /home/deploy/.ssh/authorized_keys
+  chown deploy:deploy /home/deploy/.ssh/authorized_keys
+  chmod 0600 /home/deploy/.ssh/authorized_keys
+fi
+
+# --- The port and the secrets: chosen once, kept --------------------------
+if [ -f "$BASE/.env" ]; then
+  PORT=$(sed -n 's/^PORT=//p' "$BASE/.env")
+  say "keeping $BASE/.env (port $PORT)"
+else
+  taken=" $(cat /opt/*/.env 2>/dev/null | sed -n 's/^PORT=//p' | tr '\n' ' ' || true) "
+  PORT=4000
+  while [[ "$taken" == *" $PORT "* ]] || ss -ltnH "( sport = :$PORT )" | grep -q .; do PORT=$((PORT + 1)); done
+  cookie=$(openssl rand -hex 32)
+  {
+    echo "# $APP's environment (systemd's EnvironmentFile). Keep a copy of the secrets in a password manager."
+    echo "PORT=$PORT"
+    echo "PHX_HOST=$DOMAIN"
+    echo "SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')"
+    echo "RELEASE_COOKIE=$cookie"
+    echo "FACT_PATH=$BASE/data/fact_db"
+    if [ "$PERSONAL" = yes ]; then
+      echo "VAULT_PATH=$BASE/data/vault"
+      echo "LEDGER_PATH=$BASE/ledger/erasures.jsonl"
+      echo "$VAULT_SECRET_VAR=$(openssl rand -base64 48 | tr -d '\n')"
+    fi
+  } > "$BASE/.env"
+  chmod 0600 "$BASE/.env"
+  NEW_SECRETS=yes
+  say "wrote $BASE/.env (port $PORT)"
+fi
+
+if [ ! -f "$BASE/backup.env" ]; then
+  cat > "$BASE/backup.env" <<'DATUMO_EOF'
+# restic's settings for the nightly backup (bin/backup). S3-compatible
+# storage, e.g. DigitalOcean Spaces:
+#   RESTIC_REPOSITORY=s3:https://fra1.digitaloceanspaces.com/<bucket>/<app>
+RESTIC_REPOSITORY=
+RESTIC_PASSWORD=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+# Optional: pinged after each backup (/fail on failure), e.g. Healthchecks.io.
+HEALTHCHECK_URL=
+DATUMO_EOF
+  chmod 0600 "$BASE/backup.env"
+fi
+
+# --- Datumo's files ---------------------------------------------------------
+put() { # put PATH MODE OWNER, content on stdin
+  local tmp
+  tmp=$(mktemp)
+  cat > "$tmp"
+  sed -i "s/__PORT__/$PORT/g" "$tmp"
+  install -o "${3%%:*}" -g "${3##*:}" -m "$2" "$tmp" "$1"
+  rm -f "$tmp"
+}
+
+put "$BASE/bin/activate" 0755 root:root <<'DATUMO_EOF'
+<%= @files.activate %>DATUMO_EOF
+put "$BASE/bin/backup" 0755 root:root <<'DATUMO_EOF'
+<%= @files.backup %>DATUMO_EOF
+put "/etc/systemd/system/$APP.service" 0644 root:root <<'DATUMO_EOF'
+<%= @files.service %>DATUMO_EOF
+put "/etc/systemd/system/$APP-backup.service" 0644 root:root <<'DATUMO_EOF'
+<%= @files.backup_service %>DATUMO_EOF
+put "/etc/systemd/system/$APP-backup.timer" 0644 root:root <<'DATUMO_EOF'
+<%= @files.backup_timer %>DATUMO_EOF
+
+sudoers=$(mktemp)
+cat > "$sudoers" <<'DATUMO_EOF'
+<%= @files.sudoers %>DATUMO_EOF
+visudo -cqf "$sudoers" || die "the sudoers rule doesn't check"
+install -o root -g root -m 0440 "$sudoers" "/etc/sudoers.d/datumo-$APP"
+rm -f "$sudoers"
+
+systemctl daemon-reload
+systemctl enable --quiet "$APP.service"
+if grep -q '^RESTIC_REPOSITORY=.\+' "$BASE/backup.env"; then
+  systemctl enable --quiet --now "$APP-backup.timer"
+  BACKUPS=on
+else
+  BACKUPS=off
+fi
+
+# --- The proxy's site ---------------------------------------------------------
+case "$PROXY" in
+  nginx)
+    put "/etc/nginx/sites-available/$APP" 0644 root:root <<'DATUMO_EOF'
+<%= @files.nginx %>DATUMO_EOF
+    ln -sfn "/etc/nginx/sites-available/$APP" "/etc/nginx/sites-enabled/$APP"
+    nginx -t -q
+    systemctl reload nginx
+    if [ -d "/etc/letsencrypt/live/$DOMAIN" ]; then
+      say "certificate for $DOMAIN already there"
+      certbot install --nginx --cert-name "$DOMAIN" --redirect --non-interactive >/dev/null 2>&1 || true
+    elif command -v certbot >/dev/null; then
+      certbot --nginx -d "$DOMAIN" --redirect --non-interactive \
+        || say "certbot didn't get a certificate (is $DOMAIN pointing here? has certbot an account? run: certbot --nginx -d $DOMAIN)"
+    else
+      say "no certbot: install it and run certbot --nginx -d $DOMAIN for HTTPS"
+    fi
+    ;;
+  caddy)
+    if ! command -v caddy >/dev/null; then
+      say "installing Caddy"
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null
+    fi
+    install -d -m 0755 /etc/caddy/sites
+    grep -qxF 'import /etc/caddy/sites/*.caddy' /etc/caddy/Caddyfile 2>/dev/null \
+      || { printf '\nimport /etc/caddy/sites/*.caddy\n' >> /etc/caddy/Caddyfile; }
+    put "/etc/caddy/sites/$APP.caddy" 0644 root:root <<'DATUMO_EOF'
+<%= @files.caddy %>DATUMO_EOF
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
+      || die "Caddy's config doesn't validate: caddy validate --config /etc/caddy/Caddyfile"
+    systemctl enable --quiet --now caddy
+    systemctl reload caddy
+    ;;
+  none)
+    say "no proxy site written: send https://$DOMAIN to 127.0.0.1:$PORT (keep the WebSocket upgrade headers)"
+    ;;
+esac
+
+# --- What the developer's machine reads back ----------------------------------
+echo "DATUMO server PORT=$PORT"
+echo "DATUMO server PROXY=$PROXY"
+echo "DATUMO server OS=${ID}-${VERSION_ID}"
+echo "DATUMO server BACKUPS=$BACKUPS"
+if [ "${NEW_SECRETS:-}" = yes ] && [ "$PERSONAL" = yes ]; then
+  echo "DATUMO secret $VAULT_SECRET_VAR"
+fi
+say "ready: the first push to main deploys $APP"

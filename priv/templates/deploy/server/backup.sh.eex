@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# <%= @stamp %>
+#
+# The nightly backup of <%= @app %> (its systemd timer runs it as root):
+# a cut taken inside the running app (Datumo.Backup: writes held for a
+# moment), sent off the machine by restic, then removed. The erasure ledger
+# isn't in it: Datumo.Ledger.Mirror keeps that off the machine.
+#
+# Settings in <%= @base %>/backup.env (0600): RESTIC_REPOSITORY,
+# RESTIC_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and optionally
+# HEALTHCHECK_URL (pinged on success, /fail on failure).
+set -euo pipefail
+
+APP=<%= @app %>
+BASE=<%= @base %>
+CUT="$BASE/backup/cut"
+# The app user must be able to read where it starts (sudo keeps the
+# caller's directory; the VM won't boot from one it can't read).
+cd "$BASE"
+
+set -a
+# shellcheck disable=SC1091
+. "$BASE/.env"
+# shellcheck disable=SC1091
+. "$BASE/backup.env"
+set +a
+export HOME="$BASE" RELEASE_TMP="$BASE/tmp"
+
+ping() {
+  if [ -n "${HEALTHCHECK_URL:-}" ]; then curl -fsS -m 10 --retry 3 -o /dev/null "$HEALTHCHECK_URL$1" || true; fi
+}
+trap 'ping /fail' ERR
+
+[ -n "${RESTIC_REPOSITORY:-}" ] || { echo "backup: RESTIC_REPOSITORY isn't set in $BASE/backup.env" >&2; exit 1; }
+
+rm -rf "$CUT"
+out=$(runuser -u "$APP" -- "$BASE/current/bin/$APP" rpc \
+  "case Datumo.Backup.run(:$APP, to: \"$CUT\") do {:ok, _} -> IO.puts(\"datumo-backup-ok\"); e -> IO.inspect(e) end")
+echo "$out"
+grep -q '^datumo-backup-ok' <<<"$out" || { echo "backup: the cut failed" >&2; false; }
+
+restic cat config >/dev/null 2>&1 || restic init
+restic backup --host "$APP" --tag "$APP" --tag datumo "$CUT"
+rm -rf "$CUT"
+ping ""
+echo "backup: done"

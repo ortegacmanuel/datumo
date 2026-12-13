@@ -1,0 +1,28 @@
+# <%= @stamp %>
+[Unit]
+Description=<%= @app %> (a Datumo app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=<%= @app %>
+Group=<%= @app %>
+WorkingDirectory=<%= @base %>
+EnvironmentFile=<%= @base %>/.env
+Environment=PHX_SERVER=true HOME=<%= @base %> RELEASE_TMP=<%= @base %>/tmp
+# Creates the store the first time; refuses to start on a wrong path, a
+# missing secret, a ledger in the wrong place (Datumo.Release).
+ExecStartPre=<%= @base %>/current/bin/<%= @app %> eval "Datumo.Release.setup(:<%= @app %>); Datumo.Release.preflight(:<%= @app %>)"
+ExecStart=<%= @base %>/current/bin/<%= @app %> start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=<%= @memory %>
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
