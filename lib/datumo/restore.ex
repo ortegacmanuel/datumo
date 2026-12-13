@@ -12,9 +12,9 @@ defmodule Datumo.Restore do
       elsewhere would read and write the old one);
     * the store is open: its lock is held (the app is running);
     * the app keeps personal data and its erasure ledger has fewer entries
-      than at the cut, or is missing: bring it back from its mirror first
-      (`Datumo.Ledger.Mirror`), or a restore would bring back people who
-      asked to be erased.
+      than at the cut, or is missing, or is behind its mirror: bring it back
+      from the mirror first (`Datumo.Ledger.Mirror.fetch/1`), or a restore
+      would bring back people who asked to be erased.
 
   Then it moves what's there aside (`<path>.before-restore-<time>`) and
   copies the cut in: the store, the vault and the app's backed-up folders.
@@ -68,7 +68,7 @@ defmodule Datumo.Restore do
       [
         place(settings.store, Path.join(from, "fact_db")),
         lock(settings.store),
-        ledger(settings, manifest)
+        ledger_problem(settings, manifest)
       ],
       &is_nil/1
     )
@@ -104,6 +104,9 @@ defmodule Datumo.Restore do
     end
   end
 
+  @doc false
+  def ledger_problem(settings, manifest), do: ledger(settings, manifest)
+
   defp ledger(%{ledger: nil}, %{"erasures" => n}) when is_integer(n) and n > 0,
     do: "the cut was taken with #{n} erasure(s) in the ledger, and this app has no `ledger:`"
 
@@ -111,7 +114,7 @@ defmodule Datumo.Restore do
 
   defp ledger(%{ledger: {adapter, opts}}, manifest) do
     expected = manifest["erasures"] || 0
-    path = opts[:path]
+    path = if adapter == Datumo.Ledger.Mirror, do: elem(opts[:local], 1)[:path], else: opts[:path]
 
     cond do
       (path && not File.exists?(path)) and expected > 0 ->
@@ -119,18 +122,42 @@ defmodule Datumo.Restore do
           "bring it back from its mirror first"
 
       true ->
-        {:ok, pid} = adapter.start_link(opts)
-
-        try do
-          count = length(Datumo.Ledger.entries({adapter, pid}))
-
-          if count < expected,
-            do:
-              "the erasure ledger has #{count} entries and had #{expected} at the cut: it's " <>
-                "older than the backup. Bring it back from its mirror first"
-        after
-          if Process.alive?(pid), do: GenServer.stop(pid)
+        case start(adapter, opts) do
+          {:ok, pid} -> count(adapter, pid, expected)
+          {:error, {:ledger_behind_mirror, message}} -> message
+          {:error, reason} -> "the erasure ledger didn't start: #{inspect(reason)}"
         end
+    end
+  end
+
+  # A ledger that refuses to start (a mirror ahead of it) exits; the caller,
+  # linked, would exit with it.
+  defp start(adapter, opts) do
+    trapping = Process.flag(:trap_exit, true)
+
+    try do
+      adapter.start_link(opts)
+    after
+      receive do
+        {:EXIT, _pid, _reason} -> :ok
+      after
+        0 -> :ok
+      end
+
+      Process.flag(:trap_exit, trapping)
+    end
+  end
+
+  defp count(adapter, pid, expected) do
+    try do
+      count = length(Datumo.Ledger.entries({adapter, pid}))
+
+      if count < expected,
+        do:
+          "the erasure ledger has #{count} entries and had #{expected} at the cut: it's " <>
+            "older than the backup. Bring it back from its mirror first"
+    after
+      if Process.alive?(pid), do: GenServer.stop(pid)
     end
   end
 end

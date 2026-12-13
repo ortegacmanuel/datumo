@@ -56,7 +56,9 @@ if Code.ensure_loaded?(Plug) do
 
     @doc """
     Each check, `true` when it passes: `%{store:, runtime:, personal:}`
-    (`personal` is `true` when the model declares no personal fields).
+    (`personal` is `true` when the model declares no personal fields). With
+    an erasure ledger mirror (`Datumo.Ledger.Mirror`), also
+    `ledger_mirror:`, its `status/1`, which `/up` doesn't check.
     """
     def status(opts) do
       model = Keyword.fetch!(opts, :model)
@@ -67,6 +69,19 @@ if Code.ensure_loaded?(Plug) do
         runtime: runtime_up?(model),
         personal: personal_up?(model)
       }
+      |> Map.merge(mirror(model))
+    end
+
+    # The erasure ledger's mirror, when there is one: how far behind it is.
+    # Shown, not checked: `/up` stays green while the remote is down.
+    defp mirror(model) do
+      case :persistent_term.get({Datumo.Store.Personal, model}, nil) do
+        %{ledger: {Datumo.Ledger.Mirror, pid}} ->
+          %{ledger_mirror: Datumo.Ledger.Mirror.status(pid)}
+
+        _ ->
+          %{}
+      end
     end
 
     defp failing(status), do: Enum.find([:store, :runtime, :personal], &(not status[&1]))

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.50 (2026-12-13)
+
+The erasure ledger off the machine: losing the machine no longer loses the
+record of who asked to be erased.
+
+- `Datumo.Ledger.Mirror`: a ledger kept locally (any adapter, `local:`) and
+  mirrored to S3-compatible storage (`remote:`). An erasure is written
+  locally first and never waits for the network; the whole ledger then goes
+  up as one object, one upload at a time, retried with backoff while the
+  remote is down. It never uploads fewer entries than the remote holds: if
+  the remote has more when it starts, it refuses to start (the local
+  ledger was lost or restored from an old copy). `fetch/1` brings the local
+  one back from the mirror; `status/1` says how far behind the mirror is.
+- `Datumo.Ledger.S3`: put and get one object with AWS Signature Version 4,
+  path-style, on `:httpc` and `:crypto` (no new dependency; checked against
+  AWS's published example).
+- `Datumo.Health.status/1` shows the mirror's status (`ledger_mirror:`);
+  `/up` doesn't check it. The backup manifest records `erasures_mirrored`.
+- `Datumo.Restore` refuses a ledger behind its mirror, and reads a mirrored
+  ledger's local file; `Datumo.Release.preflight/2` checks the local file's
+  place too.
+
 ## 0.7.49 (2026-12-13)
 
 Backups that restore: a consistent cut of a running app, checked against a

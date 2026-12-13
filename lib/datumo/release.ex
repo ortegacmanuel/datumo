@@ -216,6 +216,8 @@ defmodule Datumo.Release do
     end
   end
 
+  # A mirrored ledger's file is its local one (`Datumo.Ledger.Mirror`).
+  defp file_option({Datumo.Ledger.Mirror, opts}) when is_list(opts), do: file_option(opts[:local])
   defp file_option({_adapter, opts}) when is_list(opts), do: opts[:path]
   defp file_option(_), do: nil
 

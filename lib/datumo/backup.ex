@@ -62,7 +62,8 @@ defmodule Datumo.Backup do
           "datumo" => to_string(Application.spec(:datumo, :vsn)),
           "taken_at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601(),
           "recorded_path" => recorded,
-          "erasures" => erasures(settings)
+          "erasures" => erasures(settings),
+          "erasures_mirrored" => mirrored(settings)
         })
 
       File.write!(Path.join(to, "manifest.json"), Jason.encode_to_iodata!(manifest, pretty: true))
@@ -247,6 +248,15 @@ defmodule Datumo.Backup do
   defp erasures(%{model: model}) do
     case model && :persistent_term.get({Datumo.Store.Personal, model}, nil) do
       %{ledger: ledger} when ledger != nil -> length(Datumo.Ledger.entries(ledger))
+      _ -> nil
+    end
+  end
+
+  # How many of them its mirror holds (`Datumo.Ledger.Mirror`), `nil`
+  # without one.
+  defp mirrored(%{model: model}) do
+    case model && :persistent_term.get({Datumo.Store.Personal, model}, nil) do
+      %{ledger: {Datumo.Ledger.Mirror, pid}} -> Datumo.Ledger.Mirror.status(pid).mirrored
       _ -> nil
     end
   end

@@ -20,7 +20,9 @@ defmodule Datumo.Ledger do
   grows.
 
   An adapter implements this behaviour; `Datumo.Ledger.Files` and
-  `Datumo.Ledger.Memory` come with Datumo.
+  `Datumo.Ledger.Memory` come with Datumo, and `Datumo.Ledger.Mirror`
+  keeps a copy off the machine (S3-compatible storage), so losing the
+  machine doesn't lose the erasures.
   """
 
   @type entry :: %{String.t() => String.t()}
