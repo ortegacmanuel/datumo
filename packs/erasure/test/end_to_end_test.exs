@@ -63,6 +63,28 @@ defmodule Datumo.Erasure.EndToEndTest do
         @member
       )
 
+    # Before asking, the person sees what asking would do: the account
+    # erased, the contracts kept five years from signing, and why.
+    held = read(store, "datumo.erasure/Personal data held", "m1", @member)
+    kept_until = Datumo.Erasure.Rules.plus(signed_on, [5, "years"])
+
+    assert %{
+             subject_id: "m1",
+             purposes: [
+               %{purpose: "account", holds: true, on_request: :erase, status: nil},
+               %{
+                 purpose: "contracts",
+                 holds: true,
+                 on_request: :keep,
+                 until: ^kept_until,
+                 ground: "Commercial code: 5 years"
+               }
+             ]
+           } = held
+
+    # Nobody else sees it.
+    assert read(store, "datumo.erasure/Personal data held", "m1", @other) == nil
+
     # Another member may not ask for m1.
     assert {:error, %Ecto.Changeset{errors: [subject_id: _]}} =
              execute(store, "datumo.erasure/Request erasure", %{subject_id: "m1"}, @other)
@@ -77,6 +99,8 @@ defmodule Datumo.Erasure.EndToEndTest do
     assert until == Datumo.Erasure.Rules.plus(signed_on, [5, "years"])
 
     # The automation erases the account, tells the recipients, records it.
+    # The person is told first, while the app can still reach them.
+    assert_receive {:told, %{subject_id: "m1", purpose: "account"}}, 5_000
     assert_receive {:notified, %{subject_id: "m1", purpose: "account"}}, 5_000
 
     record =
@@ -113,7 +137,56 @@ defmodule Datumo.Erasure.EndToEndTest do
     assert Enum.sort(Enum.map(Datumo.Ledger.entries(c.ledger), &{&1["kind"], &1["purpose"]})) ==
              [{"erase", "account"}, {"restrict", "contracts"}]
 
-    # The record is an admin's to read.
+    assert %{purposes: [%{purpose: "account", status: :erased}, %{status: :deferred}]} =
+             read(store, "datumo.erasure/Personal data held", "m1", @member)
+
+    # The record is an admin's to read here (`access:`).
     assert {:error, :forbidden} = read(store, "datumo.erasure/Erasure record", "m1", @member)
+
+    # Served wider, each reads only whom they may ask for (`may_request?`):
+    # the person their own, an admin anyone's; another member nothing.
+    alias Datumo.Erasure.ErasureRecord
+    assert Enum.all?(record, &(&1.subject_id == "m1"))
+    assert ErasureRecord.visible?(record, @member)
+    assert ErasureRecord.visible?(record, @admin)
+    refute ErasureRecord.visible?(record, @other)
+    assert ErasureRecord.visible?([], @other)
+  end
+
+  test "an admin records a request that came by email, from the day it was received", %{
+    store: store
+  } do
+    {:ok, _} =
+      execute(store, "Register", %{member_id: "m2", name: "Bea", email: "bea@x.org"}, @other)
+
+    received = Date.add(Date.utc_today(), -10)
+    tomorrow = Date.add(Date.utc_today(), 1)
+
+    # Not a member's to record, and never in the future.
+    assert {:error, :forbidden} =
+             execute(
+               store,
+               "datumo.erasure/Record erasure request",
+               %{subject_id: "m2", received_on: received},
+               @other
+             )
+
+    assert {:error, %Ecto.Changeset{errors: [received_on: _]}} =
+             execute(
+               store,
+               "datumo.erasure/Record erasure request",
+               %{subject_id: "m2", received_on: tomorrow},
+               @admin
+             )
+
+    {:ok, [%Datumo.Erasure.Events.ErasureRequested{purpose: "account", due_on: due}]} =
+      execute(
+        store,
+        "datumo.erasure/Record erasure request",
+        %{subject_id: "m2", purposes: ["account"], received_on: received},
+        @admin
+      )
+
+    assert due == Datumo.Erasure.Rules.plus(received, [1, "months"])
   end
 end

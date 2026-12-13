@@ -129,6 +129,11 @@ defmodule Host.Packs.Erasure do
   def may_request?(%{"id" => id}, subject), do: id == subject
   def may_request?(_requested_by, _subject), do: false
 
+  def notify_subject(row) do
+    if pid = :persistent_term.get({__MODULE__, :test}, nil), do: send(pid, {:told, row})
+    :ok
+  end
+
   def notify_recipients(row) do
     if pid = :persistent_term.get({__MODULE__, :test}, nil), do: send(pid, {:notified, row})
     :ok
@@ -140,11 +145,16 @@ defmodule Host.Model do
   use Datumo.Model, name: "Host", identity: Host.Identity
 
   pack Datumo.Erasure,
-    version: 2,
+    version: 3,
     hooks: Host.Packs.Erasure,
     subject: :member_id,
     labels: [chapter: "Datos personales", "Request erasure": "Olvidar a la persona"],
-    access: ["Request erasure": :member, "Erasure record": :admin]
+    access: [
+      "Request erasure": :member,
+      "Record erasure request": :admin,
+      "Erasure record": :admin,
+      "Personal data held": :member
+    ]
 
   personal_purposes do
     purpose :account, erase: :on_request

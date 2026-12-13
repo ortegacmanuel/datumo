@@ -3,6 +3,10 @@ defmodule Datumo.Erasure.ErasureRecord do
   A person's erasure history (`args`: their id): every outcome, in order,
   with its dates and grounds. The evidence the controller keeps; it holds
   no personal data.
+
+  Whoever may ask for the person's erasure (the app's `may_request?/2`)
+  may read it; anyone else reads `nil` (`visible?/2`, since 0.2.1), so the
+  view can be served to people for their own record.
   """
   @behaviour Datumo.StateView
 
@@ -22,10 +26,22 @@ defmodule Datumo.Erasure.ErasureRecord do
   def apply_event(rows, %{"event_type" => "datumo.erasure." <> outcome, "event_data" => d}) do
     row =
       %{outcome: outcome(outcome)}
-      |> Map.merge(Map.new(Map.delete(d, "subject_id"), fn {k, v} -> {String.to_atom(k), v} end))
+      |> Map.merge(Map.new(d, fn {k, v} -> {String.to_atom(k), v} end))
 
     rows ++ [row]
   end
+
+  # The rows all name one person: the requester sees them if they may ask
+  # for that person's erasure. No rows reveal nothing.
+  @impl true
+  def visible?([], _actor), do: true
+
+  def visible?([%{subject_id: id} | _], actor),
+    do:
+      Datumo.Pack.hook(Datumo.Erasure, :may_request?, [
+        Datumo.Pack.audit(Datumo.Erasure, actor),
+        id
+      ]) == true
 
   defp outcome("ErasureRequested"), do: :requested
   defp outcome("ErasureDeferred"), do: :deferred

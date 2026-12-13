@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+Model version 3, what an app needs for a self-service erasure screen.
+Versions 1 and 2 are unchanged, except the record's scope below.
+
+  * "Personal data held": for one person, each purpose holding their data,
+    what asking to be forgotten would do to it (erased within the month,
+    or kept until a date, on the app's ground) and where it stands.
+  * "Record erasure request": staff record a request that came by email,
+    letter or call on the day it was received, so the month runs from
+    then (Art. 12(3)). Never in the future.
+  * Hook `notify_subject/1`: called before a purpose's values are erased,
+    while the app can still reach the person; the values wait until `:ok`.
+  * "Erasure record" (every version) and "Personal data held" read `nil`
+    for anyone the app's `may_request?/2` doesn't let ask for the person,
+    so the views can be served to people for their own.
+
+To move: raise `version: 3`, write `notify_subject/1`, and give the new
+slices `access:`.
+
 ## 0.2.0 (2026-12-12)
 
 Model version 2, for Datumo 0.7.43: each deferral is restricted until it's

@@ -31,9 +31,15 @@ defmodule Datumo.Erasure.ErasureRecord.Scenarios do
     read "u1"
 
     expect [
-      %{outcome: :requested, purpose: "account", due_on: "2027-01-12"},
-      %{outcome: :deferred, purpose: "contracts", until: "2030-06-30", ground: "g"},
-      %{outcome: :completed, purpose: "account", completed_on: "2026-12-13"}
+      %{outcome: :requested, subject_id: "u1", purpose: "account", due_on: "2027-01-12"},
+      %{
+        outcome: :deferred,
+        subject_id: "u1",
+        purpose: "contracts",
+        until: "2030-06-30",
+        ground: "g"
+      },
+      %{outcome: :completed, subject_id: "u1", purpose: "account", completed_on: "2026-12-13"}
     ]
   end
 end

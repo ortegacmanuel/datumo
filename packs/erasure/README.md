@@ -21,11 +21,16 @@ That writes one line in `model.ex`, and the hooks module to write:
 
 ```elixir
 pack Datumo.Erasure,
-  version: 2,
+  version: 3,
   hooks: Library.Packs.Erasure,
   subject: :member_id,
   labels: [chapter: "Datos personales", "Request erasure": "Olvidar a la persona"],
-  access: ["Request erasure": :member, "Erasure record": :admin]
+  access: [
+    "Request erasure": :member,
+    "Personal data held": :member,
+    "Erasure record": :member,
+    "Record erasure request": :admin
+  ]
 ```
 
 `subject:` is the field naming the person in the app's personal fields
@@ -40,20 +45,31 @@ personal: [
 ]
 ```
 
-## The slices (model version 2)
+## The slices (model version 3)
 
 | Slice | What |
 |---|---|
 | Request erasure | `RequestErasure(subject_id, purposes)`. For each purpose holding the person's data (all, when none is named): `ErasureRequested`, due in a month, for one erased on request; `ErasureDeferred` until its period ends, with its ground, for one the law makes the app keep. |
+| Record erasure request | The same, for a request that came another way (email, letter, call): staff give the day it was received, not in the future, and the month runs from then. |
 | Extend erasure deadline | `ErasureExtended`: up to three months from the request (Art. 12(3)). |
 | Refuse erasure | `ErasureRefused` for a pending request, with its ground (Art. 17(3)). |
 | Restrictions to apply | The deferrals not restricted yet. |
 | Restrict | The automation: restricts a deferral's values (Art. 18), records `ErasureRestricted`. |
 | Erasures to do | What's to erase on a day: requests, and deferrals whose date has come; late ones marked. |
-| Erase | The automation: erases the values, calls `notify_recipients/1`, records `ErasureCompleted`. |
+| Erase | The automation: calls `notify_subject/1` (version 3), erases the values, calls `notify_recipients/1`, records `ErasureCompleted`. |
 | Erasure record | A person's history: every outcome with its dates and grounds. |
+| Personal data held | For one person, each purpose holding their data: what asking would do (erased within the month, or kept until a date on the app's ground) and where it stands. What a screen shows before and after the person asks. |
 
-Version 1 is the same without the two restriction slices.
+Version 2 is the same without "Record erasure request", "Personal data
+held" and `notify_subject/1`; version 1 also without the two restriction
+slices.
+
+**The screen is the app's.** The pack has none: the app draws it in its
+own layout and language, and calls the slices by name. Both views read
+`nil` for anyone the app's `may_request?/2` doesn't let ask for the
+person, so they can be served to people for their own. The screen can't
+be the only way to ask: a request by email or letter counts from the day
+it arrives ("Record erasure request").
 
 **While deferred, restricted.** A deferred purpose's values are kept, but
 read as forgotten everywhere except in the app's read models that declare

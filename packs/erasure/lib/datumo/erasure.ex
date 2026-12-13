@@ -4,13 +4,14 @@ defmodule Datumo.Erasure do
   data layer (`Datumo.Store.Personal`). One line in the app's model:
 
       pack Datumo.Erasure,
-        version: 2,
+        version: 3,
         hooks: Library.Packs.Erasure,
         subject: :member_id,
         access: ["Request erasure": :admin, "Erasure record": :admin]
 
-  Version 2 restricts a deferred purpose's values until they're erased;
-  version 1 doesn't.
+  Version 3 adds what a screen needs ("Personal data held", "Record
+  erasure request", the hook `notify_subject/1`); version 2 restricts a
+  deferred purpose's values until they're erased; version 1 doesn't.
 
   `subject:` is the app's field naming the person (the `subject:` of its
   personal fields). See the README for what the pack does and what stays
@@ -26,10 +27,19 @@ defmodule Datumo.Erasure do
     * `notify_recipients(%{subject_id:, purpose:})`: tell whoever the app
       gave the data to (Art. 19). `:ok`, or `{:error, reason}` to be tried
       again.
+    * `notify_subject(%{subject_id:, purpose:})` (version 3): tell the
+      person their data for the purpose is being erased, before it is, so
+      the app can still reach them. `:ok`, or `{:error, reason}` to be
+      tried again; the values aren't erased until it's `:ok`.
   """
   use Datumo.Pack,
     namespace: "datumo.erasure",
-    versions: [{1, Datumo.Erasure.Model.V1}, {2, Datumo.Erasure.Model.V2}],
+    versions: [
+      {1, Datumo.Erasure.Model.V1},
+      {2, Datumo.Erasure.Model.V2},
+      {3, Datumo.Erasure.Model.V3,
+       hooks: [may_request?: 2, notify_recipients: 1, notify_subject: 1]}
+    ],
     options: [subject: :atom],
     hooks: [may_request?: 2, notify_recipients: 1]
 

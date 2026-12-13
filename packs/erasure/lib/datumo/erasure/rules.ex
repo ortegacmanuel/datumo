@@ -63,6 +63,34 @@ defmodule Datumo.Erasure.Rules do
     end)
   end
 
+  @doc """
+  Until when a `retain:` rule keeps the person's data, asked on
+  `received_on`, given the app's events holding it (`held`): the period runs
+  from the `from:` date of the latest one, or from when it was written; when
+  an event doesn't say (or the subject isn't a tag, so they can't be read),
+  from `received_on`: never sooner than the law asks. `received_on` itself
+  when nothing is held.
+  """
+  def until(rule, received_on, held) do
+    types = for h <- rule["holders"], do: h["type"]
+    untagged = Enum.any?(rule["holders"], &is_nil(&1["tag"]))
+    records = Enum.filter(held, &(&1["event_type"] in types))
+
+    dates =
+      for r <- records do
+        if rule["from"],
+          do: date(r["event_data"][rule["from"]]),
+          else: date((r["event_metadata"] || %{})["recorded_at"])
+      end
+
+    start =
+      if untagged or nil in dates or dates == [],
+        do: if(records == [] and not untagged, do: nil, else: received_on),
+        else: Enum.max(dates, Date)
+
+    if start, do: plus(start, rule["retain"]), else: received_on
+  end
+
   @doc "`date` plus the period `[n, unit]`."
   def plus(date, [n, "days"]), do: Date.add(date, n)
   def plus(date, [n, "months"]), do: Date.shift(date, month: n)
