@@ -68,6 +68,28 @@ case Datumo.Auth.Plug.sign_in(conn, email, password) do
 end
 ```
 
+### With Phoenix LiveView
+
+A LiveView's socket sees the Plug session, not the app's other cookies. Set
+`session: "auth_token"` on the `pack` line and the token lives in the
+session instead of its own cookie:
+
+```elixir
+# the router, in the :browser pipeline, after :fetch_session
+plug Datumo.Auth.Plug
+
+# an on_mount hook
+def on_mount(:signed_in, _params, session, socket) do
+  case Datumo.Auth.Identity.from_session(session["auth_token"]) do
+    nil -> {:halt, Phoenix.LiveView.redirect(socket, to: "/sign-in")}
+    actor -> {:cont, Phoenix.Component.assign(socket, :actor, actor)}
+  end
+end
+```
+
+Give the session cookie a `max_age` at least as long as a session
+(`session_days:`, 30), or it ends when the browser closes.
+
 ## What it does
 
 | Chapter | Slices | Events |
@@ -108,7 +130,9 @@ end
 
 `roles:`, `min_password:` (15), `max_password:` (64), `session_days:` (30),
 `renew_after_days:` (7), `grace_seconds:` (120), `sign_in_per_minute:` (10),
-`sign_in_per_ip_minute:` (60), `cookie:` (`"datumo_session"`).
+`sign_in_per_ip_minute:` (60), `cookie:` (`"datumo_session"`), `session:`
+(`""`: the token in its own cookie; a key: in the Plug session, for
+LiveView).
 
 ## Not yet
 

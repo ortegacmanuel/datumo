@@ -15,6 +15,16 @@ if Code.ensure_loaded?(Plug.Conn) do
     (`cookie:` on the pack line, `"datumo_session"`) is `HttpOnly`,
     `SameSite=Lax`, `Secure` over HTTPS, and lives as long as a session.
     `model:` names the app's model when there's more than one.
+
+    **Phoenix LiveView** (since 0.1.1): a LiveView's socket gets the Plug
+    session, never the app's other cookies. Set `session:` on the pack line
+    (`session: "auth_token"`) and the token lives under that key in the Plug
+    session instead of its own cookie: put this plug after
+    `:fetch_session`, and read the actor in an `on_mount` with
+    `Datumo.Auth.Identity.from_session(session["auth_token"])`. The session
+    cookie then sets how long the browser keeps it (its `max_age`); the
+    session's own rule still decides whether it's valid. Signing in and out
+    renew the session's id; whatever else the session holds stays.
     """
     @behaviour Plug
 
@@ -28,10 +38,9 @@ if Code.ensure_loaded?(Plug.Conn) do
     @impl true
     def call(conn, opts) do
       model = Keyword.get(opts, :model) || Datumo.Pack.app_model(Datumo.Auth)
-      conn = fetch_cookies(conn)
-      cookie = cookie()
+      conn = fetch(conn)
 
-      case conn.cookies[cookie] do
+      case token(conn) do
         nil ->
           conn
 
@@ -43,7 +52,7 @@ if Code.ensure_loaded?(Plug.Conn) do
               |> assign(:datumo_auth, Identity.actor(model, id, nil))
 
             _ ->
-              delete_resp_cookie(conn, cookie, cookie_opts(conn))
+              drop_token(conn)
           end
       end
     end
@@ -60,7 +69,7 @@ if Code.ensure_loaded?(Plug.Conn) do
              %{previous_token: token, token: new},
              :system
            ) do
-        {:ok, _events} -> put_cookie(conn, new)
+        {:ok, _events} -> put_token(conn, new)
         _ -> conn
       end
     end
@@ -84,37 +93,74 @@ if Code.ensure_loaded?(Plug.Conn) do
              ) do
         {:ok,
          conn
-         |> put_cookie(token)
+         |> fetch()
+         |> renew_id()
+         |> put_token(token)
          |> assign(:datumo_auth, Identity.actor(model, started.account_id, nil))}
       end
     end
 
-    @doc "Signs out: ends the cookie's session and clears the cookie."
+    @doc "Signs out: ends the request's session and clears its token."
     def sign_out(conn, opts \\ []) do
       model = Keyword.get(opts, :model) || Datumo.Pack.app_model(Datumo.Auth)
-      conn = fetch_cookies(conn)
-      cookie = cookie()
+      conn = fetch(conn)
 
-      if token = conn.cookies[cookie],
+      if token = token(conn),
         do: model.execute("datumo.auth/End session", %{token: token}, :system)
 
       conn
-      |> delete_resp_cookie(cookie, cookie_opts(conn))
+      |> drop_token()
+      |> renew_id()
       |> assign(:datumo_auth, nil)
     end
 
     defp throttled(:ok), do: :ok
     defp throttled({:error, seconds}), do: {:error, {:throttled, seconds}}
 
-    defp put_cookie(conn, token) do
-      days = Session.rule().session_days
+    # Where the token lives: the Plug session under `session:`, or its own
+    # cookie (`cookie:`).
+    defp fetch(conn), do: if(session_key(), do: conn, else: fetch_cookies(conn))
 
-      put_resp_cookie(
-        conn,
-        cookie(),
-        token,
-        cookie_opts(conn) ++ [max_age: days * 24 * 3600]
-      )
+    defp token(conn) do
+      case session_key() do
+        nil -> conn.cookies[cookie()]
+        key -> get_session(conn, key)
+      end
+    end
+
+    defp put_token(conn, token) do
+      case session_key() do
+        nil ->
+          days = Session.rule().session_days
+
+          put_resp_cookie(
+            conn,
+            cookie(),
+            token,
+            cookie_opts(conn) ++ [max_age: days * 24 * 3600]
+          )
+
+        key ->
+          put_session(conn, key, token)
+      end
+    end
+
+    defp drop_token(conn) do
+      case session_key() do
+        nil -> delete_resp_cookie(conn, cookie(), cookie_opts(conn))
+        key -> delete_session(conn, key)
+      end
+    end
+
+    # Against session fixation: a new session id when who's signed in changes.
+    defp renew_id(conn),
+      do: if(session_key(), do: configure_session(conn, renew: true), else: conn)
+
+    defp session_key do
+      case Datumo.Pack.settings(Datumo.Auth).session do
+        key when is_binary(key) and key != "" -> key
+        _ -> nil
+      end
     end
 
     defp cookie_opts(conn),

@@ -32,6 +32,8 @@ defmodule Datumo.Auth do
     * `sign_in_per_minute:` (10) attempts per email, and
       `sign_in_per_ip_minute:` (60) per IP address (`Datumo.Auth.Throttle`).
     * `cookie:` (`"datumo_session"`): the session cookie's name (`Datumo.Auth.Plug`).
+    * `session:` (`""`): with a key, the token lives in the Plug session under
+      it instead of its own cookie, for Phoenix LiveView (`Datumo.Auth.Plug`).
 
   ## Hooks the app writes
 
@@ -60,7 +62,8 @@ defmodule Datumo.Auth do
       grace_seconds: {:integer, 120},
       sign_in_per_minute: {:integer, 10},
       sign_in_per_ip_minute: {:integer, 60},
-      cookie: {:string, "datumo_session"}
+      cookie: {:string, "datumo_session"},
+      session: {:string, ""}
     ],
     hooks: [may_register?: 2, weak_password?: 2]
 

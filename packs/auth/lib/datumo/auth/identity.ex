@@ -55,8 +55,15 @@ defmodule Datumo.Auth.Identity do
     end
   end
 
-  @doc "The actor of a session token, or `nil` when it isn't valid now."
-  def from_session(token, model \\ model()) do
+  @doc """
+  The actor of a session token, or `nil` when it isn't valid now (or there
+  is no token: `from_session(session["auth_token"])` in a LiveView's
+  `on_mount`).
+  """
+  def from_session(token, model \\ model())
+  def from_session(token, _model) when not is_binary(token) or token == "", do: nil
+
+  def from_session(token, model) do
     case model.read("datumo.auth/Session", %{token: token}, :system) do
       %{valid: true, account_id: id} -> actor(model, id, nil)
       _ -> nil
