@@ -31,7 +31,7 @@ defmodule DatumoErasure.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.43"},
+        do: {:datumo, "~> 0.7.47"},
         else: {:datumo, path: "../.."}
       ),
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}

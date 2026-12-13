@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-13)
 
 Model version 3, what an app needs for a self-service erasure screen.
 Versions 1 and 2 are unchanged, except the record's scope below.
@@ -17,8 +17,9 @@ Versions 1 and 2 are unchanged, except the record's scope below.
     for anyone the app's `may_request?/2` doesn't let ask for the person,
     so the views can be served to people for their own.
 
-To move: raise `version: 3`, write `notify_subject/1`, and give the new
-slices `access:`.
+Needs Datumo 0.7.47 (per-version hooks came in 0.7.44; built and tested on
+0.7.47). To move: raise `version: 3`, write `notify_subject/1`, and give
+the new slices `access:`.
 
 ## 0.2.0 (2026-12-12)
 
