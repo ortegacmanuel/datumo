@@ -223,8 +223,9 @@ defmodule Datumo.Release do
 
   defp inside?(path, dir), do: path == dir or String.starts_with?(path, dir <> "/")
 
+  @doc false
   # The path with every symlink in it followed, as FACT's recorded one is.
-  defp resolve(path) do
+  def resolve(path) do
     path
     |> Path.expand()
     |> Path.split()

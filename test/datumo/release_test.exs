@@ -9,7 +9,7 @@ defmodule Datumo.ReleaseTest do
   @secret String.duplicate("s", 32)
 
   setup do
-    root = Path.join(System.tmp_dir!(), "dr#{System.unique_integer([:positive])}")
+    root = Path.join(System.tmp_dir!(), "dr" <> Base.encode32(:crypto.strong_rand_bytes(5)))
     File.mkdir_p!(root)
     on_exit(fn -> File.rm_rf!(root) end)
     {:ok, root: root}

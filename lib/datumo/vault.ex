@@ -52,20 +52,29 @@ defmodule Datumo.Vault do
   @doc "Every restriction, as `{subject_key, purpose}`."
   @callback restrictions(term()) :: [{String.t(), String.t()}]
 
-  def put({a, r}, entries), do: a.put(r, Enum.each(entries, &split_ref(&1.ref)) && entries)
-  def commit({a, r}, refs), do: a.commit(r, check(refs))
+  # Every change goes through the fence (`Datumo.Store.Fence`): a backup
+  # copies the vault with nothing changing it.
+  def put({a, r}, entries),
+    do: fenced(fn -> a.put(r, Enum.each(entries, &split_ref(&1.ref)) && entries) end)
+
+  def commit({a, r}, refs), do: fenced(fn -> a.commit(r, check(refs)) end)
   def fetch({_a, _r}, []), do: %{}
   def fetch({a, r}, refs), do: a.fetch(r, check(refs))
-  def erase({a, r}, subject_key, purpose), do: a.erase(r, subject_key, purpose)
+  def erase({a, r}, subject_key, purpose), do: fenced(fn -> a.erase(r, subject_key, purpose) end)
 
   def claim({a, r}, ns, digest, subject, ref),
-    do: a.claim(r, ns, digest, subject, hd(check([ref])))
+    do: fenced(fn -> a.claim(r, ns, digest, subject, hd(check([ref]))) end)
 
-  def release({a, r}, ns, digest), do: a.release(r, ns, digest)
+  def release({a, r}, ns, digest), do: fenced(fn -> a.release(r, ns, digest) end)
   def lookup({a, r}, ns, digest), do: a.lookup(r, ns, digest)
-  def sweep({a, r}, older_than), do: a.sweep(r, older_than)
-  def restrict({a, r}, subject_key, purpose), do: a.restrict(r, subject_key, purpose)
+  def sweep({a, r}, older_than), do: fenced(fn -> a.sweep(r, older_than) end)
+
+  def restrict({a, r}, subject_key, purpose),
+    do: fenced(fn -> a.restrict(r, subject_key, purpose) end)
+
   def restrictions({a, r}), do: a.restrictions(r)
+
+  defp fenced(fun), do: Datumo.Store.Fence.within(fun)
 
   @doc false
   def split_ref(ref) do

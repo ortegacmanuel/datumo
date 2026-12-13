@@ -309,9 +309,10 @@ defmodule Datumo.AppPersonalTest do
 
     personal = [vault: {Datumo.Vault.Memory, []}, secret: String.duplicate("k", 32)]
 
-    {:ok, {_flags, [layer | _]}} =
+    {:ok, {_flags, [indexes, layer | _]}} =
       Datumo.App.init(model: Datumo.Personal.Test.Model, store: "db", personal: personal)
 
+    assert indexes.id == :indexes
     assert layer.id == {Datumo.Store.Personal, Datumo.Personal.Test.Model}
   end
 end

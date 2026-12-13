@@ -62,7 +62,8 @@ defmodule Datumo.Store do
           {:ok, pos_integer()} | {:error, :conflict | :retry | term()}
   def append(store, events, condition) do
     {adapter, ref} = resolve(store)
-    adapter.append(ref, events, condition)
+    # Held for a backup's moment (`Datumo.Store.Fence`).
+    Datumo.Store.Fence.within(fn -> adapter.append(ref, events, condition) end)
   end
 
   @doc """

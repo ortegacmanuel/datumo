@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.7.49 (2026-12-13)
+
+Backups that restore: a consistent cut of a running app, checked against a
+manifest, and a restore that refuses what would break the app or bring back
+erased people.
+
+- `Datumo.Backup.run/2`, inside the running node
+  (`bin/shop rpc 'Datumo.Backup.run(:shop, to: "/opt/shop/backup/cut")'`):
+  holds every write for a moment, copies the store (without its indexes or
+  lock; event records hard-linked), the vault and the folders in `config
+  :shop, Datumo.Backup, folders: […]`, and writes `manifest.json`: event
+  count, a digest of each part, the erasure ledger's entries at the cut. The
+  ledger itself stays out of the cut. Refuses a store opened away from
+  where FACT recorded it.
+- `Datumo.Backup.verify/1`: checks a cut (wherever restic put it back)
+  against its manifest.
+- `Datumo.Restore.run/2`, with the app stopped: refuses a cut that doesn't
+  verify, a store created at another path, a store whose lock is held, and
+  an erasure ledger missing or with fewer entries than at the cut; then
+  moves what's there aside (`<path>.before-restore-<time>`) and copies the
+  cut in.
+- `Datumo.Store.Fence`: every append (`Datumo.Store.append/3`) and every
+  change to the vault (`Datumo.Vault`) passes through it; a backup holds it
+  while it copies. Re-entrant, so a personal append (vault put, append,
+  commit) is never cut in half. A write waiting over 30 s gets `{:error,
+  :retry}`, which `Datumo.Decide` repeats. `Datumo.App` creates it.
+- `Datumo.App` waits, before anything else starts, for FACT's indexes to
+  hold every event (`:index_wait`, 60 s): FACT rebuilds them in the
+  background on open, all of them after a restore, and a query before then
+  misses events (seen in testing: 5 of 10 right after a restore). Also
+  `Datumo.Store.Fact.await_indexes/2`.
+- `mix datumo.store.copy` refuses a source store opened away from where
+  FACT recorded it.
+
 ## 0.7.48 (2026-12-13)
 
 The first part of the deploy recipe: what a deploy runs on the server, from

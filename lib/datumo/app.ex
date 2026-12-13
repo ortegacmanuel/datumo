@@ -24,6 +24,10 @@ defmodule Datumo.App do
       Add `ledger: {adapter, opts}` (`Datumo.Ledger`) to keep erasures
       through restores.
       Required when the model declares any.
+    * `:index_wait` — how long to wait, at start, for FACT's indexes to hold
+      every event before anything reads them (ms, default 60 s; FACT
+      rebuilds them in the background, all of them after a restore). Past
+      it the runtime doesn't start.
     * `:start?` — `false` starts every processor idle (tests: `config
       :library, Datumo.App, start?: false` and call `Datumo.Processor.run_once/2`).
 
@@ -66,6 +70,8 @@ defmodule Datumo.App do
   def init(opts) do
     model = Keyword.fetch!(opts, :model)
     :ok = Datumo.Pack.register(model)
+    # Writes wait while a backup holds the fence (`Datumo.Backup`).
+    :ok = Datumo.Store.Fence.init()
     # `Datumo.Health` finds the runtime by its model.
     :persistent_term.put({__MODULE__, model}, self())
     inner = Keyword.fetch!(opts, :store)
@@ -96,7 +102,16 @@ defmodule Datumo.App do
       end
 
     # The counts behind the transports' `rate_limit:` (one table per node).
-    children = layer ++ [Datumo.RateLimit | processors]
+    # Nothing reads or decides before FACT's indexes hold every event
+    # (`Datumo.Store.Fact.await_indexes/2`): children start in order.
+    indexes = %{
+      id: :indexes,
+      start:
+        {Datumo.Store.Fact, :start_when_indexed, [inner, Keyword.get(opts, :index_wait, 60_000)]},
+      restart: :temporary
+    }
+
+    children = [indexes | layer] ++ [Datumo.RateLimit | processors]
 
     Supervisor.init(children, strategy: :one_for_one)
   end

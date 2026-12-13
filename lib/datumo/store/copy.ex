@@ -76,6 +76,15 @@ defmodule Datumo.Store.Copy do
   a symlink at the old path).
   """
   def with_fact(from, to, fun) do
+    # FACT works where it recorded the store, not where it's opened: a copy
+    # read from elsewhere would read the original.
+    with {:ok, recorded} <- Datumo.Store.Fact.recorded_path(from),
+         false <- Datumo.Release.resolve(recorded) == Datumo.Release.resolve(from) do
+      raise ArgumentError,
+            "the store at #{from} was created at #{recorded}, and FACT works there: " <>
+              "copy from #{recorded}"
+    end
+
     {:ok, _} = Application.ensure_all_started(:fact)
     {:ok, from_db} = Fact.open(from)
 

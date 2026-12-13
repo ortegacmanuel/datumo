@@ -98,6 +98,37 @@ defmodule Datumo.Store.Fact do
   end
 
   @doc """
+  Waits until FACT's indexes hold every event in the store, up to `timeout`
+  ms. FACT rebuilds them in the background when it opens (all of them
+  after a restore, which leaves them out): until then a query misses
+  events, and a decision on it would be on part of the history.
+  `:ok` or `{:error, :index_timeout}`.
+  """
+  @spec await_indexes(String.t(), timeout()) :: :ok | {:error, :index_timeout}
+  def await_indexes(db, timeout \\ 60_000) do
+    case Fact.Database.last_position(db) do
+      position when is_integer(position) -> Fact.Database.await_indexed(db, position, timeout)
+      _ -> :ok
+    end
+  end
+
+  @doc false
+  # `Datumo.App`'s first child: returns once the indexes are complete,
+  # starting nothing. `store` may be a function (the store still booting).
+  def start_when_indexed(store, timeout) do
+    case if(is_function(store, 0), do: store.(), else: store) do
+      db when is_binary(db) ->
+        case await_indexes(db, timeout) do
+          :ok -> :ignore
+          {:error, reason} -> {:error, reason}
+        end
+
+      _other ->
+        :ignore
+    end
+  end
+
+  @doc """
   The id of the FACT database named `name`, once it can take an append.
 
   It waits for the `Fact.EventLedger` to be alive, not just for the id to
