@@ -18,9 +18,23 @@ defmodule Mix.Tasks.Datumo.Gen.PersonalField do
     * `--erase-on-request`, or `--retain 5:years [--from exported_on]`: the
       purpose's rule, when the model doesn't declare the purpose yet.
 
-  A frozen event refuses: its records hold the value in the clear, and only
-  the one-time copy changes that. A tagged field refuses: a tag can't hold
-  personal data, and an event's tags don't change.
+  When the event holds a person's value but not their id (who acted, by
+  email), `--subject account_id.email` finds the subject by the value: whoever
+  holds it as their unique `email` (since 0.7.46).
+
+  A frozen event refuses: its records hold the value in the clear. With
+  `--adopt` (since 0.7.46) it's declared anyway, retired ones too (a retired
+  slice's event, or a `retired` line), for the one-time copy to move those
+  values (`mix datumo.store.copy --adopt-personal`); a tag built from the
+  field is dropped, as the copy drops it. When the model doesn't declare the
+  event's fields yet, they're written from its struct (or the lock, for a
+  type string), typed by the reference model or `--type field:type`.
+
+      mix datumo.gen.personal_field PlanApproved approved_by --subject account_id.email --purpose account --adopt
+      mix datumo.gen.personal_field PlotSurveyed surveyed_by --subject user_id --purpose account --adopt --type surveyed_on:date
+
+  Otherwise a tagged field refuses: a tag can't hold personal data, and an
+  event's tags don't change.
   """
   use Mix.Task
 
@@ -31,7 +45,9 @@ defmodule Mix.Tasks.Datumo.Gen.PersonalField do
     forgotten: :string,
     erase_on_request: :boolean,
     retain: :string,
-    from: :string
+    from: :string,
+    adopt: :boolean,
+    type: :keep
   ]
 
   @impl true
@@ -48,17 +64,44 @@ defmodule Mix.Tasks.Datumo.Gen.PersonalField do
     purpose = opts[:purpose] || Mix.raise("--purpose is required: " <> usage())
 
     declared =
-      [subject: String.to_atom(subject), purpose: String.to_atom(purpose)] ++
+      [subject: subject(subject), purpose: String.to_atom(purpose)] ++
         if(Keyword.has_key?(opts, :forgotten), do: [forgotten: value(opts[:forgotten])], else: []) ++
         if opts[:unique], do: [unique: true], else: []
 
     ctx = Mix.DatumoGen.setup()
 
     Mix.DatumoGen.apply_change(
-      Datumo.Gen.Change.set_personal(ctx, type, field, declared, rule(opts)),
-      "#{type}: #{field} is personal (#{subject}'s, for #{purpose})."
+      Datumo.Gen.Change.set_personal(ctx, type, field, declared, rule(opts),
+        adopt: opts[:adopt] || false,
+        types: types(Keyword.get_values(opts, :type))
+      ),
+      "#{type}: #{field} is personal (#{subject}'s, for #{purpose})." <>
+        if(opts[:adopt],
+          do: " Its old records: mix datumo.store.copy --adopt-personal (once, app stopped).",
+          else: ""
+        )
     )
   end
+
+  defp subject(text) do
+    case String.split(text, ".") do
+      [field] -> String.to_atom(field)
+      [subject, field] -> {String.to_atom(subject), String.to_atom(field)}
+      _ -> Mix.raise("--subject is a field (user_id), or subject.field (account_id.email)")
+    end
+  end
+
+  defp types(list) do
+    Map.new(list, fn entry ->
+      case String.split(entry, ":", parts: 2) do
+        [field, type] when field != "" and type != "" -> {String.to_atom(field), type(type)}
+        _ -> Mix.raise("--type is field:type (registered_on:date, or tags:array:string)")
+      end
+    end)
+  end
+
+  defp type("array:" <> type), do: {:array, type(type)}
+  defp type(type), do: String.to_atom(type)
 
   defp rule(opts) do
     cond do

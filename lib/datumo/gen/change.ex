@@ -297,118 +297,294 @@ defmodule Datumo.Gen.Change do
 
   @doc """
   Declares `field` of the event `type` personal (since 0.7.38): `opts` are
-  its `subject:`, `purpose:` and, when given, `forgotten:` and `unique:`. In
-  the model's entry (`personal:`) and in the event's `@derive` (which keeps it
-  out of `inspect/1`). `rule` declares the purpose when the model hasn't yet
-  (`[erase: :on_request]`, `[retain: {5, :years}]`). Declared again, the field's
-  options are replaced. A frozen event refuses: its stored records hold the
-  value in the clear, which only the one-time copy changes.
+  its `subject:` (a field, or `{subject, field}`: whoever holds the value as
+  their unique field), `purpose:` and, when given, `forgotten:` and
+  `unique:`. In the model's entry (`personal:`) and in the event's `@derive`
+  (which keeps it out of `inspect/1`). `rule` declares the purpose when the
+  model hasn't yet (`[erase: :on_request]`, `[retain: {5, :years}]`).
+  Declared again, the field's options are replaced.
+
+  A frozen event refuses unless `adopt: true` (since 0.7.46): its records
+  hold the value in the clear, which the one-time copy then moves
+  (`mix datumo.store.copy --adopt-personal`). Adopting, the event may be a
+  retired one (a retired slice's, or a `retired` line, which gets the
+  event's `fields:`, and a type string's `tags:` from the lock), and a tag
+  built from the field is dropped (the copy drops it from the old records).
+  A model entry without `fields:` gets them from the struct, typed by the
+  reference model or `types:` (`%{field => type}`).
   """
-  def set_personal(ctx, type, field, opts, rule \\ nil) do
-    with {:ok, {title, element}} <- personal_event(ctx, type),
-         :ok <- personal_not_frozen(ctx, element),
-         :ok <- declared(element),
-         :ok <- personal_fits(element, field, opts),
-         {:ok, purpose_edit} <- purpose_edit(ctx, opts[:purpose], rule),
-         {:ok, file} <- Shape.source(element.module) do
+  def set_personal(ctx, type, field, opts, rule \\ nil, gen \\ []) do
+    adopt? = Keyword.get(gen, :adopt, false)
+    frozen? = MapSet.member?(ctx.frozen, type)
+
+    with {:ok, target} <- personal_target(ctx, type),
+         :ok <- personal_frozen(type, frozen?, adopt?),
+         {:ok, fields, write_fields?} <-
+           target_fields(ctx, target, Keyword.get(gen, :types, %{})),
+         {:ok, paths} <- target_paths(ctx, target),
+         current = target_personal(target),
+         :ok <- personal_fits(type, fields, paths, current, field, opts, frozen? and adopt?),
+         {:ok, purpose_edit} <- purpose_edit(ctx, opts[:purpose], rule) do
       personal =
-        Keyword.put(
-          Enum.map(element.personal || [], fn {f, o} -> {f, declared_opts(o)} end),
-          field,
-          opts
-        )
+        Keyword.put(Enum.map(current, fn {f, o} -> {f, declared_opts(o)} end), field, opts)
 
       # In the order the fields are declared.
-      personal = for {f, _} <- element.fields, Keyword.has_key?(personal, f), do: {f, personal[f]}
-      last = element.module |> Module.split() |> List.last()
-      spec = Module.concat(Datumo.Event, element.module).spec()
-      file = Path.relative_to_cwd(file)
+      personal = for {f, _} <- fields, Keyword.has_key?(personal, f), do: {f, personal[f]}
+      kept = Enum.reject(paths, fn {_, [source | _]} -> Keyword.has_key?(personal, source) end)
 
-      with {:ok, model} <-
-             Edit.set_event_option(
-               File.read!(ctx.model_file),
-               title,
-               last,
-               :personal,
-               personal_text(personal),
-               ctx.lwp
-             ),
+      values =
+        [
+          fields: if(write_fields?, do: fields_text(fields)),
+          tags:
+            if(string_retired?(target) or kept != paths,
+              do: inspect(Datumo.Event.Any.derive_tags(kept))
+            ),
+          personal: personal_text(personal)
+        ]
+
+      with {:ok, model} <- edit_model(ctx, target, values),
            {:ok, model} <- purpose_edit.(model),
-           {:ok, source} <-
-             Edit.set_derive(
-               File.read!(file),
-               element.module,
-               spec.type,
-               Datumo.Event.Any.derive_tags(spec.paths),
-               Keyword.keys(personal),
-               ctx.lwp
-             ) do
-        {:ok, [{:write, file, source}, {:write, ctx.model_file, model}]}
+           {:ok, derive} <- edit_derive(ctx, target, kept, Keyword.keys(personal)) do
+        {:ok, derive ++ [{:write, ctx.model_file, model}]}
       end
     end
     |> errors()
   end
 
-  defp personal_not_frozen(ctx, %Element{name: type}) do
-    if MapSet.member?(ctx.frozen, type),
-      do:
-        {:error,
-         "#{type} is frozen (deployed): its records hold the value in the clear. " <>
-           "Declaring it personal goes with the one-time copy that moves those values out"},
-      else: :ok
-  end
+  defp personal_frozen(type, true, false),
+    do:
+      {:error,
+       "#{type} is frozen (deployed): its records hold the value in the clear. " <>
+         "Declare it with --adopt, then move those values with the one-time copy " <>
+         "(mix datumo.store.copy --adopt-personal)"}
 
-  defp personal_event(ctx, type) do
+  defp personal_frozen(_type, _frozen?, _adopt?), do: :ok
+
+  # Where the event is declared: an `event`/`produces` of a slice (live or
+  # retired; `nil` for a chapter's contract), or a `retired` line.
+  defp personal_target(ctx, type) do
     produced =
-      for {_, s} <- Model.slices(ctx.model),
+      for {_, s} <- Model.all_slices(ctx.model),
           %Element{name: ^type, module: m} = e when is_atom(m) and m != nil <- s.produces,
-          do: {s.name, e}
+          do: {:element, s.name, e}
 
     contract =
       for {_, %Element{name: ^type, module: m} = e} <- Model.contract_events(ctx.model),
           is_atom(m) and m != nil,
-          do: {nil, e}
+          do: {:element, nil, e}
 
-    case Enum.sort_by(produced ++ contract, fn {_, e} -> if e.fields, do: 0, else: 1 end) do
+    retired = for %{type: ^type} = r <- ctx.model.retired, do: {:retired, r}
+
+    case Enum.sort_by(produced ++ contract, fn {_, _, e} -> if e.fields, do: 0, else: 1 end) ++
+           retired do
       [first | _] -> {:ok, first}
-      [] -> {:error, "no event #{type} with a module in the model"}
+      [] -> {:error, "no event #{type} in the model (a slice's, the contract's or a retired one)"}
     end
   end
 
-  defp personal_fits(element, field, opts) do
-    types = Map.new(element.fields)
-    type = types[field]
-    subject = opts[:subject]
-    others = for {f, _} <- element.personal || [], f != field, do: f
+  defp string_retired?({:retired, %{module: nil}}), do: true
+  defp string_retired?(_target), do: false
 
-    tag_sources =
-      for {_, [source | _]} <- Module.concat(Datumo.Event, element.module).spec().paths,
-          do: source
+  defp target_personal({:element, _, e}), do: e.personal || []
+  defp target_personal({:retired, r}), do: r.personal || []
+
+  defp target_module({:element, _, e}), do: e.module
+  defp target_module({:retired, r}), do: r.module
+
+  # The event's fields with their types, and whether the model needs them
+  # written (it declares none yet).
+  defp target_fields(_ctx, {:element, _, %Element{fields: [_ | _] = fields}}, _types),
+    do: {:ok, fields, false}
+
+  defp target_fields(_ctx, {:retired, %{fields: [_ | _] = fields}}, _types),
+    do: {:ok, fields, false}
+
+  defp target_fields(ctx, target, types) do
+    names =
+      case target_module(target) do
+        nil ->
+          case Map.get(Map.get(ctx, :lock, %{}), target_type(target)) do
+            %{fields: [_ | _] = fields} -> Enum.map(fields, &String.to_atom/1)
+            _ -> []
+          end
+
+        # In the order the struct declares them.
+        module ->
+          Enum.map(module.__info__(:struct), & &1.field)
+      end
+
+    known = Map.merge(reference_types(ctx, target_type(target)), types)
+    missing = Enum.reject(names, &Map.has_key?(known, &1))
 
     cond do
-      type == nil ->
-        {:error, "#{element.name} has no field #{field}"}
+      names == [] ->
+        {:error, "#{target_type(target)}: neither a struct nor the lock says its fields"}
+
+      missing != [] ->
+        {:error,
+         "#{target_type(target)}: the model doesn't declare its fields yet, and the reference " <>
+           "model doesn't type #{Enum.join(missing, ", ")}: give them (--type field:type)"}
+
+      true ->
+        {:ok, Enum.map(names, &{&1, known[&1]}), true}
+    end
+  end
+
+  defp target_type({:element, _, e}), do: e.name
+  defp target_type({:retired, r}), do: r.type
+
+  defp reference_types(ctx, type) do
+    reference = ctx[:config] && Datumo.Rules.reference(ctx.config)
+
+    elements =
+      if reference,
+        do:
+          for({_, s} <- Model.all_slices(reference), e <- s.produces, do: e) ++
+            for({_, e} <- Model.contract_events(reference), do: e),
+        else: []
+
+    case Enum.find(elements, &(&1.name == type and &1.fields)) do
+      nil -> %{}
+      e -> Map.new(e.fields)
+    end
+  rescue
+    _ -> %{}
+  end
+
+  # The event's tags as `{name, path}`: its struct's, or for a type string
+  # the model's (or else the lock's).
+  defp target_paths(ctx, target) do
+    case {target_module(target), target} do
+      {nil, {:retired, %{fields: [_ | _], paths: paths}}} ->
+        {:ok, paths}
+
+      {nil, _} ->
+        lock_paths(ctx, target_type(target))
+
+      {module, _} ->
+        {:ok, Module.concat(Datumo.Event, module).spec().paths}
+    end
+  end
+
+  defp lock_paths(ctx, type) do
+    tags = get_in(Map.get(ctx, :lock, %{}), [type, :tags]) || %{}
+
+    paths =
+      for {name, list} <- tags, path <- list do
+        if path =~ ~r/\A[a-z_][a-zA-Z0-9_]*\z/,
+          do: {name, [String.to_atom(path)]},
+          else: :nested
+      end
+
+    if :nested in paths,
+      do:
+        {:error,
+         "#{type}: the lock has a nested tag path; write its `tags:` on the retired line first"},
+      else: {:ok, paths}
+  end
+
+  defp edit_model(ctx, {:element, nil, e}, values) do
+    last = e.module |> Module.split() |> List.last()
+
+    Enum.reduce_while(values, {:ok, File.read!(ctx.model_file)}, fn
+      {_key, nil}, acc ->
+        {:cont, acc}
+
+      {key, text}, {:ok, source} ->
+        case Edit.set_event_option(source, nil, last, key, text, ctx.lwp) do
+          {:ok, source} -> {:cont, {:ok, source}}
+          error -> {:halt, error}
+        end
+    end)
+  end
+
+  defp edit_model(ctx, {:element, title, e}, values) do
+    last = e.module |> Module.split() |> List.last()
+    Edit.put_event(File.read!(ctx.model_file), title, last, values, ctx.lwp)
+  end
+
+  defp edit_model(ctx, {:retired, r}, values) do
+    name = if r.module, do: r.module |> Module.split() |> List.last()
+
+    Edit.put_retired(
+      File.read!(ctx.model_file),
+      r.type,
+      name,
+      values,
+      ctx.lwp
+    )
+  end
+
+  defp edit_derive(ctx, target, paths, personal) do
+    case target_module(target) do
+      nil ->
+        {:ok, []}
+
+      module ->
+        with {:ok, file} <- Shape.source(module),
+             file = Path.relative_to_cwd(file),
+             {:ok, source} <-
+               Edit.set_derive(
+                 File.read!(file),
+                 module,
+                 Module.concat(Datumo.Event, module).spec().type,
+                 Datumo.Event.Any.derive_tags(paths),
+                 personal,
+                 ctx.lwp
+               ) do
+          {:ok, [{:write, file, source}]}
+        end
+    end
+  end
+
+  defp fields_text(fields),
+    do: "[" <> Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end) <> "]"
+
+  defp personal_fits(type, fields, paths, current, field, opts, adopting?) do
+    types = Map.new(fields)
+    ftype = types[field]
+    subject = opts[:subject]
+    others = for {f, _} <- current, f != field, do: f
+    tag_sources = for {_, [source | _]} <- paths, do: source
+
+    cond do
+      ftype == nil ->
+        {:error, "#{type} has no field #{field}"}
+
+      match?({s, f} when is_atom(s) and is_atom(f), subject) and ftype != :string ->
+        {:error,
+         "a subject found by the value needs a :string field; #{field} is #{inspect(ftype)}"}
+
+      match?({_, _}, subject) and opts[:unique] ->
+        {:error, "a subject found by the value can't be unique itself"}
+
+      match?({_, _}, subject) ->
+        tagged(type, field, tag_sources, adopting?)
 
       not Map.has_key?(types, subject) ->
-        {:error, "#{element.name} has no field #{subject} to be the subject"}
+        {:error, "#{type} has no field #{subject} to be the subject"}
 
       subject == field or subject in others ->
         {:error, "the subject #{subject} is personal; a subject is an id"}
 
-      field in tag_sources ->
-        {:error,
-         "#{element.name} tags #{field}: a tag can't hold personal data. " <>
-           "A new event without that tag records it (the tags of an event don't change)"}
+      ftype != :string and not Keyword.has_key?(opts, :forgotten) ->
+        {:error, "#{field} is #{inspect(ftype)}: say what it reads as once erased (--forgotten)"}
 
-      type != :string and not Keyword.has_key?(opts, :forgotten) ->
-        {:error, "#{field} is #{inspect(type)}: say what it reads as once erased (--forgotten)"}
-
-      opts[:unique] && type != :string ->
+      opts[:unique] && ftype != :string ->
         {:error, "only a :string field can be unique"}
 
       true ->
-        :ok
+        tagged(type, field, tag_sources, adopting?)
     end
+  end
+
+  defp tagged(type, field, sources, adopting?) do
+    if field in sources and not adopting?,
+      do:
+        {:error,
+         "#{type} tags #{field}: a tag can't hold personal data. " <>
+           "A new event without that tag records it (the tags of an event don't change)"},
+      else: :ok
   end
 
   defp purpose_edit(ctx, purpose, rule) do

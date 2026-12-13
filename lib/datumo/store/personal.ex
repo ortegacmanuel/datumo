@@ -332,7 +332,7 @@ defmodule Datumo.Store.Personal do
           {:cont, {:ok, [event | evs], entries, claims}}
 
         fields ->
-          case swap(c, event, fields) do
+          case swap(c, event, fields, claims) do
             {:ok, event, e, cl} -> {:cont, {:ok, [event | evs], entries ++ e, claims ++ cl}}
             error -> {:halt, error}
           end
@@ -344,13 +344,15 @@ defmodule Datumo.Store.Personal do
     end
   end
 
-  defp swap(c, event, fields) do
+  # `earlier`: the claims this append makes before this event, so a subject
+  # found by its value finds one registered in the same append.
+  defp swap(c, event, fields, earlier) do
     data = Map.new(event.data, fn {k, v} -> {to_string(k), v} end)
 
     Enum.reduce_while(fields, {:ok, %{event | data: data}, [], []}, fn {field, o},
                                                                        {:ok, ev, entries, claims} ->
       value = ev.data[to_string(field)]
-      subject = ev.data[to_string(o.subject)]
+      subject = subject(c, o.subject, ev.data, value, earlier ++ claims)
 
       cond do
         value in [nil, ""] ->
@@ -359,6 +361,10 @@ defmodule Datumo.Store.Personal do
         # In the vault already (a copy of a store, `Datumo.Store.Copy`).
         match?(%{"$personal" => _}, value) ->
           {:cont, {:ok, ev, entries, claims}}
+
+        # Found by the value, held by nobody: forgotten, never stored.
+        match?({_, _}, o.subject) and subject == nil ->
+          {:cont, {:ok, put_in(ev.data[to_string(field)], o.forgotten), entries, claims}}
 
         subject in [nil, ""] ->
           {:halt, {:error, {:no_subject, event.type, field}}}
@@ -383,6 +389,25 @@ defmodule Datumo.Store.Personal do
   end
 
   defp random, do: :crypto.strong_rand_bytes(12) |> Base.url_encode64(padding: false)
+
+  # Whose a value is: the subject field's value, or, for `{subject, field}`,
+  # whoever holds the value as their unique field (since 0.7.46).
+  defp subject(c, {subject_field, field}, _data, value, claims) when is_binary(value) do
+    ns = ns(subject_field, field)
+    digest = digest(c, normalize(value))
+
+    Enum.find_value(claims, fn
+      {_, ^ns, ^digest, subject, _ref} -> subject
+      _ -> nil
+    end) ||
+      case Vault.lookup(c.vault, ns, digest) do
+        {:ok, subject} -> subject
+        :error -> nil
+      end
+  end
+
+  defp subject(_c, {_, _}, _data, _value, _claims), do: nil
+  defp subject(_c, field, data, _value, _claims), do: data[to_string(field)]
 
   # Claims in order; the first taken one releases those this append made.
   defp claim(_c, [], new), do: {:ok, new}

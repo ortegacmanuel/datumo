@@ -88,3 +88,37 @@ defmodule Datumo.Personal.Test.Model do
     purpose :account, erase: :on_request
   end
 end
+
+# Retired events with personal values, one found by its value (since
+# 0.7.46), for Datumo.RetiredPersonalTest and the copy's tests.
+defmodule Datumo.Personal.Test.LookupModel do
+  @moduledoc false
+  use Datumo.Model, name: "Lookup"
+
+  alias Datumo.Personal.Test, as: T
+
+  chapter "Accounts" do
+    event "AccountOpened",
+      fields: [account_id: :string, email: :string],
+      tags: [:account_id],
+      personal: [email: [subject: :account_id, purpose: :account, unique: true]]
+  end
+
+  retired T.UserRegistered,
+    because: :fields,
+    fields: [user_id: :string, name: :string, email: :string, born_on: :date],
+    personal: [
+      name: [subject: :user_id, purpose: :account],
+      email: [subject: :user_id, purpose: :account]
+    ]
+
+  retired "PlanApproved",
+    because: :dropped,
+    fields: [plan_id: :string, approved_by: :string],
+    tags: [:plan_id],
+    personal: [approved_by: [subject: {:account_id, :email}, purpose: :account]]
+
+  personal_purposes do
+    purpose :account, erase: :on_request
+  end
+end

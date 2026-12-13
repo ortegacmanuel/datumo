@@ -52,6 +52,7 @@ defmodule Datumo.Store.Copy do
     with :ok <- empty(to),
          records = events(from),
          {:ok, plain} <- plain_types(records, personal, adopt?),
+         :ok <- tags_known(plain, tags),
          :ok <- if(personal != %{} and layer == nil, do: {:error, :no_personal_layer}, else: :ok),
          plan = Enum.map(records, &event(&1, personal, plain, tags)),
          :ok <- write(plan, to, layer),
@@ -89,12 +90,31 @@ defmodule Datumo.Store.Copy do
 
   defp plain?(value), do: value not in [nil, ""] and not match?(%{"$personal" => _}, value)
 
+  # An adopted type keeps the tags the model gives it now: a type whose tags
+  # the model doesn't know (a type string with no `tags:`) would lose them all.
+  defp tags_known(plain, tags) do
+    case Enum.reject(plain, &Map.has_key?(tags, &1)) do
+      [] -> :ok
+      unknown -> {:error, {:tags_unknown, unknown}}
+    end
+  end
+
   # Each type's tag names, as the model gives them now.
   defp current_tags(model) do
-    for {type, %{tags: tags}} <- Datumo.Freeze.contracts(model),
-        tags != nil,
-        into: %{},
-        do: {type, Map.keys(tags)}
+    # A chapter's contract event as a type string says its tags (or none).
+    contract =
+      for {_, %{module: nil, tags: tags} = e} <- Model.contract_events(model),
+          tags != nil,
+          into: %{},
+          do: {e.name, tags}
+
+    shaped =
+      for {type, %{tags: tags}} <- Datumo.Freeze.contracts(model),
+          tags != nil,
+          into: %{},
+          do: {type, Map.keys(tags)}
+
+    Map.merge(contract, shaped)
   end
 
   defp event(record, personal, plain, tags) do
@@ -172,8 +192,20 @@ defmodule Datumo.Store.Copy do
       new["event_tags"] == step.event.tags and
       Map.drop(old["event_data"], names) == Map.drop(new["event_data"], names) and
       new["event_metadata"]["copied_from"]["event_id"] == old["event_id"] and
-      Enum.all?(names, fn f -> same_value?(old["event_data"][f], new["event_data"][f], vault) end)
+      Enum.all?(fields, fn {f, o} ->
+        f = to_string(f)
+        old_value = old["event_data"][f]
+        new_value = new["event_data"][f]
+        same_value?(old_value, new_value, vault) or forgotten_unheld?(old_value, new_value, o)
+      end)
   end
+
+  # A value whose subject is found by the value itself, that nobody held:
+  # forgotten on the way in (`Datumo.Store.Personal`).
+  defp forgotten_unheld?(old, new, %{subject: {_, _}, forgotten: forgotten}),
+    do: plain?(old) and new == forgotten
+
+  defp forgotten_unheld?(_old, _new, _opts), do: false
 
   defp same_value?(same, same, _vault), do: true
 
@@ -187,12 +219,29 @@ defmodule Datumo.Store.Copy do
 
   defp same_value?(_old, _new, _vault), do: false
 
+  # By type and field: values found by their own value, held by nobody.
+  defp forgotten_unheld(records, copied, model) do
+    personal = Model.personal(model)
+
+    Enum.zip(records, copied)
+    |> Enum.flat_map(fn {old, new} ->
+      for {f, %{subject: {_, _}} = o} <- Map.get(personal, old["event_type"], []),
+          f = to_string(f),
+          forgotten_unheld?(old["event_data"][f], new["event_data"][f], o),
+          do: {old["event_type"], f}
+    end)
+    |> Enum.frequencies()
+    |> Enum.map(fn {{type, field}, n} -> %{"type" => type, "field" => field, "events" => n} end)
+    |> Enum.sort_by(&{&1["type"], &1["field"]})
+  end
+
   defp report(records, copied, plan, plain, model) do
     %{
       "datumo_store_copy" => 1,
       "copied" => length(copied),
       "by_type" => Enum.frequencies_by(records, & &1["event_type"]),
       "adopted" => plain,
+      "forgotten_unheld" => forgotten_unheld(records, copied, model),
       "dropped_tags" =>
         plan
         |> Enum.flat_map(fn step -> Enum.map(step.dropped, &{step.event.type, tag_name(&1)}) end)

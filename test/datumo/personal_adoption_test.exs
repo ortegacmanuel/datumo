@@ -53,11 +53,15 @@ defmodule Datumo.PersonalAdoptionTest do
   test "a deployed type can't gain personal fields, or drop their tags, unless adopted" do
     plain = compile("")
     assert [{"UserRegistered", message}] = Freeze.breaches(Freeze.contracts(plain), @lock)
-    assert message =~ ~s(tag "email" removed)
-    assert message =~ "field :email now personal"
+    assert message =~ ~s{:email, :name is now personal (its tag "email" goes)}
+    assert message =~ "--adopt-personal"
 
     adopted = compile(~s(personal_adopted "UserRegistered", on: ~D[2026-12-20]))
-    assert adopted.personal_adopted == [%{type: "UserRegistered", on: ~D[2026-12-20]}]
+
+    assert adopted.personal_adopted == [
+             %{type: "UserRegistered", on: ~D[2026-12-20], fields: nil}
+           ]
+
     assert Freeze.breaches(Freeze.contracts(adopted), @lock) == []
 
     # Its JSON carries it.

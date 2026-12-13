@@ -137,7 +137,7 @@ defmodule Datumo.Model do
           retired: [Datumo.Model.Retirement.t()],
           purposes: [Datumo.Model.Purpose.t()],
           packs: [Datumo.Pack.Use.t()],
-          personal_adopted: [%{type: String.t(), on: Date.t()}]
+          personal_adopted: [%{type: String.t(), on: Date.t(), fields: [atom()] | nil}]
         }
 
   defmodule Purpose do
@@ -167,10 +167,28 @@ defmodule Datumo.Model do
     why (`because`: `:fields`, `:tags`, `:meaning` or `:dropped`). Read by `mix
     datumo.freeze --report`. What took its place is the board's to show, not
     the model's.
-    """
-    defstruct type: nil, because: nil, module: nil
 
-    @type t :: %__MODULE__{type: String.t(), because: atom()}
+    Since 0.7.46 it may say what its old records hold (`fields`, `tags` as
+    names, `paths` as `{tag, path}`, `personal`), so their personal values
+    can be adopted (`mix datumo.store.copy --adopt-personal`) and read back.
+    """
+    defstruct type: nil,
+              because: nil,
+              module: nil,
+              fields: nil,
+              tags: nil,
+              paths: [],
+              personal: nil
+
+    @type t :: %__MODULE__{
+            type: String.t(),
+            because: atom(),
+            module: module() | nil,
+            fields: [{atom(), atom()}] | nil,
+            tags: [atom()] | nil,
+            paths: [{atom(), list()}],
+            personal: [{atom(), map()}] | nil
+          }
   end
 
   defmodule Chapter do
@@ -528,6 +546,22 @@ defmodule Datumo.Model do
   value. The model refuses a tag built from a personal field, and checks the
   struct's `@derive {Datumo.Event, personal: …}` lists the same fields.
 
+  ### A subject found by the value (since 0.7.46)
+
+  When the event holds a person's value but not their id (who acted, by
+  email), the subject is whoever holds that value as their unique field:
+
+      event Slices.ApprovePlan.PlanApproved,
+        fields: [plan_id: :string, approved_by: :string],
+        personal: [approved_by: [subject: {:account_id, :email}, purpose: :account]]
+
+  `{:account_id, :email}` names a unique personal field the model declares
+  (`email: [subject: :account_id, unique: true]` on some event). The
+  personal-data layer looks the value up in the vault when the event is
+  appended, and keeps it under that subject: erasing the account forgets it
+  too. A value nobody holds (an account never registered, or erased) is
+  forgotten on the spot: the event stores the field's `forgotten:` value.
+
   ## In a chapter: the contract before its producer
 
   Outside any slice, in a chapter, `event` says an event of the system whose
@@ -664,6 +698,10 @@ defmodule Datumo.Model do
   would keep the values in the clear (`mix datumo.freeze --check` refuses
   it). Adopted, it may gain them, and drop the tags on them (the copy
   dropped those from the old records).
+
+  Since 0.7.46 the copy also lists the fields it moved, `fields: [:email]`:
+  each must stay personal, since the records now hold a vault reference
+  where the value was.
   """
   defmacro personal_adopted(type, opts) do
     quote do
@@ -691,6 +729,28 @@ defmodule Datumo.Model do
   Which event took its place isn't recorded here: that's the board's to show
   (link the old event where the new one is designed). Readers that need the
   old facts name both types.
+
+  ## Personal values in its old records
+
+  Since 0.7.46 a retired event may say what its old records hold, so their
+  personal values can still move into the vault (`mix datumo.store.copy
+  --adopt-personal`) and read back like any other's:
+
+      retired Slices.Register.UserRegistered, because: :fields,
+        fields: [user_id: :string, email: :string],
+        personal: [email: [subject: :user_id, purpose: :account, unique: true]]
+
+      retired "PlotSurveyed", because: :dropped,
+        fields: [plot_id: :string, surveyed_by: :string],
+        tags: [:plot_id],
+        personal: [surveyed_by: [subject: {:user_id, :email}, purpose: :account]]
+
+  The options are `event/2`'s. With its struct kept, they're checked against
+  it (and its `@derive {Datumo.Event, personal: …}`); a type string has no
+  struct, so it says its `fields:` and `tags:` (the copy keeps those tags),
+  and `mix datumo.freeze --check` compares them with the lock. A retired
+  slice that `produces` the event says them there instead, once.
+  `mix datumo.gen.personal_field` writes either.
   """
   defmacro retired(type, opts) do
     quote do
@@ -1029,12 +1089,14 @@ defmodule Datumo.Model do
 
   @becauses [:fields, :tags, :meaning, :dropped]
 
+  @shape [:fields, :tags, :personal]
+
   defp retirement({type, opts}, problems) do
     module = if is_atom(type), do: type
-    {type, problems} = event_name(type, problems)
-    say = &"retired #{inspect(type)}: #{&1}"
+    {name, problems} = event_name(type, problems)
+    say = &"retired #{inspect(name)}: #{&1}"
     because = Keyword.get(opts, :because)
-    unknown = Keyword.keys(opts) -- [:because]
+    unknown = Keyword.keys(opts) -- [:because | @shape]
 
     problems =
       problems ++
@@ -1044,7 +1106,61 @@ defmodule Datumo.Model do
           else: [say.("`because:` is one of #{inspect(@becauses)}, not #{inspect(because)}")]
         )
 
-    {%Retirement{type: type, because: because, module: module}, problems}
+    retirement = %Retirement{type: name, because: because, module: module}
+
+    case Keyword.take(opts, @shape) do
+      [] ->
+        {retirement, problems}
+
+      shape ->
+        {element, shape_problems} = retired_shape(type, shape)
+
+        {%{
+           retirement
+           | fields: element.fields,
+             tags: element.tags,
+             paths: element_paths(type, shape),
+             personal: element.personal
+         }, problems ++ Enum.map(shape_problems, &say.(&1))}
+    end
+  end
+
+  # What a retired event's old records hold (since 0.7.46): checked against
+  # its struct while it's kept, like a produced event; a type string's is
+  # checked against the lock instead (`Datumo.Freeze`).
+  defp retired_shape(type, shape) when is_binary(type) do
+    cond do
+      not Keyword.has_key?(shape, :fields) ->
+        {%Element{name: type}, ["a type string's shape needs its `fields:`"]}
+
+      not Keyword.has_key?(shape, :tags) ->
+        {%Element{name: type},
+         ["a type string's shape needs its `tags:` (`[]` for none): the copy keeps them"]}
+
+      true ->
+        contract_event({:element, type, shape})
+    end
+  end
+
+  defp retired_shape(module, shape), do: event_element({:element, module, shape}, [])
+
+  defp element_paths(type, shape) do
+    case Keyword.fetch(shape, :tags) do
+      {:ok, tags} ->
+        case Datumo.Event.Any.tag_paths(tags),
+          do: (
+            {:ok, paths} -> paths
+            :error -> []
+          )
+
+      :error when is_atom(type) ->
+        Module.concat(Datumo.Event, type).spec().paths
+
+      :error ->
+        []
+    end
+  rescue
+    _ -> []
   end
 
   # Runs on the built model: the types are names by now.
@@ -1070,7 +1186,18 @@ defmodule Datumo.Model do
             "#{chapter} / #{s.name}: #{e.name} is produced only by this retired slice; " <>
               "declare it `retired #{inspect(e.name)}, because: …`"
 
+    in_tombstones =
+      Map.new(for {_, s} <- tombstones(model), e <- s.produces, do: {e.name, s.name})
+
     unaccounted ++
+      for(
+        %Retirement{type: type, fields: fields} <- retired,
+        fields != nil,
+        slice = in_tombstones[type],
+        do:
+          "retired #{inspect(type)}: the retired slice #{inspect(slice)} produces it; " <>
+            "say its fields there (`event #{type}, fields: …`), once"
+      ) ++
       Enum.map(Enum.uniq(types -- Enum.uniq(types)), &"retired #{inspect(&1)} is declared twice") ++
       for(
         %Retirement{type: type} <- retired,
@@ -1578,8 +1705,21 @@ defmodule Datumo.Model do
       true ->
         [
           cond do
+            match?({s, f} when is_atom(s) and is_atom(f) and s != nil and f != nil, subject) ->
+              cond do
+                type != :string ->
+                  "#{field}: a subject found by its value (#{inspect(subject)}) needs a :string field"
+
+                Keyword.get(opts, :unique, false) ->
+                  "#{field}: a subject found by its value can't be `unique:` itself"
+
+                true ->
+                  nil
+              end
+
             not is_atom(subject) or subject == nil ->
-              "#{field}: `subject:` names the field that says whose it is"
+              "#{field}: `subject:` names the field that says whose it is, " <>
+                "or {subject, field}: whoever holds this value as their unique field"
 
             not Map.has_key?(types, subject) ->
               "#{field}: the subject #{inspect(subject)} isn't a field"
@@ -1707,6 +1847,7 @@ defmodule Datumo.Model do
     names = Enum.map(model.purposes, & &1.name)
 
     Enum.map(Enum.uniq(names -- Enum.uniq(names)), &"purpose #{inspect(&1)} is declared twice") ++
+      lookup_problems(model) ++
       for(
         {chapter, s} <- all_slices(model),
         p <- s.reads_purposes,
@@ -1739,10 +1880,30 @@ defmodule Datumo.Model do
           do: problem
   end
 
+  # A subject found by its value, `{subject, field}`: some event declares
+  # `field` unique for `subject`, so the vault holds who has each value.
+  defp lookup_problems(model) do
+    fields = personal_fields(model)
+
+    unique =
+      MapSet.new(for {_, f, %{subject: s, unique: true}} <- fields, is_atom(s), do: {s, f})
+
+    for {element, field, %{subject: {_, _} = lookup}} <- fields,
+        not MapSet.member?(unique, lookup),
+        uniq: true,
+        do:
+          "#{element.name}: the personal field #{field} finds its subject by #{inspect(lookup)}, " <>
+            "but no event declares #{elem(lookup, 1)} unique for #{elem(lookup, 0)}"
+  end
+
   defp personal_fields(model) do
     elements =
       for({_, s} <- all_slices(model), e <- s.produces, do: e) ++
-        for({_, e} <- contract_events(model), do: e)
+        for({_, e} <- contract_events(model), do: e) ++
+        for(
+          %Retirement{personal: [_ | _]} = r <- model.retired,
+          do: %Element{name: r.type, module: r.module, fields: r.fields, personal: r.personal}
+        )
 
     for %Element{personal: [_ | _] = personal} = e <- elements,
         {field, opts} <- personal,
@@ -1800,12 +1961,25 @@ defmodule Datumo.Model do
           do: [],
           else: [say.("`on:` is the date of the copy (~D[…]), not #{inspect(on)}")]
         ) ++
-        if(Keyword.keyword?(opts) and Keyword.keys(opts) -- [:on] != [],
-          do: [say.("unknown option(s) #{inspect(Keyword.keys(opts) -- [:on])}")],
+        if(Keyword.keyword?(opts) and Keyword.keys(opts) -- [:on, :fields] != [],
+          do: [say.("unknown option(s) #{inspect(Keyword.keys(opts) -- [:on, :fields])}")],
           else: []
         )
 
-    {%{type: type, on: on}, problems}
+    fields = if Keyword.keyword?(opts), do: Keyword.get(opts, :fields)
+
+    problems =
+      problems ++
+        if(fields == nil or (is_list(fields) and fields != [] and Enum.all?(fields, &is_atom/1)),
+          do: [],
+          else: [
+            say.(
+              "`fields:` lists the fields the copy moved into the vault, not #{inspect(fields)}"
+            )
+          ]
+        )
+
+    {%{type: type, on: on, fields: fields}, problems}
   end
 
   defp adoption_problems(%__MODULE__{personal_adopted: adopted} = model) do
@@ -1820,6 +1994,15 @@ defmodule Datumo.Model do
         type <- Enum.uniq(types),
         not Map.has_key?(personal, type),
         do: "personal_adopted #{inspect(type)}: the model declares no personal field of it"
+      ) ++
+      for(
+        %{type: type, fields: [_ | _] = fields} <- adopted,
+        Map.has_key?(personal, type),
+        missing = fields -- Keyword.keys(personal[type]),
+        missing != [],
+        do:
+          "personal_adopted #{inspect(type)}: #{Enum.map_join(missing, ", ", &to_string/1)} " <>
+            "moved into the vault, so it stays personal (its records hold a vault reference)"
       )
   end
 
@@ -2159,13 +2342,21 @@ defmodule Datumo.Model do
       "retired",
       for r <- model.retired do
         %{"type" => r.type, "because" => to_string(r.because)}
+        |> put_some("tags", r.fields && r.tags)
+        |> put_some("fields", r.fields && Enum.map(r.fields, &field_to_map/1))
+        |> put_some("personal", r.personal && Enum.map(r.personal, &personal_to_map/1))
       end
     )
     |> put_some("purposes", Enum.map(model.purposes, &purpose_to_map/1))
     |> put_some("packs", Enum.map(model.packs, &pack_to_map/1))
     |> put_some(
       "personal_adopted",
-      for(a <- model.personal_adopted, do: %{"type" => a.type, "on" => Date.to_iso8601(a.on)})
+      for(
+        a <- model.personal_adopted,
+        do:
+          %{"type" => a.type, "on" => Date.to_iso8601(a.on)}
+          |> put_some("fields", a[:fields] && Enum.map(a.fields, &to_string/1))
+      )
     )
   end
 
@@ -2242,12 +2433,18 @@ defmodule Datumo.Model do
   defp personal_to_map({field, opts}) do
     %{
       "field" => to_string(field),
-      "subject" => to_string(opts.subject),
+      "subject" => subject_to_map(opts.subject),
       "purpose" => to_string(opts.purpose),
       "forgotten" => opts.forgotten
     }
     |> put_some("unique", if(opts.unique, do: true))
   end
+
+  defp subject_to_map({subject, field}), do: [to_string(subject), to_string(field)]
+  defp subject_to_map(subject), do: to_string(subject)
+
+  defp subject_from_map([subject, field]), do: {String.to_atom(subject), String.to_atom(field)}
+  defp subject_from_map(subject), do: String.to_atom(subject)
 
   defp purpose_to_map(%Purpose{} = p) do
     %{"name" => to_string(p.name)}
@@ -2334,8 +2531,13 @@ defmodule Datumo.Model do
         end,
       personal_adopted:
         for a <- map["personal_adopted"] || [] do
-          known!(a, ~w(type on), "an adoption")
-          %{type: a["type"], on: Date.from_iso8601!(a["on"])}
+          known!(a, ~w(type on fields), "an adoption")
+
+          %{
+            type: a["type"],
+            on: Date.from_iso8601!(a["on"]),
+            fields: a["fields"] && Enum.map(a["fields"], &String.to_atom/1)
+          }
         end,
       purposes:
         for p <- map["purposes"] || [] do
@@ -2361,7 +2563,7 @@ defmodule Datumo.Model do
         end,
       retired:
         for r <- map["retired"] || [] do
-          known!(r, ~w(type because), "a retired event")
+          known!(r, ~w(type because tags fields personal), "a retired event")
           because = r["because"]
 
           unless because in Enum.map(@becauses, &to_string/1),
@@ -2369,7 +2571,10 @@ defmodule Datumo.Model do
 
           %Retirement{
             type: r["type"],
-            because: String.to_existing_atom(because)
+            because: String.to_existing_atom(because),
+            tags: r["tags"],
+            fields: r["fields"] && Enum.map(r["fields"], &field_from_map/1),
+            personal: r["personal"] && Enum.map(r["personal"], &personal_from_map/1)
           }
         end,
       chapters:
@@ -2464,7 +2669,7 @@ defmodule Datumo.Model do
 
     {String.to_atom(map["field"]),
      %{
-       subject: String.to_atom(map["subject"]),
+       subject: subject_from_map(map["subject"]),
        purpose: String.to_atom(map["purpose"]),
        forgotten: Map.get(map, "forgotten", ""),
        unique: map["unique"] == true

@@ -20,7 +20,9 @@ defmodule Datumo.Freeze do
   a retired slice `produces`) is checked like any other: its struct can't
   change either. A type the model knows only by a string (in
   `produced_elsewhere`, or `retired "X"` once the struct is gone) has no shape
-  to check here: it only has to stay known.
+  to check here: it only has to stay known, unless its `retired` line says
+  its `fields:` and `tags:` (since 0.7.46, to adopt its personal values),
+  which are then checked like a struct's.
 
   ## The lock
 
@@ -71,13 +73,30 @@ defmodule Datumo.Freeze do
   @spec contracts(Model.t()) :: %{String.t() => contract()}
   def contracts(%Model{} = model) do
     modules =
-      (for({_, %Slice{} = s} <- Model.all_slices(model), %{module: m} <- s.produces, m, do: m) ++
-         for(%{module: m} <- model.retired, m, do: m))
+      (for(
+         {_, %Slice{} = s} <- Model.all_slices(model),
+         %{module: m} <- s.produces,
+         is_atom(m) and m != nil,
+         do: m
+       ) ++
+         for(%{module: m} <- model.retired, is_atom(m) and m != nil, do: m))
       |> Enum.uniq()
+
+    # A retired type string that says its shape (since 0.7.46): compared
+    # with the lock like a struct's.
+    declared =
+      for %{module: nil, fields: [_ | _] = fields} = r <- model.retired,
+          do:
+            {r.type,
+             %{
+               fields: fields |> Enum.map(&to_string(elem(&1, 0))) |> Enum.sort(),
+               tags: Enum.group_by(r.paths, &to_string(elem(&1, 0)), &path(elem(&1, 1)))
+             }}
 
     shaped =
       modules
       |> Enum.map(&contract_of/1)
+      |> Kernel.++(declared)
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Map.new(fn {type, contracts} -> {type, union(contracts)} end)
 
@@ -186,10 +205,14 @@ defmodule Datumo.Freeze do
     gained = now -- was
     adopted = Map.get(current, :adopted, false)
 
+    # Adopted, the copy dropped them; not yet, they go with the adoption.
     tags =
       if adopted,
         do: Enum.reject(tags, &tag_on?(&1, gained)),
-        else: tags
+        else:
+          Enum.map(tags, fn change ->
+            if tag_on?(change, gained), do: {:personal_tag, change}, else: change
+          end)
 
     personal =
       if(adopted, do: [], else: Enum.map(gained, &{:personal, &1, :added})) ++
@@ -217,21 +240,33 @@ defmodule Datumo.Freeze do
       "  retired #{inspect(type)}, because: :fields | :tags | :meaning | :dropped"
   end
 
-  defp message(type, frozen, [{:personal, _, :added} | _] = changes) do
-    if Enum.all?(changes, &match?({:personal, _, :added}, &1)) do
-      fields = Enum.map_join(changes, ", ", &":#{elem(&1, 1)}")
+  defp message(type, frozen, changes) do
+    adoption? =
+      Enum.any?(changes, &match?({:personal, _, :added}, &1)) and
+        Enum.all?(
+          changes,
+          &(match?({:personal, _, :added}, &1) or match?({:personal_tag, _}, &1))
+        )
 
-      "#{type} is deployed and frozen (since #{frozen.frozen}), and #{fields} is now personal. " <>
-        "Its old records hold the values in the clear: move them into the vault with " <>
+    if adoption? do
+      fields = for {:personal, f, :added} <- changes, do: ":#{f}"
+      tags = for {:personal_tag, {:tag, name, _}} <- changes, do: inspect(name)
+
+      "#{type} is deployed and frozen (since #{frozen.frozen}), and #{Enum.join(fields, ", ")} is now personal" <>
+        if(tags != [], do: " (its tag #{Enum.join(tags, ", ")} goes)", else: "") <>
+        ". Its old records hold the values in the clear: move them into the vault with " <>
         "`mix datumo.store.copy --adopt-personal`, which records `personal_adopted " <>
         "#{inspect(type)}` in the model."
     else
-      message(type, frozen, {:mixed, changes})
+      changes =
+        Enum.map(changes, fn
+          {:personal_tag, change} -> change
+          change -> change
+        end)
+
+      plain_message(type, frozen, changes)
     end
   end
-
-  defp message(type, frozen, {:mixed, changes}), do: plain_message(type, frozen, changes)
-  defp message(type, frozen, changes), do: plain_message(type, frozen, changes)
 
   defp plain_message(type, frozen, changes) do
     because = if Enum.all?(changes, &(elem(&1, 0) == :tag)), do: :tags, else: :fields

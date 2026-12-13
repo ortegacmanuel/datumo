@@ -14,7 +14,7 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
       mix datumo.store.copy --from data/fact_db --to data/fact_db_2 --adopt-personal \\
         --vault data/vault --ledger data/ledger/erasures.jsonl --secret-env APP_VAULT_SECRET
 
-  Then it records `personal_adopted "Type", on: <today>` in `model.ex`, so
+  Then it records `personal_adopted "Type", on: <today>, fields: [...]` in `model.ex`, so
   `mix datumo.freeze --check` takes the change.
 
   Options:
@@ -112,7 +112,7 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
 
         Mix.shell().info("""
         Copied #{report["copied"]} events into #{to}, checked one by one. Report: #{log}
-        #{if adopted != [], do: "Adopted (recorded in #{ctx.model_file}): #{Enum.join(adopted, ", ")}\n", else: ""}
+        #{if adopted != [], do: "Adopted (recorded in #{ctx.model_file}): #{Enum.join(adopted, ", ")}\n", else: ""}#{for f <- report["forgotten_unheld"], do: "Forgotten, held by nobody: #{f["type"]}.#{f["field"]} in #{f["events"]} event(s)\n"}
         Next: start the app on #{to}, check it, switch; destroy #{from} and its backups after the window you stated.
         """)
 
@@ -120,6 +120,12 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
         Mix.raise(
           "#{Enum.join(types, ", ")}: old records hold personal values in the clear; " <>
             "copy with --adopt-personal to move them into the vault"
+        )
+
+      {:error, {:tags_unknown, types}} ->
+        Mix.raise(
+          "#{Enum.join(types, ", ")}: the model doesn't say its tags, so the copy would drop them all; " <>
+            "give its `retired` line `tags:` (`[]` for none)"
         )
 
       {:error, reason} ->
@@ -133,7 +139,13 @@ defmodule Mix.Tasks.Datumo.Store.Copy do
     known = MapSet.new(ctx.model.personal_adopted, & &1.type)
     new = Enum.reject(types, &MapSet.member?(known, &1))
     today = inspect(Date.utc_today())
-    lines = for t <- new, do: "personal_adopted #{inspect(t)}, on: #{today}"
+    personal = Datumo.Model.personal(ctx.model)
+
+    lines =
+      for t <- new do
+        fields = personal |> Map.get(t, []) |> Keyword.keys() |> Enum.sort()
+        "personal_adopted #{inspect(t)}, on: #{today}, fields: #{inspect(fields)}"
+      end
 
     case Datumo.Gen.Edit.add_model_lines(File.read!(ctx.model_file), lines, ctx.lwp) do
       {:ok, source} -> File.write!(ctx.model_file, source)

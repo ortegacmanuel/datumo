@@ -243,6 +243,113 @@ defmodule Datumo.GenChangeTest do
     assert message =~ "BookLent is frozen"
   end
 
+  test "adopting: a frozen event, its tag on the field dropped from the derive", ctx do
+    model = change!(ctx, Change.add_fields(ctx, "BookLent", [email: :string], []))
+    ctx = %{ctx | model: model, frozen: MapSet.new(["BookLent"])}
+
+    assert {:error, [message]} =
+             Change.set_personal(
+               ctx,
+               "BookLent",
+               :book_id,
+               [subject: :loan_id, purpose: :account],
+               erase: :on_request
+             )
+
+    assert message =~ "--adopt"
+
+    model =
+      change!(
+        ctx,
+        Change.set_personal(
+          ctx,
+          "BookLent",
+          :book_id,
+          [subject: :loan_id, purpose: :account],
+          [erase: :on_request],
+          adopt: true
+        )
+      )
+
+    [lent] = slice!(model, "Lend book").produces
+    spec = Module.concat(Datumo.Event, lent.module).spec()
+    assert spec.personal == [:book_id]
+    assert spec.paths == []
+    refute File.read!(ctx.model_file) =~ ":book_id]"
+  end
+
+  test "adopting a retired line: a type string gets the lock's fields and tags", ctx do
+    File.write!(
+      ctx.model_file,
+      String.replace(
+        File.read!(ctx.model_file),
+        ~r/\nend\n\z/,
+        """
+
+          retired "PlanApproved", because: :dropped
+
+          personal_purposes do
+            purpose :account, erase: :on_request
+          end
+        end
+        """
+      )
+    )
+
+    ctx = %{ctx | model: compile(ctx)}
+
+    lock = %{
+      "PlanApproved" => %{
+        fields: ["approved_by", "approved_on", "plan_id"],
+        tags: %{"plan" => ["plan_id"]},
+        frozen: "2026-11-01"
+      }
+    }
+
+    ctx = Map.merge(ctx, %{frozen: MapSet.new(["PlanApproved"]), lock: lock})
+    opts = [subject: :plan_id, purpose: :account]
+
+    assert {:error, [message]} =
+             Change.set_personal(ctx, "PlanApproved", :approved_by, opts, nil, adopt: true)
+
+    assert message =~ "approved_by, approved_on, plan_id: give them (--type field:type)"
+
+    model =
+      change!(
+        ctx,
+        Change.set_personal(ctx, "PlanApproved", :approved_by, opts, nil,
+          adopt: true,
+          types: %{approved_by: :string, approved_on: :date, plan_id: :string}
+        )
+      )
+
+    assert [%Model.Retirement{type: "PlanApproved", tags: ["plan"]} = r] = model.retired
+    assert r.fields == [approved_by: :string, approved_on: :date, plan_id: :string]
+    assert Keyword.keys(r.personal) == [:approved_by]
+    assert File.read!(ctx.model_file) =~ "tags: [:plan_id]"
+  end
+
+  test "a `produces` naming the event gives it up for an `event` with options" do
+    source = """
+    defmodule M do
+      use Datumo.Model, name: "M"
+
+      chapter "C" do
+        state_change "Old" do
+          status :retired, since: ~D[2026-12-01]
+          produces [Slices.A.Kept, Slices.A.Gone]
+        end
+      end
+    end
+    """
+
+    {:ok, out} =
+      Datumo.Gen.Edit.put_event(source, "Old", "Gone", [fields: "[a: :string]"], [])
+
+    assert out =~ "produces [Slices.A.Kept]"
+    assert out =~ ~r/event Slices.A.Gone,\s+fields: \[a: :string\]/
+  end
+
   test "fields the server fills: in the model, the `use` line and a generated/1 leaf", ctx do
     model =
       change!(

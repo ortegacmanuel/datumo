@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.7.46 (2026-12-13)
+
+Personal values in retired events, and in events that hold a person's
+value but not their id: both can now be adopted by the one-time copy.
+
+- `retired` takes `event/2`'s `fields:`, `tags:` and `personal:`, so the
+  personal values of a retired event's old records move into the vault
+  (`mix datumo.store.copy --adopt-personal`) and read back like any
+  other's. With its struct kept, they're checked against it and its
+  `@derive`; a type string says its `fields:` and `tags:`, and
+  `mix datumo.freeze --check` compares them with the lock (it had no shape
+  to check before). A retired slice that produces the event says them
+  there instead, once.
+- A subject found by the value: `personal: [approved_by: [subject:
+  {:account_id, :email}, purpose: :account]]`. When an event holds who
+  acted by email but not their id, `Datumo.Store.Personal` looks the value
+  up among the unique `email` claims of `account_id` when the event is
+  appended (the same append's claims included), and keeps it under that
+  subject, so erasing the account forgets it too. A value nobody holds is
+  forgotten on the spot: the event stores the field's `forgotten:` value.
+  The model checks some event declares that field unique for that subject.
+- `personal_adopted` takes `fields:`, written by the copy: each field it
+  moved into the vault must stay personal (its records hold a reference).
+- The copy refuses to adopt a type whose tags the model doesn't know
+  (`{:tags_unknown, types}`) instead of dropping them all, reads a
+  chapter's type-string contract events' declared tags, and reports the
+  values it forgot because nobody held them (`"forgotten_unheld"`).
+- `Datumo.Freeze.contracts/1` no longer calls `spec/0` on a type string a
+  retired slice produces.
+- `mix datumo.gen.personal_field --adopt` declares a field of a frozen
+  event personal: a live one, a retired slice's (a `produces` gives the
+  event up for an `event` entry) or a `retired` line. A tag built from the
+  field is dropped, as the copy drops it. When the model doesn't declare
+  the event's fields, they're written from its struct (or the lock, for a
+  type string), typed by the reference model or `--type field:type`.
+  `--subject account_id.email` finds the subject by the value; `--type`
+  takes `array:string` for `{:array, :string}`.
+- `mix datumo.freeze --check`: a deployed type that gains a personal field
+  and drops the tag built from it is told to adopt it (the copy drops the
+  tag), not to retire it.
+- Not changed: `Datumo.Store.Personal.erase/3` keys a subject as given,
+  without the trim and downcase `lookup/3` applies to values. Subjects are
+  ids; normalising them would re-key existing vaults.
+
 ## 0.7.45 (2026-12-12)
 
 The one-time copy: a store into a new one, and personal values deployed

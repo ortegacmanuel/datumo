@@ -17,7 +17,8 @@ defmodule Mix.DatumoGen do
       end
 
     lock = Datumo.Rules.path(config, config.freeze_lock)
-    frozen = (Datumo.Freeze.read(lock) || %{}) |> Map.keys() |> MapSet.new()
+    lock = Datumo.Freeze.read(lock) || %{}
+    frozen = lock |> Map.keys() |> MapSet.new()
     {_, formatter_opts} = Mix.Tasks.Format.formatter_for_file(model_file)
 
     %{
@@ -27,6 +28,7 @@ defmodule Mix.DatumoGen do
       app: to_string(config.app),
       namespace: config.namespace,
       frozen: frozen,
+      lock: lock,
       lwp: Keyword.get(formatter_opts, :locals_without_parens, [])
     }
   end

@@ -353,6 +353,11 @@ defmodule Datumo.Gen.Edit do
 
   defp add_to_model(_ast, _lines), do: {:error, "the model's source isn't one `defmodule`"}
 
+  defp update_model({:defmodule, _, [{:__aliases__, _, parts} | _]} = ast, fun),
+    do: update_module(ast, Module.concat(parts), fun)
+
+  defp update_model(_ast, _fun), do: {:error, "the model's source isn't one `defmodule`"}
+
   ## Generated modules
 
   @doc "A command's source with fields added to its `embedded_schema`."
@@ -505,6 +510,94 @@ defmodule Datumo.Gen.Edit do
       fn ast ->
         if title, do: update_slice(ast, title, put), else: update_contract(ast, name, put)
       end,
+      lwp
+    )
+  end
+
+  @doc """
+  The model with the event whose module ends in `name`, in the slice
+  `title` (live or retired), given `values` (`[{key, source}]`, e.g.
+  `{:fields, "[a: :string]"}`). A `produces` that names it gives it up for
+  an `event` statement with those options (since 0.7.46).
+  """
+  def put_event(source, title, name, values, lwp \\ []) do
+    edit(
+      source,
+      &update_slice(&1, title, fn list ->
+        cond do
+          Enum.any?(list, fn s -> event_named?(s, name) end) ->
+            {:ok,
+             Enum.map(list, fn
+               {:event, meta, [alias_node | rest]} = s ->
+                 if last(alias_node) == name,
+                   do: {:event, meta, [alias_node, put_opts(List.first(rest) || [], values)]},
+                   else: s
+
+               s ->
+                 s
+             end)}
+
+          true ->
+            from_produces(list, name, values)
+        end
+      end),
+      lwp
+    )
+  end
+
+  defp event_named?({:event, _, [alias_node | _]}, name), do: last(alias_node) == name
+  defp event_named?(_statement, _name), do: false
+
+  defp from_produces(list, name, values) do
+    {list, found} =
+      Enum.flat_map_reduce(list, nil, fn
+        {:produces, meta, [arg]} = s, nil ->
+          items = lit(arg)
+          items = if is_list(items), do: items, else: [arg]
+
+          case Enum.split_with(items, &(last(&1) == name)) do
+            {[alias_node], rest} ->
+              event = {:event, meta, [alias_node, put_opts([], values)]}
+
+              kept =
+                if rest == [],
+                  do: [],
+                  else: [{:produces, meta, [{:__block__, [], [rest]}]}]
+
+              {kept ++ [event], alias_node}
+
+            _ ->
+              {[s], nil}
+          end
+
+        s, found ->
+          {[s], found}
+      end)
+
+    if found, do: {:ok, list}, else: {:error, "no event #{name} in the slice"}
+  end
+
+  @doc """
+  The model with the `retired` line of `type` (a type string, or a module
+  whose name ends in `name`) given `values`, as `put_event/5` (since 0.7.46).
+  """
+  def put_retired(source, type, name, values, lwp \\ []) do
+    edit(
+      source,
+      &update_model(&1, fn list ->
+        {list, found} =
+          Enum.map_reduce(list, false, fn
+            {:retired, meta, [arg, opts]} = s, false ->
+              if lit(arg) == type or (is_binary(name) and last(arg) == name),
+                do: {{:retired, meta, [arg, put_opts(opts, values)]}, true},
+                else: {s, false}
+
+            s, found ->
+              {s, found}
+          end)
+
+        if found, do: {:ok, list}, else: {:error, "no `retired` #{type} in the model's source"}
+      end),
       lwp
     )
   end
