@@ -99,8 +99,12 @@ defmodule Datumo.DeployTest do
              "PORT" => "4002",
              "PROXY" => "nginx",
              "OS" => "ubuntu-25.10",
-             :secrets => ["SHOP_VAULT_SECRET"]
+             :secrets => ["SHOP_VAULT_SECRET"],
+             :unset => []
            }
+
+    assert %{unset: ["MAIL_API_KEY"]} =
+             Mix.Tasks.Datumo.Deploy.Setup.parse("DATUMO unset MAIL_API_KEY\n")
   end
 
   test "the GitHub repo, from the remote, also through an ssh host alias" do
@@ -109,5 +113,104 @@ defmodule Datumo.DeployTest do
     assert Setup.gh_repo!("git@github.com:acme/shop") == "acme/shop"
     assert Setup.gh_repo!("https://github.com/acme/my.app.git") == "acme/my.app"
     assert Setup.gh_repo!("acme/shop") == "acme/shop"
+  end
+
+  describe "capabilities and packs in the recipe" do
+    setup do
+      Datumo.Capability.register(Datumo.CapApp.PackHost)
+      :ok
+    end
+
+    test "the variables: each used capability's env:, each pack's with the app's name" do
+      env = Deploy.env(Datumo.CapApp.PackHost, :shop)
+
+      assert [
+               %{name: "TESTCAP_ADAPTER", kind: {:default, "none"}, for: "datumo.testcap"},
+               %{name: "TESTCAP_KEY", kind: :secret, for: "datumo.testcap"},
+               %{name: "SHOP_TOKEN_SECRET", kind: :generated_secret, for: "pack " <> _}
+             ] = env
+
+      assert Deploy.drill_env(Datumo.CapApp.PackHost, env) == [
+               {"TESTCAP_ADAPTER", "none"},
+               {"SHOP_TOKEN_SECRET", :random}
+             ]
+    end
+
+    test "the setup adds what .env is missing, once, and never touches a line that's there" do
+      env = [
+        %{name: "MAIL_ADAPTER", kind: {:default, "none"}, for: "datumo.mail"},
+        %{name: "MAIL_FROM", kind: {:default, "Shop <no-reply@x.example>"}, for: "datumo.mail"},
+        %{name: "MAIL_API_KEY", kind: :secret, for: "datumo.mail"},
+        %{name: "SHOP_TOKEN_SECRET", kind: :generated_secret, for: "pack datumo.auth"},
+        %{name: "LEDGER_BUCKET", kind: :placeholder, for: "it's the ledger's"}
+      ]
+
+      script = Deploy.setup_script(Deploy.assigns(:shop, env: env))
+      assert bash_ok?(script)
+
+      [_, section] =
+        String.split(script, "# A line that's there, set or commented out, is never touched.",
+          parts: 2
+        )
+
+      [section, _] = String.split(section, "# --- Datumo's files", parts: 2)
+
+      dir = Path.join(System.tmp_dir!(), "denv#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, ".env"), "PORT=4000\nLEDGER_BUCKET=kept\n")
+      run = Path.join(dir, "run.sh")
+      File.write!(run, "set -euo pipefail\nBASE=#{dir}\nsay() { :; }\n" <> section)
+
+      try do
+        {out, 0} = System.cmd("bash", [run], stderr_to_stdout: true)
+        assert out =~ "DATUMO secret SHOP_TOKEN_SECRET"
+        assert out =~ "DATUMO unset MAIL_API_KEY"
+        refute out =~ "DATUMO unset LEDGER_BUCKET"
+
+        first = File.read!(Path.join(dir, ".env"))
+        assert first =~ "LEDGER_BUCKET=kept\n"
+        refute first =~ "#LEDGER_BUCKET="
+        assert first =~ "\nMAIL_ADAPTER=none\n"
+        assert first =~ ~s(\nMAIL_FROM="Shop <no-reply@x.example>"\n)
+        assert first =~ "\n#MAIL_API_KEY=\n"
+        assert first =~ ~r/\nSHOP_TOKEN_SECRET=[A-Za-z0-9+\/=]{64}\n/
+
+        # The shell reads it as systemd does.
+        {from, 0} = System.cmd("bash", ["-c", ". #{dir}/.env; printf %s \"$MAIL_FROM\""])
+        assert from == "Shop <no-reply@x.example>"
+
+        File.write!(Path.join(dir, ".env"), first <> "MAIL_API_KEY=\"k\"\n")
+        {out, 0} = System.cmd("bash", [run], stderr_to_stdout: true)
+        refute out =~ "DATUMO"
+        assert File.read!(Path.join(dir, ".env")) == first <> "MAIL_API_KEY=\"k\"\n"
+      after
+        File.rm_rf!(dir)
+      end
+    end
+
+    test "the drill sets each capability's drill: values and throwaway secrets" do
+      drill = [{"MAIL_ADAPTER", "none"}, {"SHOP_TOKEN_SECRET", :random}]
+      files = Deploy.assigns(:shop, drill: drill) |> Deploy.repo_files() |> Map.new()
+      workflow = files[".github/workflows/drill.yml"]
+
+      assert workflow =~ "mail: off"
+      assert length(String.split(workflow, "export MAIL_ADAPTER='none'")) == 3
+      assert workflow =~ "export SHOP_TOKEN_SECRET=$(openssl rand -base64 48 | tr -d '\\n')"
+
+      plain = Deploy.assigns(:shop) |> Deploy.repo_files() |> Map.new()
+      refute plain[".github/workflows/drill.yml"] =~ "mail: off"
+    end
+
+    test "deploy.check runs the checks in the running app and never halts it" do
+      script =
+        Mix.Tasks.Datumo.Deploy.Check.script(:shop, Shop.Model, "me@example.com")
+
+      assert bash_ok?(script)
+
+      assert script =~
+               ~s|rpc 'IO.puts("DATUMO check " <> to_string(Datumo.Capability.check(Shop.Model, send_to: "me@example.com")))'|
+
+      refute script =~ "halt"
+    end
   end
 end

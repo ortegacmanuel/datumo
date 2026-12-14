@@ -9,7 +9,9 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
 
     * a user and `/opt/<app>` (releases, data, ledger, state, backup);
     * `/opt/<app>/.env` with a free port and new secrets, the first time
-      only (then kept);
+      only (then kept); every run adds the variables it's missing that the
+      app's capabilities and packs need (`Datumo.Deploy.env/2`): new
+      secrets generated, the rest commented out for you to fill in;
     * the systemd service, the nightly backup timer (once
       `/opt/<app>/backup.env` is filled), `bin/activate` and `bin/backup`;
     * the proxy site: nginx (with certbot) when the server runs nginx,
@@ -106,13 +108,30 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
       if key, do: secrets(key, host, opts[:yes])
 
       for var <- server[:secrets] do
+        why =
+          if var == a.vault_secret_var,
+            do: " (without it the vault can't be read)",
+            else: ""
+
         Mix.shell().info("""
 
-        #{var} was created on the server. Keep a copy in your password manager (without it the
-        vault can't be read); read it with:
+        #{var} was created on the server. Keep a copy in your password manager#{why}; read it with:
 
             ssh #{target} grep ^#{var}= #{a.base}/.env
         """)
+      end
+
+      if server[:unset] != [] do
+        Mix.shell().info("\nTo fill in #{a.base}/.env on the server (then restart the app):")
+
+        for var <- server[:unset] do
+          for = Enum.find_value(a.env, "", &(&1.name == var && " (#{&1.for})"))
+          Mix.shell().info("  * #{var}#{for}")
+        end
+
+        Mix.shell().info(
+          "Then mix datumo.deploy.check #{target} runs each capability's checks on the server."
+        )
       end
 
       if server["BACKUPS"] == "on", do: drill_secrets(target, a.base, opts[:yes])
@@ -283,7 +302,9 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
           into: %{},
           do: {k, String.trim(v)}
 
-    Map.put(server, :secrets, for("DATUMO secret " <> var <- lines, do: String.trim(var)))
+    server
+    |> Map.put(:secrets, Enum.uniq(for("DATUMO secret " <> var <- lines, do: String.trim(var))))
+    |> Map.put(:unset, Enum.uniq(for("DATUMO unset " <> var <- lines, do: String.trim(var))))
   end
 
   defp read_server_env do

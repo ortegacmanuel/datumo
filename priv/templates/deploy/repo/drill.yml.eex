@@ -11,7 +11,10 @@
 #      secret aren't in a backup, so the app isn't started here);
 <% else %>#   4. starts the release on it and waits for /up;
 <% end %>#   5. forgets snapshots past the retention below, and prunes.
-#
+<%= if @drill != [] do %>#
+# The app's capabilities run as their drill: says (mail: off), so a drill
+# never reaches anyone.
+<% end %>#
 # A failed run fails the workflow: GitHub emails you.
 #
 # Secrets (mix datumo.deploy.setup sets them from the server's backup.env):
@@ -79,12 +82,12 @@ jobs:
           export PHX_HOST=localhost PORT=4000 FACT_PATH=/opt/<%= @app %>/data/fact_db
 <%= if @personal do %>          export VAULT_PATH=/opt/<%= @app %>/data/vault LEDGER_PATH=/opt/<%= @app %>/ledger/erasures.jsonl
           export <%= @vault_secret_var %>=$(openssl rand -hex 32)
-<% end %>          _build/prod/rel/<%= @app %>/bin/<%= @app %> eval 'Datumo.Drill.run!(:<%= @app %>, from: "/opt/<%= @app %>/backup/cut")'
+<% end %><%= @drill_exports %>          _build/prod/rel/<%= @app %>/bin/<%= @app %> eval 'Datumo.Drill.run!(:<%= @app %>, from: "/opt/<%= @app %>/backup/cut")'
 <%= unless @personal do %>      - name: Start the app on it
         run: |
           export SECRET_KEY_BASE=$(openssl rand -base64 48) RELEASE_COOKIE=$(openssl rand -hex 16)
           export PHX_HOST=localhost PORT=4000 PHX_SERVER=true FACT_PATH=/opt/<%= @app %>/data/fact_db
-          bin=_build/prod/rel/<%= @app %>/bin/<%= @app %>
+<%= @drill_exports %>          bin=_build/prod/rel/<%= @app %>/bin/<%= @app %>
           $bin daemon
           for i in $(seq 1 90); do
             if curl -fs -o /dev/null http://127.0.0.1:4000/up; then echo "up"; $bin stop; exit 0; fi

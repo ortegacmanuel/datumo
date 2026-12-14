@@ -12,8 +12,7 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
   It never touches `model.ex`: the code that calls the capability, or a pack
   that requires it, is what makes the app use it. A file that already has
   `config :<app>, <Capability>` is left alone, so running it twice changes
-  nothing. The capability's package must be a dependency already
-  (`mix igniter.install datumo_mail` adds it, then runs this).
+  nothing. The capability's package must be a dependency already.
   """
   use Mix.Task
 
@@ -79,7 +78,8 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
     end
   end
 
-  defp write(file, app, capability, config, prod?) do
+  @doc false
+  def write(file, app, capability, config, prod?) do
     existing = if File.exists?(file), do: File.read!(file), else: "import Config\n"
     pattern = ~r/config\s+#{Regex.escape(inspect(app))},\s*#{Regex.escape(inspect(capability))}\b/
 

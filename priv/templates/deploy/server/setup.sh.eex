@@ -124,6 +124,23 @@ DATUMO_EOF
   chmod 0600 "$BASE/backup.env"
 fi
 
+# --- What the app's capabilities and packs need in .env: added when missing -
+# A line that's there, set or commented out, is never touched.
+add_env() { # NAME LINE COMMENT
+  grep -qE "^#?[[:space:]]*$1=" "$BASE/.env" && return 0
+  printf '\n# %s\n%s\n' "$3" "$2" >> "$BASE/.env"
+  say "added $1 to $BASE/.env"
+}
+add_secret() { # NAME COMMENT: a new secret
+  grep -qE "^#?[[:space:]]*$1=" "$BASE/.env" && return 0
+  printf '\n# %s\n%s=%s\n' "$2" "$1" "$(openssl rand -base64 48 | tr -d '\n')" >> "$BASE/.env"
+  say "added $1 to $BASE/.env (a new secret)"
+  echo "DATUMO secret $1"
+}
+unset_env() { # NAME: told to the developer while it has no value
+  grep -qE "^$1=([^\"[:space:]]|\"[^\"])" "$BASE/.env" || echo "DATUMO unset $1"
+}
+<%= @env_script %>
 # --- Datumo's files ---------------------------------------------------------
 put() { # put PATH MODE OWNER, content on stdin
   local tmp

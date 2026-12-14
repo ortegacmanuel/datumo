@@ -2,6 +2,21 @@
 
 ## 0.7.58 (unreleased)
 
+The deploy recipe knows the app's capabilities and packs.
+
+- `mix datumo.deploy.setup` adds to the server's `.env` every variable it's
+  missing that the app's capabilities and packs need (`Datumo.Deploy.env/2`;
+  a pack's carry the app's name, `SHOP_TOKEN_SECRET`), and the erasure
+  ledger's `LEDGER_*` when the model has personal fields. Generated secrets
+  are made once; values to fill in are added commented out, and listed at
+  the end. A line that's there, set or commented out, is never touched.
+- `mix datumo.gen.deploy` writes each used capability's production config
+  in `config/runtime.exs` when it has none; the restore drill sets each
+  one's `drill:` variables (mail off) and throwaway generated secrets.
+- `mix datumo.deploy.check [USER@SERVER] [--send-to ADDRESS]` runs
+  `Datumo.Capability.check/2` in the running app over `rpc`.
+- `Datumo.Capability.check/2` prints a capability's `instructions/1` when
+  one of its checks fails or is skipped.
 - A capability's spec takes `also:`: other apps' config the installer
   writes, per file (`datumo_mail` sets Swoosh's HTTP client). In
   `config/config.exs` it goes before `import_config`, so the environment's

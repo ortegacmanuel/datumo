@@ -567,19 +567,32 @@ defmodule Datumo.Capability do
               [{"config", :ok}]
           end
 
-        {name, lines}
+        {name, lines, instructions(capability, app, lines)}
       end
 
-    for {name, lines} <- results, {check, outcome} <- lines do
-      case outcome do
-        :ok -> IO.puts("ok    #{name}: #{check}")
-        {:skip, why} -> IO.puts("skip  #{name}: #{check}: #{why}")
-        {:error, why} -> IO.puts("FAIL  #{name}: #{check}: #{why}")
+    for {name, lines, todo} <- results do
+      for {check, outcome} <- lines do
+        case outcome do
+          :ok -> IO.puts("ok    #{name}: #{check}")
+          {:skip, why} -> IO.puts("skip  #{name}: #{check}: #{why}")
+          {:error, why} -> IO.puts("FAIL  #{name}: #{check}: #{why}")
+        end
       end
+
+      for line <- todo, do: IO.puts("      to do: #{line}")
     end
 
-    if Enum.any?(results, fn {_, lines} -> Enum.any?(lines, &match?({_, {:error, _}}, &1)) end),
+    if Enum.any?(results, fn {_, lines, _} -> Enum.any?(lines, &match?({_, {:error, _}}, &1)) end),
       do: :error,
       else: :ok
+  end
+
+  # A capability's setup steps (`instructions/1`), when one of its checks
+  # failed or was skipped.
+  defp instructions(capability, app, lines) do
+    if function_exported?(capability, :instructions, 1) and configured?(capability, app) and
+         Enum.any?(lines, fn {_, outcome} -> outcome != :ok end),
+       do: capability.instructions(config(capability, app)),
+       else: []
   end
 end

@@ -9,7 +9,13 @@ defmodule Mix.Tasks.Datumo.Gen.Deploy do
     * `deploy/README.md`: the checklist for this app;
     * `plug Datumo.Health` in the endpoint: `/up`;
     * when the model declares personal fields, the production `:personal`
-      configuration in `config/runtime.exs` (vault, ledger, mirror, secret).
+      configuration in `config/runtime.exs` (vault, ledger, mirror, secret);
+    * for each capability the app uses (`mix datumo.capabilities`), its
+      production config in `config/runtime.exs`, when it has none.
+
+  The restore drill sets each capability's `drill:` variables (mail off),
+  and `mix datumo.deploy.setup` adds the variables they and the packs need
+  to the server's `.env`.
 
   Files that exist are left alone unless `--force`. `--check` says whether
   the files match what this Datumo would write (non-zero exit when not),
@@ -55,9 +61,17 @@ defmodule Mix.Tasks.Datumo.Gen.Deploy do
 
     aliases = Mix.Project.config()[:aliases] || []
 
+    # What the app's code calls is read from its modules: the app's spec
+    # must be loaded.
+    Application.load(app)
+    env = if config.model, do: Datumo.Deploy.env(config.model, app), else: []
+    drill = if config.model, do: Datumo.Deploy.drill_env(config.model, env), else: []
+
     Datumo.Deploy.assigns(app,
       personal: personal,
-      assets: Keyword.has_key?(aliases, :"assets.deploy")
+      assets: Keyword.has_key?(aliases, :"assets.deploy"),
+      env: env,
+      drill: drill
     )
     |> Map.put(:model, config.model)
   end
@@ -82,6 +96,7 @@ defmodule Mix.Tasks.Datumo.Gen.Deploy do
     loopback()
     gitignore()
     if a.personal, do: personal(a)
+    if a.model, do: capabilities(a)
 
     Mix.shell().info("""
 
@@ -236,6 +251,30 @@ defmodule Mix.Tasks.Datumo.Gen.Deploy do
 
       to its options (the model declares personal fields).
       """)
+    end
+  end
+
+  # Each capability the app uses gets its production config, as
+  # mix datumo.capability.install writes it, when runtime.exs has none.
+  defp capabilities(a) do
+    for {capability, who} <- Enum.sort(Datumo.Capability.used(a.model)) do
+      if Datumo.Capability.capability?(capability) do
+        spec = Datumo.Capability.spec(capability)
+
+        if spec.prod != [],
+          do:
+            Mix.Tasks.Datumo.Capability.Install.write(
+              "config/runtime.exs",
+              String.to_atom(a.app),
+              capability,
+              spec.prod,
+              true
+            )
+      else
+        Mix.shell().error(
+          "#{inspect(capability)} is used (#{Enum.join(who, ", ")}) but isn't installed: add its package"
+        )
+      end
     end
   end
 
