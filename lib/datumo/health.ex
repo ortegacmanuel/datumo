@@ -58,7 +58,10 @@ if Code.ensure_loaded?(Plug) do
     Each check, `true` when it passes: `%{store:, runtime:, personal:}`
     (`personal` is `true` when the model declares no personal fields). With
     an erasure ledger mirror (`Datumo.Ledger.Mirror`), also
-    `ledger_mirror:`, its `status/1`, which `/up` doesn't check.
+    `ledger_mirror:`, its `status/1`, which `/up` doesn't check. With
+    capabilities in use (`Datumo.Capability`), `capabilities:` (each one's
+    status, shown) and `capabilities_live:` (`false` when one whose
+    `live?/1` gates `/up` isn't live).
     """
     def status(opts) do
       model = Keyword.fetch!(opts, :model)
@@ -70,6 +73,21 @@ if Code.ensure_loaded?(Plug) do
         personal: personal_up?(model)
       }
       |> Map.merge(mirror(model))
+      |> Map.merge(capabilities(model))
+    end
+
+    # The capabilities the app uses: each one's status (shown), and the
+    # names of those whose `live?/1` fails (they gate `/up`).
+    defp capabilities(model) do
+      case Datumo.Capability.status(model) do
+        empty when empty == %{} ->
+          %{}
+
+        status ->
+          %{capabilities: status, capabilities_live: Datumo.Capability.not_live(model) == []}
+      end
+    rescue
+      ArgumentError -> %{}
     end
 
     # The erasure ledger's mirror, when there is one: how far behind it is.
@@ -84,7 +102,10 @@ if Code.ensure_loaded?(Plug) do
       end
     end
 
-    defp failing(status), do: Enum.find([:store, :runtime, :personal], &(not status[&1]))
+    defp failing(status) do
+      Enum.find([:store, :runtime, :personal], &(not status[&1])) ||
+        if(status[:capabilities_live] == false, do: :capabilities)
+    end
 
     defp runtime_up?(model) do
       case Datumo.App.whereis(model) do

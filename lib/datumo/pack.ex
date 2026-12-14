@@ -1,6 +1,6 @@
 defmodule Datumo.Pack do
   @moduledoc """
-  A whole capability brought into an app's model through one line (since
+  A whole piece of domain brought into an app's model through one line (since
   0.7.41): its chapters, slices, events and scenarios come from a library,
   and the app's `model.ex` says only which pack, at which version, with which
   settings.
@@ -32,7 +32,12 @@ defmodule Datumo.Pack do
       events by accident, nor the pack's the app's.
     * `versions:` the model versions this release provides, each with its
       model module (`{2, MyPack.Model.V2}`, or `{2, MyPack.Model.V2, hooks:
-      [...]}` when the version asks for other hooks). A release adds
+      [...]}` when the version asks for other hooks). A version also says
+      which capabilities it needs (`requires: [Datumo.Mail]`, or
+      `[{Datumo.Mail, contract: 1}]`) and which variables the deploy recipe
+      must put in the server's `.env` (`env: [TOKEN_SECRET:
+      :generated_secret]`, named `<APP>_TOKEN_SECRET` there; see
+      `Datumo.Capability`). A release adds
       versions; it never drops one an app may be on, and never changes a
       type an app may have deployed: `mix datumo.pack.lock` and `mix
       datumo.pack.check` hold it to that.
@@ -269,6 +274,36 @@ defmodule Datumo.Pack do
   end
 
   def hooks(pack, version) when is_atom(pack), do: hooks(pack.__datumo_pack__(), version)
+
+  @doc """
+  The capabilities `version` of a pack requires, as `{module, opts}`
+  (`opts` may hold `contract:`): its `requires:`. `[]` when it lists none.
+  """
+  def requires(%Spec{} = spec, version) do
+    spec
+    |> version_opts(version)
+    |> Keyword.get(:requires, [])
+    |> Enum.map(fn
+      {module, opts} when is_atom(module) and is_list(opts) -> {module, opts}
+      module when is_atom(module) -> {module, []}
+    end)
+  end
+
+  def requires(pack, version) when is_atom(pack), do: requires(pack.__datumo_pack__(), version)
+
+  @doc """
+  The variables `version` of a pack needs in the server's `.env` (`env:`),
+  each `{name, kind}`; the deploy recipe prefixes the app's name.
+  """
+  def env(%Spec{} = spec, version), do: spec |> version_opts(version) |> Keyword.get(:env, [])
+  def env(pack, version) when is_atom(pack), do: env(pack.__datumo_pack__(), version)
+
+  defp version_opts(%Spec{versions: versions}, version) do
+    case Enum.find(versions, &(elem(&1, 0) == version)) do
+      {_, _, opts} -> opts
+      _ -> []
+    end
+  end
 
   @doc "The model versions a pack provides, in order."
   def versions(pack) do

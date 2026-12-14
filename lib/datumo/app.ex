@@ -70,6 +70,8 @@ defmodule Datumo.App do
   def init(opts) do
     model = Keyword.fetch!(opts, :model)
     :ok = Datumo.Pack.register(model)
+    # Capabilities read this app's config (`Datumo.Capability`).
+    :ok = Datumo.Capability.register(model)
     # Writes wait while a backup holds the fence (`Datumo.Backup`).
     :ok = Datumo.Store.Fence.init()
     # `Datumo.Health` finds the runtime by its model.
@@ -111,7 +113,10 @@ defmodule Datumo.App do
       restart: :temporary
     }
 
-    children = [indexes | layer] ++ [Datumo.RateLimit | processors]
+    # The processes the capabilities the app uses need (`children/1`).
+    capabilities = Datumo.Capability.children(model)
+
+    children = [indexes | layer] ++ [Datumo.RateLimit | capabilities] ++ processors
 
     Supervisor.init(children, strategy: :one_for_one)
   end

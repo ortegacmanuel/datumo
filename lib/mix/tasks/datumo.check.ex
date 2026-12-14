@@ -3,7 +3,9 @@ defmodule Mix.Tasks.Datumo.Check do
   @moduledoc """
   For CI: no scenario is a draft, no leaf raises `Datumo.NotWritten`, and
   every slice whose data the model declares has the generators' shape apart
-  from its leaves (`Datumo.Gen.Shape`).
+  from its leaves (`Datumo.Gen.Shape`); and the capabilities the app uses
+  (`Datumo.Capability.problems/2`): each configured in this environment, none
+  called from a decider or a view, the contracts packs require.
 
       mix datumo.check
 
@@ -17,6 +19,7 @@ defmodule Mix.Tasks.Datumo.Check do
     config = Mix.Tasks.Datumo.Validate.config()
     model = Mix.Tasks.Datumo.Validate.code_model(config)
     {problems, not_checked} = Datumo.Gen.Status.check(model)
+    problems = problems ++ capability_problems(config)
 
     if not_checked != [] do
       Mix.shell().info(
@@ -31,4 +34,12 @@ defmodule Mix.Tasks.Datumo.Check do
       exit({:shutdown, 1})
     end
   end
+
+  defp capability_problems(%{model: module, app: app}) when is_atom(module) and module != nil do
+    if function_exported?(module, :__datumo_model__, 0),
+      do: Datumo.Capability.problems(module, app),
+      else: []
+  end
+
+  defp capability_problems(_config), do: []
 end

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.57 (2026-12-14)
+
+Capabilities: what an app's code uses to reach outside the app (mail,
+files, SMS…), installable and shareable like packs, but never in the model.
+See the guide "Capabilities".
+
+- `use Datumo.Capability`: a capability's spec (name, contract, config
+  keys and types, the server's variables, dev/test/prod config, drill
+  values) and optional callbacks (`preflight/1`, `live?/1`, `status/1`,
+  `checks/2`, `children/1`…).
+- Nothing in `model.ex`: Datumo works out what an app uses from the calls
+  in its code (each module's imports) and from its packs' `requires:`.
+  `Datumo.Capability.used/1`; `mix datumo.capabilities` lists them.
+- Config lives in the app's env, `config :<app>, <Capability>`, secrets as
+  `{:env, "NAME"}`. `mix datumo.capability.install <Capability>` writes it
+  for dev, test and prod.
+- `mix datumo.check` fails when a capability is used and not configured in
+  this environment, when a decider or a view calls one, and when a pack
+  requires a contract the installed capability doesn't have.
+- Preflight refuses a used capability without config or with a variable
+  unset; one configured off only warns. `Datumo.Health.status/1` shows each
+  one's status; `/up` checks those with `live?/1`. `Datumo.App` starts their
+  `children/1`. `Datumo.Capability.check/2` runs their network checks for an
+  operator.
+- Pack versions take `requires:` and `env:` (`Datumo.Pack.requires/2`,
+  `Datumo.Pack.env/2`).
+
 ## 0.7.56 (2026-12-14)
 
 The erasure ledger's mirror, tried against DigitalOcean Spaces from a

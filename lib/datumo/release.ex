@@ -65,7 +65,10 @@ defmodule Datumo.Release do
     * when the model declares personal fields: the personal layer is
       configured, its secret is set and 32 bytes or more, the ledger is
       outside the folder the store and vault live in (so backups don't
-      carry it), and there is a ledger whenever the vault holds anything.
+      carry it), and there is a ledger whenever the vault holds anything;
+    * every capability the app uses (`Datumo.Capability.preflight/2`) has
+      its config and the variables it needs; one configured off is printed,
+      not refused.
   """
   def preflight(app, opts \\ []) do
     load(app)
@@ -75,7 +78,7 @@ defmodule Datumo.Release do
       case path_problems(path) do
         [] -> store_problems(path)
         problems -> problems
-      end ++ personal_problems(app, opts, path)
+      end ++ personal_problems(app, opts, path) ++ capability_problems(app, opts)
 
     case problems do
       [] -> :ok
@@ -157,6 +160,20 @@ defmodule Datumo.Release do
             "the store at #{path} was created at #{recorded}, and FACT works there, not " <>
               "where it's opened: put it back at #{recorded} (a symlink from #{path} is fine)"
           ]
+    end
+  end
+
+  # The capabilities the app uses (Datumo.Capability): config and variables
+  # present. One configured off is printed, not refused.
+  defp capability_problems(app, opts) do
+    module = Keyword.get(opts, :model) || Datumo.Rules.config(app: app).model
+
+    if module do
+      {errors, warnings} = Datumo.Capability.preflight(module, app)
+      for w <- warnings, do: IO.puts(:stderr, "Datumo preflight: " <> w)
+      errors
+    else
+      []
     end
   end
 

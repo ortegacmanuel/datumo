@@ -25,6 +25,7 @@ defmodule Datumo.Model.Test do
 
       setup_all do
         :ok = Datumo.Pack.register(@datumo_model_module)
+        :ok = Datumo.Capability.register(@datumo_model_module)
       end
 
       for {_chapter, slice} <-

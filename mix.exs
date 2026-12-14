@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.56"
+  @version "0.7.57"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -59,6 +59,7 @@ defmodule Datumo.MixProject do
         "guides/the-datumo-way.md",
         "guides/building-courses.md",
         "guides/fifteen-minutes.md",
+        "guides/capabilities.md",
         "CHANGELOG.md"
       ],
       groups_for_extras: [Guides: ~r{guides/}],
