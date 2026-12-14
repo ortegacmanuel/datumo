@@ -105,3 +105,147 @@ defmodule Datumo.Auth.Events.RoleRevoked do
            type: "datumo.auth.RoleRevoked", tags: ["datumo.auth.account": [:account_id]]}
   defstruct [:account_id, :role, :revoked_at]
 end
+
+# Model version 2: invitations, sessions revoked, passwords changed and
+# reset, and the account mails. A link's token is never in an event either:
+# only its fingerprint, the `datumo.auth.link` tag.
+
+defmodule Datumo.Auth.Events.InvitationSent do
+  @moduledoc """
+  An account invited by its email (unique, in the vault), pending until the
+  person accepts: the roles it will have, the app's `context` (non-personal
+  data the app reads when it's accepted), the mail's locale, and when the
+  link stops working. Another invitation to the same account voids this one.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.InvitationSent",
+           tags: [
+             "datumo.auth.account": [:account_id],
+             "datumo.auth.request": [:invitation_id],
+             "datumo.auth.link": [:fingerprint]
+           ],
+           personal: [:email]}
+  defstruct [
+    :account_id,
+    :invitation_id,
+    :email,
+    :fingerprint,
+    :roles,
+    :context,
+    :locale,
+    :expires_at,
+    :invited_by,
+    :invited_at
+  ]
+end
+
+defmodule Datumo.Auth.Events.InvitationAccepted do
+  @moduledoc """
+  The invited person chose a password: the account is active, its email
+  proved. The invitation's `context` travels here for the app's automations.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.InvitationAccepted",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:invitation_id]],
+           personal: [:password_hash]}
+  defstruct [:account_id, :invitation_id, :password_hash, :context, :accepted_at]
+end
+
+defmodule Datumo.Auth.Events.InvitationWithdrawn do
+  @moduledoc "An invitation taken back before it was accepted: its link stops working."
+  @derive {Datumo.Event,
+           type: "datumo.auth.InvitationWithdrawn",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:invitation_id]]}
+  defstruct [:account_id, :invitation_id, :withdrawn_at]
+end
+
+defmodule Datumo.Auth.Events.InvitationForgotten do
+  @moduledoc "A withdrawn invitation's email, forgotten: the address is free again."
+  @derive {Datumo.Event,
+           type: "datumo.auth.InvitationForgotten",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:invitation_id]]}
+  defstruct [:account_id, :invitation_id, :forgotten_at]
+end
+
+defmodule Datumo.Auth.Events.SessionsRevoked do
+  @moduledoc """
+  Every session of the account opened before `before` ends, whatever its
+  token: signed out everywhere, a password changed or reset, an erasure, an
+  admin. `reason` says which.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.SessionsRevoked", tags: ["datumo.auth.account": [:account_id]]}
+  defstruct [:account_id, :before, :reason]
+end
+
+defmodule Datumo.Auth.Events.PasswordChanged do
+  @moduledoc """
+  The account's password, changed by its holder (the new hash in the vault).
+  `request_id` names the notice mail that tells them.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.PasswordChanged",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:request_id]],
+           personal: [:password_hash]}
+  defstruct [:account_id, :request_id, :password_hash, :locale, :changed_at]
+end
+
+defmodule Datumo.Auth.Events.PasswordResetRequested do
+  @moduledoc """
+  A link to reset the account's password, owed by mail: its fingerprint,
+  the mail's locale, and when it stops working. Only the latest one works.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.PasswordResetRequested",
+           tags: [
+             "datumo.auth.account": [:account_id],
+             "datumo.auth.request": [:request_id],
+             "datumo.auth.link": [:fingerprint]
+           ]}
+  defstruct [:account_id, :request_id, :fingerprint, :locale, :expires_at, :requested_at]
+end
+
+defmodule Datumo.Auth.Events.PasswordResetDeclined do
+  @moduledoc """
+  A reset asked for and not sent: no active account has the email, or the
+  account asked too often. The caller gets the same answer as when it's
+  sent; this is the record of it. No email, no account.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.PasswordResetDeclined", tags: ["datumo.auth.request": [:request_id]]}
+  defstruct [:request_id, :reason, :requested_at]
+end
+
+defmodule Datumo.Auth.Events.PasswordReset do
+  @moduledoc """
+  The account's password, set again through the reset link (the new hash in
+  the vault). Its request's link stops working.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.PasswordReset",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:request_id]],
+           personal: [:password_hash]}
+  defstruct [:account_id, :request_id, :password_hash, :locale, :reset_at]
+end
+
+defmodule Datumo.Auth.Events.AccountEmailSent do
+  @moduledoc """
+  An account mail (`kind`: invitation, password_reset, password_changed,
+  password_reset_done) handed to the provider, with its id there.
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.AccountEmailSent",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:request_id]]}
+  defstruct [:request_id, :account_id, :kind, :provider_id, :sent_at]
+end
+
+defmodule Datumo.Auth.Events.AccountEmailCancelled do
+  @moduledoc """
+  An account mail that won't be sent: the account was erased, or the
+  provider refused it for good (`reason`).
+  """
+  @derive {Datumo.Event,
+           type: "datumo.auth.AccountEmailCancelled",
+           tags: ["datumo.auth.account": [:account_id], "datumo.auth.request": [:request_id]]}
+  defstruct [:request_id, :account_id, :kind, :reason, :cancelled_at]
+end

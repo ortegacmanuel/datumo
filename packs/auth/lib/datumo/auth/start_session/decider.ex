@@ -16,8 +16,9 @@ defmodule Datumo.Auth.StartSession.Decider do
 
   @impl true
   def execute(%StartSession{} = cmd, %{account_id: id} = account) do
+    # A pending (invited) or withdrawn account has no password to match.
     result =
-      if is_binary(id) and id == cmd.account_id,
+      if is_binary(id) and id == cmd.account_id and account.status == "active",
         do: Password.verify(cmd.password, account.password_hash),
         else: Password.verify(cmd.password, nil)
 

@@ -7,8 +7,10 @@ defmodule Datumo.Auth.RegisterAccount do
 
   Refused by its shape when the email isn't one, when the password breaks
   the rule (`Datumo.Auth.Password`), or when the app's `may_register?/2`
-  says this caller may not register this email. An email another account
-  holds is refused when it's written: `{:error, :email_taken}`.
+  says this caller may not register this email, or when the app is invite
+  only (`sign_up: :invite_only`) and no one signed in or the app itself
+  asks. An email another account holds is refused when it's written:
+  `{:error, :email_taken}`.
   """
   use Datumo.Command,
     generated: [:account_id, :password_hash, :registered_at, :registered_by],
@@ -42,9 +44,17 @@ defmodule Datumo.Auth.RegisterAccount do
 
     email = get_field(changeset, :email)
 
+    registered_by = get_field(changeset, :registered_by) || %{}
+
     cond do
       not changeset.valid? ->
         changeset
+
+      # Invite only (`sign_up: :invite_only`): nobody signs up from outside.
+      Datumo.Pack.settings(Datumo.Auth)[:sign_up] == :invite_only and
+        not Map.has_key?(registered_by, "system") and
+          not Map.has_key?(registered_by, "account_id") ->
+        add_error(changeset, :email, "sign-up is by invitation only", validation: :invite_only)
 
       not Datumo.Pack.hook(Datumo.Auth, :may_register?, [
         get_field(changeset, :registered_by),

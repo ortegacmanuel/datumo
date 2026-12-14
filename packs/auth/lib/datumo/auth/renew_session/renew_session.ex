@@ -20,7 +20,7 @@ defmodule Datumo.Auth.RenewSession do
     field :rule, :map
   end
 
-  def generated(_actor), do: %{renewed_at: AccountEvents.now(), rule: Session.rule()}
+  def generated(_actor), do: %{renewed_at: AccountEvents.now_precise(), rule: Session.rule()}
 
   def changeset(params, generated) do
     super(

@@ -13,7 +13,9 @@ defmodule Datumo.Auth.Session do
   events (`fold/2`), and asks these functions about the folded state.
   """
 
-  @none %{account_id: nil, opened_at: nil, renewed_at: nil, ended: false}
+  # `signed_in`: opened by signing in (with the password), not by a renewal:
+  # what a sensitive command asks of a recent session (`fresh?/3`).
+  @none %{account_id: nil, opened_at: nil, renewed_at: nil, ended: false, signed_in: false}
 
   @doc "The rule as the app set it (command data, so deciders stay pure)."
   def rule do
@@ -33,7 +35,8 @@ defmodule Datumo.Auth.Session do
       Map.put(s, d["fingerprint"], %{
         get(s, d["fingerprint"])
         | account_id: d["account_id"],
-          opened_at: d["started_at"]
+          opened_at: d["started_at"],
+          signed_in: true
       })
 
   def fold(s, %{"event_type" => "datumo.auth.SessionRenewed", "event_data" => d}) do
@@ -71,6 +74,13 @@ defmodule Datumo.Auth.Session do
       valid?(s, now, rule) and is_nil(s.renewed_at) and
         ms(s.opened_at, now) >= days(rule.renew_after_days)
 
+  @doc """
+  Whether it's valid and was opened by signing in (not renewed) less than
+  `minutes` ago: enough for a sensitive command without the password again.
+  """
+  def fresh?(s, now, rule, minutes \\ 20),
+    do: valid?(s, now, rule) and s.signed_in and ms(s.opened_at, now) < minutes * 60 * 1000
+
   @doc "What a caller asking about a fingerprint sees."
   def view(s, now, rule) do
     valid = valid?(s, now, rule)
@@ -79,7 +89,8 @@ defmodule Datumo.Auth.Session do
       account_id: if(valid, do: s.account_id),
       valid: valid,
       opened_at: if(valid, do: s.opened_at),
-      renewable: renewable?(s, now, rule)
+      renewable: renewable?(s, now, rule),
+      signed_in: valid and s.signed_in
     }
   end
 

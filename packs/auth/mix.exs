@@ -1,7 +1,7 @@
 defmodule DatumoAuth.MixProject do
   use Mix.Project
 
-  @version "0.1.1"
+  @version "0.1.2"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -31,8 +31,14 @@ defmodule DatumoAuth.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.45"},
-        else: {:datumo, path: "../.."}
+        do: {:datumo, "~> 0.7.58"},
+        else: {:datumo, path: "../..", override: true}
+      ),
+      # Model version 2 mails (invitations, resets, notices) through the
+      # mail capability.
+      if(System.get_env("DATUMO_HEX"),
+        do: {:datumo_mail, "~> 0.1"},
+        else: {:datumo_mail, path: "../../capabilities/mail"}
       ),
       {:argon2_elixir, "~> 4.0"},
       # Verifies the bcrypt hashes of accounts imported from an app that used

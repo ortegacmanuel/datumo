@@ -24,7 +24,7 @@ defmodule Datumo.Auth.StartSession do
     field :started_at, :string
   end
 
-  def generated(_actor), do: %{started_at: AccountEvents.now()}
+  def generated(_actor), do: %{started_at: AccountEvents.now_precise()}
 
   def changeset(params, generated) do
     email = AccountEvents.param(params, :email)

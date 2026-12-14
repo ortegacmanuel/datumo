@@ -1,6 +1,42 @@
 {
   "datumo_events_lock": 1,
   "events": {
+    "datumo.auth.AccountEmailCancelled": {
+      "fields": [
+        "account_id",
+        "cancelled_at",
+        "kind",
+        "reason",
+        "request_id"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "request_id"
+        ]
+      }
+    },
+    "datumo.auth.AccountEmailSent": {
+      "fields": [
+        "account_id",
+        "kind",
+        "provider_id",
+        "request_id",
+        "sent_at"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "request_id"
+        ]
+      }
+    },
     "datumo.auth.AccountImported": {
       "fields": [
         "account_id",
@@ -79,6 +115,109 @@
         ]
       }
     },
+    "datumo.auth.InvitationAccepted": {
+      "fields": [
+        "accepted_at",
+        "account_id",
+        "context",
+        "invitation_id",
+        "password_hash"
+      ],
+      "frozen": "2026-12-14",
+      "personal": [
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "invitation_id"
+        ]
+      }
+    },
+    "datumo.auth.InvitationForgotten": {
+      "fields": [
+        "account_id",
+        "forgotten_at",
+        "invitation_id"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "invitation_id"
+        ]
+      }
+    },
+    "datumo.auth.InvitationSent": {
+      "fields": [
+        "account_id",
+        "context",
+        "email",
+        "expires_at",
+        "fingerprint",
+        "invitation_id",
+        "invited_at",
+        "invited_by",
+        "locale",
+        "roles"
+      ],
+      "frozen": "2026-12-14",
+      "personal": [
+        "email"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.link": [
+          "fingerprint"
+        ],
+        "datumo.auth.request": [
+          "invitation_id"
+        ]
+      }
+    },
+    "datumo.auth.InvitationWithdrawn": {
+      "fields": [
+        "account_id",
+        "invitation_id",
+        "withdrawn_at"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "invitation_id"
+        ]
+      }
+    },
+    "datumo.auth.PasswordChanged": {
+      "fields": [
+        "account_id",
+        "changed_at",
+        "locale",
+        "password_hash",
+        "request_id"
+      ],
+      "frozen": "2026-12-14",
+      "personal": [
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "request_id"
+        ]
+      }
+    },
     "datumo.auth.PasswordRehashed": {
       "fields": [
         "account_id",
@@ -92,6 +231,62 @@
       "tags": {
         "datumo.auth.account": [
           "account_id"
+        ]
+      }
+    },
+    "datumo.auth.PasswordReset": {
+      "fields": [
+        "account_id",
+        "locale",
+        "password_hash",
+        "request_id",
+        "reset_at"
+      ],
+      "frozen": "2026-12-14",
+      "personal": [
+        "password_hash"
+      ],
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.request": [
+          "request_id"
+        ]
+      }
+    },
+    "datumo.auth.PasswordResetDeclined": {
+      "fields": [
+        "reason",
+        "request_id",
+        "requested_at"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.request": [
+          "request_id"
+        ]
+      }
+    },
+    "datumo.auth.PasswordResetRequested": {
+      "fields": [
+        "account_id",
+        "expires_at",
+        "fingerprint",
+        "locale",
+        "request_id",
+        "requested_at"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
+        ],
+        "datumo.auth.link": [
+          "fingerprint"
+        ],
+        "datumo.auth.request": [
+          "request_id"
         ]
       }
     },
@@ -168,6 +363,19 @@
         ],
         "datumo.auth.session": [
           "fingerprint"
+        ]
+      }
+    },
+    "datumo.auth.SessionsRevoked": {
+      "fields": [
+        "account_id",
+        "before",
+        "reason"
+      ],
+      "frozen": "2026-12-14",
+      "tags": {
+        "datumo.auth.account": [
+          "account_id"
         ]
       }
     }
