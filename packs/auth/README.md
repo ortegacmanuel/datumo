@@ -134,7 +134,84 @@ Give the session cookie a `max_age` at least as long as a session
 (`""`: the token in its own cookie; a key: in the Plug session, for
 LiveView).
 
+## Model version 2: invitations, resets, the account mails
+
+`version: 2` on the `pack` line adds, beside version 1 (whose events don't
+change):
+
+| Chapter | Slices | Events |
+|---|---|---|
+| Accounts | Invite account, Accept invitation, Withdraw invitation, Forget withdrawn invitation (automation), Invitations to forget | InvitationSent, InvitationAccepted, InvitationWithdrawn, InvitationForgotten |
+| Sessions | Revoke sessions | SessionsRevoked |
+| Passwords | Change password, Request password reset, Reset password | PasswordChanged, PasswordResetRequested, PasswordResetDeclined, PasswordReset |
+| Account emails | Account emails to send, Send account email (automation) | AccountEmailSent, AccountEmailCancelled |
+| Roles | Role holders | |
+
+It needs the mail capability and a secret for the links:
+
+```elixir
+# mix.exs
+{:datumo_auth, "~> 0.1.2"},
+{:datumo_mail, "~> 0.1"}
+```
+
+```sh
+mix datumo.capability.install Datumo.Mail   # config for dev, test, prod
+mix datumo.deploy.setup root@SERVER          # adds MY_APP_TOKEN_SECRET and MAIL_* to .env
+```
+
+And two more hooks: `link(kind, token)`, the app's URL for the link, and
+`email(kind, assigns)`, the mail as a `%Swoosh.Email{}` (see
+`Datumo.Auth`). New settings: `sign_up: :open | :invite_only` and
+`invite: :admin` (a role, `:signed_in`, or `false`).
+
+- **Invitations:** for everyone, not only admins' accounts: the person
+  chooses their own password. The invitation may carry roles (only those
+  the inviter could grant) and the app's `context`, a map that comes back
+  in `InvitationAccepted` for the app's own automation ("add them to team
+  7"). The link lasts 72 hours; inviting again sends a new one and voids
+  the old. A withdrawn invitation's email is forgotten soon after, so the
+  address is free again.
+- **The first admin**, without a password in any shell:
+
+  ```sh
+  mix datumo.auth.invite_admin root@SERVER you@example.com
+  ```
+
+  It runs `Datumo.Auth.invite_admin/2` in the running app (`bin/<app>
+  rpc`) and prints the link, which works before mail is set up. Refused
+  when someone already has the role, unless `--force`.
+- **Sign out everywhere:** `Datumo.Auth.Plug.sign_out_everywhere(conn)`
+  ends every session of the account and keeps this device on a new one.
+- **Change password:** `Datumo.Auth.Plug.change_password(conn, current,
+  new)`, with the current password, or within 20 minutes of signing in on
+  this device (`{:error, :reauthenticate}` otherwise). Other sessions end,
+  open reset links stop working, a notice mail goes out.
+- **Password reset:** the answer is the same whether the email has an
+  account or not, and a mail goes out only when it has. The link lasts an
+  hour, only the latest works, once. One mail per account every 5 minutes
+  and 5 an hour; the rest are recorded as declined, same answer. After a
+  reset every session ends (API keys stay: the notice can list them), and
+  the person signs in.
+- **The mails:** "Send account email" reads the address, calls the app's
+  hooks, and sends through `Datumo.Mail` with the key
+  `datumo.auth/<kind>/<request id>`, so a retry never sends twice. A mail
+  to an erased account is cancelled, not sent; an expired link isn't sent
+  at all. Throttle reset requests per IP at the app's edge (the transport's
+  `rate_limit:`).
+
+### Erasure
+
+An erased account's sessions and keys stop at once: `Datumo.Auth.Identity`
+refuses an account whose email reads as forgotten. To record it as well,
+the app's own automation, after the erasure pack's erasure is done, sends
+
+```elixir
+MyApp.Model.execute("datumo.auth/Revoke sessions", %{account_id: id, reason: "erasure"}, :system)
+```
+
+and "Revoke API key" for each of its keys.
+
 ## Not yet
 
-Password reset and email confirmation are planned for model version 2.
-They need an email-sending hook.
+E-mail verification and e-mail change are planned for model version 3.

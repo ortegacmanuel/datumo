@@ -46,3 +46,61 @@ defmodule Host.Model do
     purpose :account, erase: :on_request
   end
 end
+
+# The same app on model version 2: invitations, resets, the account mails.
+defmodule HostV2 do
+  @moduledoc false
+  def store, do: :persistent_term.get({__MODULE__, :store})
+end
+
+defmodule HostV2.Packs.Auth do
+  @moduledoc false
+  defdelegate may_register?(by, email), to: Host.Packs.Auth
+  defdelegate weak_password?(password, email), to: Host.Packs.Auth
+
+  # The app's routes for the links.
+  def link("invitation", token), do: "https://host.example/invitation/#{token}"
+  def link("password_reset", token), do: "https://host.example/reset/#{token}"
+
+  # The app's mails: plain text, in its language.
+  def email(kind, assigns) do
+    Swoosh.Email.new(subject: "[host] #{kind}", text_body: body(kind, assigns))
+  end
+
+  defp body("invitation", a), do: "Te han invitado: #{a.link} (hasta #{a.expires_at})"
+  defp body("password_reset", a), do: "Cambia tu contraseña: #{a.link}"
+  defp body(kind, _a), do: "Aviso: #{kind}"
+end
+
+defmodule HostV2.Model do
+  @moduledoc false
+  use Datumo.Model, name: "HostV2", store: {HostV2, :store, []}, identity: Datumo.Auth.Identity
+
+  pack Datumo.Auth,
+    version: 2,
+    hooks: HostV2.Packs.Auth,
+    roles: [:admin],
+    access: [
+      "Register account": :public,
+      "Import account": :admin,
+      Account: :signed_in,
+      "Start session": :public,
+      "End session": :public,
+      "Revoke sessions": :signed_in,
+      "Issue API key": :signed_in,
+      "Revoke API key": :signed_in,
+      "API keys": :signed_in,
+      "Grant role": :admin,
+      "Revoke role": :admin,
+      "Invite account": :signed_in,
+      "Accept invitation": :public,
+      "Withdraw invitation": :signed_in,
+      "Change password": :signed_in,
+      "Request password reset": :public,
+      "Reset password": :public
+    ]
+
+  personal_purposes do
+    purpose :account, erase: :on_request
+  end
+end

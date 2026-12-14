@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+Model version 2, for Datumo 0.7.58 and `datumo_mail` 0.1. An app on version
+1 changes nothing.
+
+- Invitations: Invite account, Accept invitation, Withdraw invitation (the
+  email forgotten soon after by Forget withdrawn invitation), with roles and
+  the app's `context`. `sign_up: :invite_only` and `invite:` settings.
+- `Datumo.Auth.invite_admin/2` and `mix datumo.auth.invite_admin [USER@HOST]
+  EMAIL`: the first admin, by invitation.
+- Revoke sessions, and `Datumo.Auth.Plug.sign_out_everywhere/2`.
+- Change password (current password, or a sign-in less than 20 minutes
+  old), and `Datumo.Auth.Plug.change_password/4`.
+- Request password reset (same answer either way; declined requests are
+  recorded) and Reset password.
+- The account mails: Account emails to send, and Send account email through
+  `Datumo.Mail` (requires contract 1), with the app's new hooks `link/2` and
+  `email/2`. Links are signed with `<APP>_TOKEN_SECRET` (the pack's `env:`).
+- Role holders: the accounts with a role.
+- Sessions and keys of an erased or inactive account stop at once, and a
+  session opened before its account's sessions were revoked is refused
+  (`Datumo.Auth.Identity.session_actor/2`; the plug uses it). This also
+  closes, for version 1, the gap where an erased account's open sessions
+  and keys kept working until they expired.
+- Sessions start and renew with microsecond times, so a revocation and a
+  sign-in in the same second are told apart.
+- The "Account" view also shows `status` and `revoked_before`.
+
 ## 0.1.1 (2026-12-13)
 
 Phoenix LiveView. Nothing changes for an app that doesn't set `session:`.
