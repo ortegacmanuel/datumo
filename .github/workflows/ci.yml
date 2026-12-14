@@ -67,6 +67,23 @@ jobs:
       - run: mix datumo.pack.check
       - run: mix test
 
+  # Datumo's own capabilities, against the Datumo beside them.
+  mail-capability:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: capabilities/mail
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix format --check-formatted
+      - run: mix test
+
   # A new app on a clean machine, for each of datumo.new's shapes: it
   # compiles without warnings, and its tests, check and freeze pass.
   installer:
