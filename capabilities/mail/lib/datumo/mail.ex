@@ -163,9 +163,9 @@ defmodule Datumo.Mail do
         if key, do: Swoosh.Email.put_provider_option(email, :idempotency_key, key), else: email
 
       try do
-        email |> Swoosh.Mailer.deliver(Keyword.drop(config, @own)) |> result()
+        email |> Swoosh.Mailer.deliver(adapter_config(config)) |> result() |> scrub(config)
       rescue
-        error -> {:error, :transient, Exception.message(error)}
+        error -> scrub({:error, :transient, Exception.message(error)}, config)
       end
     end
   end
@@ -330,6 +330,41 @@ defmodule Datumo.Mail do
   defp outcome({:error, kind, _}), do: kind
 
   @doc false
+  # Each provider names its key differently; the app's config says
+  # `api_key` for all of them.
+  @key_names %{
+    Swoosh.Adapters.Lettermint => :api_token,
+    Swoosh.Adapters.Scaleway => :secret_key
+  }
+
+  @doc false
+  # The config Swoosh's adapter gets: Datumo.Mail's own keys dropped, the key
+  # under the name the adapter reads.
+  def adapter_config(config) do
+    config = Keyword.drop(config, @own)
+
+    case {Map.get(@key_names, config[:adapter]), config[:api_key]} do
+      {nil, _} -> config
+      {_, nil} -> config
+      {name, key} -> config |> Keyword.delete(:api_key) |> Keyword.put_new(name, key)
+    end
+  end
+
+  # An adapter's error may print its config, the key in it: never let it
+  # out of here (logs, the processor's parking, a test's output).
+  defp scrub({:error, kind, reason}, config) do
+    secrets =
+      for k <- [:api_key | Map.values(@key_names)], v = config[k], is_binary(v), v != "", do: v
+
+    text = if is_binary(reason), do: reason, else: inspect(reason)
+
+    if Enum.any?(secrets, &String.contains?(text, &1)),
+      do: {:error, kind, Enum.reduce(secrets, text, &String.replace(&2, &1, "[redacted]"))},
+      else: {:error, kind, reason}
+  end
+
+  defp scrub(result, _config), do: result
+
   def result({:ok, %{id: id}}), do: {:ok, id}
   def result({:ok, _}), do: {:ok, nil}
   def result({:error, reason}), do: {:error, kind(reason), reason}

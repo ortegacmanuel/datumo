@@ -152,4 +152,26 @@ defmodule Datumo.MailTest do
     assert Datumo.Mail.dmarc("own.example.com", txt) == :ok
     assert Datumo.Mail.dmarc("notify.other.org", txt) == {:error, "no DMARC record"}
   end
+
+  test "the key goes under the name each adapter reads, and never out in an error" do
+    config = [adapter: Swoosh.Adapters.Lettermint, api_key: "lm_secret_123", from: "a@b.c"]
+
+    assert Enum.sort(Datumo.Mail.adapter_config(config)) ==
+             [adapter: Swoosh.Adapters.Lettermint, api_token: "lm_secret_123"]
+
+    assert Datumo.Mail.adapter_config(adapter: Swoosh.Adapters.Resend, api_key: "k") ==
+             [adapter: Swoosh.Adapters.Resend, api_key: "k"]
+
+    # Swoosh's adapter raises with its config, the key in it, in the message.
+    email = Swoosh.Email.new(to: "x@example.com", subject: "s", text_body: "t")
+
+    assert {:error, :transient, reason} =
+             Datumo.Mail.deliver(email,
+               adapter: Swoosh.Adapters.Mailgun,
+               api_key: "mg_secret_123"
+             )
+
+    assert reason =~ "[redacted]"
+    refute reason =~ "mg_secret_123"
+  end
 end

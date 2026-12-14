@@ -16,5 +16,10 @@ later).
   TLS, a test send) and setup instructions. DMARC is found on the sender
   domain or its parent, as receivers read it; Lettermint's DKIM selectors
   (`lm1`, `lm2`) are checked without config.
+- The key is `api_key` for every provider; it reaches each Swoosh adapter
+  under the name it reads (Lettermint `api_token`, Scaleway `secret_key`).
+  An adapter's error never carries the key out: it's replaced by
+  `[redacted]`. Checked against Lettermint from an OTP 27.3.4.19 release:
+  DNS, TLS, a send, and the idempotency key (the same key, one mail).
 - `Datumo.Mail.Test`: one pass of an automation in the test process, with
   the mails it sent; the link and token in a mail.
