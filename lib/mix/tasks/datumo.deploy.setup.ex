@@ -171,8 +171,8 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
             Mix.shell().yes?(
               "\nSet DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS in this repo's GitHub secrets with gh?"
             )) do
-      {_, 0} = System.cmd("gh", ["secret", "set", "DEPLOY_SSH_KEY", "--body", File.read!(key)])
-      {_, 0} = System.cmd("gh", ["secret", "set", "DEPLOY_KNOWN_HOSTS", "--body", known_hosts])
+      gh_secret!("DEPLOY_SSH_KEY", File.read!(key))
+      gh_secret!("DEPLOY_KNOWN_HOSTS", known_hosts)
 
       Mix.shell().info([
         :green,
@@ -197,6 +197,39 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
     end
   end
 
+  defp gh_secret!(name, value) do
+    case System.cmd("gh", ["secret", "set", name, "-R", gh_repo!(), "--body", value],
+           stderr_to_stdout: true
+         ) do
+      {_, 0} -> :ok
+      {out, _} -> Mix.raise("gh couldn't set #{name}: #{String.trim(out)}")
+    end
+  end
+
+  # owner/repo from GH_REPO, or from the origin remote: gh can't tell it from
+  # a remote that uses an ssh host alias (git@github-work:owner/repo.git).
+  @doc false
+  def gh_repo!(url \\ nil) do
+    url = url || System.get_env("GH_REPO") || origin()
+
+    case Regex.run(~r{([\w.-]+)/([\w.-]+?)(?:\.git)?/?$}, url || "") do
+      [_, owner, repo] ->
+        "#{owner}/#{repo}"
+
+      _ ->
+        Mix.raise(
+          "can't tell this repo's GitHub owner/name from #{inspect(url)}: set GH_REPO=owner/repo"
+        )
+    end
+  end
+
+  defp origin do
+    case System.cmd("git", ["remote", "get-url", "origin"], stderr_to_stdout: true) do
+      {url, 0} -> String.trim(url)
+      _ -> nil
+    end
+  end
+
   @drill_secrets ~w(RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
 
   # The restore drill (drill.yml) reads the backups as the server writes
@@ -210,15 +243,22 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
                 "from #{base}/backup.env with gh?"
             )) do
       for var <- @drill_secrets do
-        {_, 0} =
-          System.cmd("bash", [
-            "-c",
-            ~s(set -o pipefail; ssh -o BatchMode=yes "$1" "sed -n 's/^$2=//p' $3/backup.env" | gh secret set "$2"),
-            "drill",
-            target,
-            var,
-            base
-          ])
+        case System.cmd(
+               "bash",
+               [
+                 "-c",
+                 ~s(set -o pipefail; ssh -o BatchMode=yes "$1" "sed -n 's/^$2=//p' $3/backup.env" | gh secret set "$2" -R "$4"),
+                 "drill",
+                 target,
+                 var,
+                 base,
+                 gh_repo!()
+               ],
+               stderr_to_stdout: true
+             ) do
+          {_, 0} -> :ok
+          {out, _} -> Mix.raise("gh couldn't set #{var}: #{String.trim(out)}")
+        end
       end
 
       Mix.shell().info([:green, "* set ", :reset, "the restore drill's GitHub secrets"])

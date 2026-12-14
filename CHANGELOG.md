@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.55 (2026-12-14)
+
+Fixes from moving NAMU onto the recipe.
+
+- `Datumo.Drill` puts the store at the path FACT recorded and, when the
+  app's `:fact_path` is another one (a symlink on the server), makes the
+  same symlink. Before, a store reached through a symlink failed the drill.
+- `mix datumo.deploy.setup` names the repo for `gh` (`-R owner/repo`, from
+  `GH_REPO` or the `origin` remote): `gh` can't tell it from a remote that
+  uses an ssh host alias (`git@github-work:owner/repo.git`), and setup
+  crashed. A `gh` failure now says what failed.
+
 ## 0.7.54 (2026-12-14)
 
 One deploy user per app.

@@ -102,4 +102,12 @@ defmodule Datumo.DeployTest do
              :secrets => ["SHOP_VAULT_SECRET"]
            }
   end
+
+  test "the GitHub repo, from the remote, also through an ssh host alias" do
+    alias Mix.Tasks.Datumo.Deploy.Setup
+    assert Setup.gh_repo!("git@github-work:acme/shop.git") == "acme/shop"
+    assert Setup.gh_repo!("git@github.com:acme/shop") == "acme/shop"
+    assert Setup.gh_repo!("https://github.com/acme/my.app.git") == "acme/my.app"
+    assert Setup.gh_repo!("acme/shop") == "acme/shop"
+  end
 end

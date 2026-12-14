@@ -233,6 +233,26 @@ defmodule Datumo.BackupTest do
     assert Enum.any?(problems, &(&1 =~ "missing"))
   end
 
+  test "the drill brings back a store the app reaches through a symlink, and the symlink",
+       %{root: root} = ctx do
+    real = Path.join([root, "data", "moved", "fact_db"])
+    link = Path.join([root, "data", "link", "fact_db"])
+    {:ok, :created} = Datumo.Release.setup(:datumo, fact_path: real)
+    File.mkdir_p!(Path.dirname(link))
+    File.ln_s!(real, link)
+    opts = Keyword.put(ctx.opts, :fact_path, link)
+
+    db = open(%{ctx | store: real})
+    cut = Path.join([root, "backup", "cut"])
+    assert {:ok, _} = Backup.run(:datumo, [to: cut] ++ opts)
+    close(db)
+
+    File.rm!(link)
+    File.rename!(real, real <> ".server")
+    assert {:ok, %{events: 1}} = Datumo.Drill.run(:datumo, [from: cut] ++ opts)
+    assert {:ok, ^real} = File.read_link(link)
+  end
+
   test "verify finds a changed or missing file", %{root: root} = ctx do
     db = open(ctx)
     register("u1")

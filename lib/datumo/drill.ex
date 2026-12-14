@@ -7,8 +7,8 @@ defmodule Datumo.Drill do
       bin/shop eval 'Datumo.Drill.run(:shop, from: "/opt/shop/backup/cut")'
 
   It checks the cut against its manifest (`Datumo.Backup.verify/1`), puts
-  the store where the app keeps it (FACT works at the path it recorded, so
-  the drill machine uses the server's paths), opens it with FACT, waits
+  the store at the path FACT recorded (and, when the app's `:fact_path` is
+  another one, a symlink there to it, as on the server), opens it, waits
   for the indexes to hold every event and compares the count with the
   manifest's. It refuses a place that already holds a store: a drill never
   replaces data.
@@ -24,13 +24,13 @@ defmodule Datumo.Drill do
 
   def run(app, opts) do
     from = opts |> Keyword.fetch!(:from) |> Path.expand()
-    settings = Backup.settings(app, opts)
+    Backup.settings(app, opts)
+    path = Keyword.get(opts, :fact_path) || Application.get_env(app, :fact_path)
     cut = Path.join(from, "fact_db")
 
     with {:ok, manifest} <- Backup.verify(from),
-         :ok <- place(settings.store, cut),
-         :ok <- copy(cut, settings.store),
-         {:ok, count} <- count(settings.store) do
+         {:ok, recorded} <- place(path && Path.expand(path), cut),
+         {:ok, count} <- count(recorded) do
       expected = manifest["events"]["count"]
 
       if count == expected,
@@ -57,31 +57,31 @@ defmodule Datumo.Drill do
 
   defp place(nil, _cut), do: {:error, "the app has no `:fact_path`"}
 
-  defp place(store, cut) do
-    cond do
-      File.exists?(store) ->
-        {:error, "#{store} already exists: the drill runs on a machine without the app's data"}
+  # The store goes where FACT recorded it; when the app's path is another
+  # one (a symlink on the server, e.g. NAMU's data/fact_db -> fase_c/fact_db),
+  # the same symlink is made here.
+  defp place(path, cut) do
+    case Datumo.Store.Fact.recorded_path(cut) do
+      {:ok, recorded} ->
+        taken = Enum.find([path, recorded], &match?({:ok, _}, File.lstat(&1)))
 
-      true ->
-        case Datumo.Store.Fact.recorded_path(cut) do
-          {:ok, recorded} ->
-            if Datumo.Release.resolve(recorded) == store,
-              do: :ok,
-              else:
-                {:error,
-                 "the cut's store was created at #{recorded}, and the app keeps it at #{store}: " <>
-                   "run the drill with the server's paths"}
+        if taken do
+          {:error, "#{taken} already exists: the drill runs on a machine without the app's data"}
+        else
+          File.mkdir_p!(Path.dirname(recorded))
+          File.cp_r!(cut, recorded)
 
-          {:error, :no_store} ->
-            {:error, "the cut has no store"}
+          if path != recorded do
+            File.mkdir_p!(Path.dirname(path))
+            File.ln_s!(recorded, path)
+          end
+
+          {:ok, recorded}
         end
-    end
-  end
 
-  defp copy(cut, store) do
-    File.mkdir_p!(Path.dirname(store))
-    File.cp_r!(cut, store)
-    :ok
+      {:error, :no_store} ->
+        {:error, "the cut has no store"}
+    end
   end
 
   # The ledger's count includes the genesis event, as the manifest's does.
