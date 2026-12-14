@@ -115,6 +115,8 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
         """)
       end
 
+      if server["BACKUPS"] == "on", do: drill_secrets(target, a.base, opts[:yes])
+
       if server["BACKUPS"] == "off" do
         Mix.shell().info("""
 
@@ -191,6 +193,42 @@ defmodule Mix.Tasks.Datumo.Deploy.Setup do
           gh secret set DEPLOY_SSH_KEY < deploy/.ci_key
           gh secret set DEPLOY_KNOWN_HOSTS < deploy/.ci_key.known_hosts
           rm deploy/.ci_key deploy/.ci_key.known_hosts
+      """)
+    end
+  end
+
+  @drill_secrets ~w(RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+
+  # The restore drill (drill.yml) reads the backups as the server writes
+  # them: its secrets come from the server's backup.env, piped from ssh into
+  # gh, so the values never pass through here or the terminal.
+  defp drill_secrets(target, base, yes) do
+    if System.find_executable("gh") != nil and
+         (yes ||
+            Mix.shell().yes?(
+              "\nSet the restore drill's GitHub secrets (#{Enum.join(@drill_secrets, ", ")}) " <>
+                "from #{base}/backup.env with gh?"
+            )) do
+      for var <- @drill_secrets do
+        {_, 0} =
+          System.cmd("bash", [
+            "-c",
+            ~s(set -o pipefail; ssh -o BatchMode=yes "$1" "sed -n 's/^$2=//p' $3/backup.env" | gh secret set "$2"),
+            "drill",
+            target,
+            var,
+            base
+          ])
+      end
+
+      Mix.shell().info([:green, "* set ", :reset, "the restore drill's GitHub secrets"])
+    else
+      Mix.shell().info("""
+
+      The restore drill (.github/workflows/drill.yml) needs #{Enum.join(@drill_secrets, ", ")}
+      in this repo's GitHub secrets, as in #{base}/backup.env; for each:
+
+          ssh #{target} "sed -n 's/^VAR=//p' #{base}/backup.env" | gh secret set VAR
       """)
     end
   end

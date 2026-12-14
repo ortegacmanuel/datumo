@@ -64,6 +64,14 @@ defmodule Datumo.DeployTest do
     assert workflow =~ ~s(otp-version: "27.3.4.19")
     assert workflow =~ "sudo /opt/shop/bin/activate"
     refute workflow =~ "assets.deploy"
+    drill = files[".github/workflows/drill.yml"]
+    assert drill =~ ~s|Datumo.Drill.run!(:shop, from: "/opt/shop/backup/cut")|
+    assert drill =~ "http://127.0.0.1:4000/up"
+    assert drill =~ "restic forget --host shop $KEEP --prune"
+
+    personal = Deploy.assigns(:shop, personal: true) |> Deploy.repo_files() |> Map.new()
+    refute personal[".github/workflows/drill.yml"] =~ "/up"
+    assert personal[".github/workflows/drill.yml"] =~ "SHOP_VAULT_SECRET"
 
     assert Deploy.assigns(:shop)
            |> Deploy.repo_files()

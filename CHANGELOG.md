@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.53 (2026-12-14)
+
+The restore drill and pruning: backups proven every week, and kept in
+bounds.
+
+- `Datumo.Drill.run/2` (and `run!/2` for `bin/app eval`): checks a backup
+  cut against its manifest, puts the store where the app keeps it, opens it
+  with FACT, waits for the indexes and compares the event count with the
+  manifest's. It refuses a machine that already holds the app's store.
+- `mix datumo.gen.deploy` adds `.github/workflows/drill.yml`: every Monday
+  (or by hand) a GitHub runner restores the latest restic snapshot to the
+  server's paths, runs the drill, starts the app on it and waits for `/up`
+  (not for models with personal fields: the ledger and the vault's secret
+  aren't in a backup), then `restic forget --prune` with a retention
+  (7 daily, 4 weekly, 12 monthly by default). The server isn't touched.
+- `mix datumo.deploy.setup` sets the drill's GitHub secrets from the
+  server's `backup.env` (asking first), piping them from ssh into `gh`.
+- The release's `env.sh` adds `+fnu`: file names are UTF-8 even where the
+  machine has no locale.
+
+Tried against a real backup in DigitalOcean Spaces: restored, checked,
+started.
+
 ## 0.7.52 (2026-12-14)
 
 Fixes from the first real deploy (Ubuntu 25.10, nginx, certbot).

@@ -1,0 +1,95 @@
+# <%= @stamp %>
+#
+# Every week: proves the latest backup brings the app back, then prunes old
+# snapshots. Runs here, on a throwaway runner; the server isn't touched.
+#
+#   1. restic checks the repository (and reads a sample of its data);
+#   2. restores the latest snapshot to the server's paths (/opt/<%= @app %>);
+#   3. Datumo.Drill checks the cut against its manifest, puts the store where
+#      the app keeps it, opens it and counts every event;
+<%= if @personal do %>#   4. (the model has personal fields: the erasure ledger and the vault's
+#      secret aren't in a backup, so the app isn't started here);
+<% else %>#   4. starts the release on it and waits for /up;
+<% end %>#   5. forgets snapshots past the retention below, and prunes.
+#
+# A failed run fails the workflow: GitHub emails you.
+#
+# Secrets (mix datumo.deploy.setup sets them from the server's backup.env):
+#   RESTIC_REPOSITORY, RESTIC_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+name: Restore drill
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: drill
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    env:
+      MIX_ENV: prod
+      RESTIC_REPOSITORY: ${{ secrets.RESTIC_REPOSITORY }}
+      RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      # How many snapshots to keep.
+      KEEP: --keep-daily 7 --keep-weekly 4 --keep-monthly 12
+    steps:
+      - name: Backups configured?
+        run: |
+          if [ -z "$RESTIC_REPOSITORY" ]; then
+            echo "No RESTIC_REPOSITORY secret: fill /opt/<%= @app %>/backup.env on the server and run mix datumo.deploy.setup again."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "<%= @otp %>"
+          elixir-version: "<%= @elixir %>"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: deploy-${{ runner.os }}-<%= @otp %>-${{ hashFiles('mix.lock') }}
+      - name: Build the release
+        run: |
+          mix deps.get --only prod
+          mix compile
+          mix release --overwrite
+      - name: Check the repository
+        run: |
+          sudo apt-get install -y -qq restic >/dev/null
+          restic check --read-data-subset=10%
+          restic snapshots --latest 1
+      - name: Restore the latest snapshot
+        run: |
+          sudo install -d -o "$USER" /opt/<%= @app %>
+          restic restore latest --target /
+          test -f /opt/<%= @app %>/backup/cut/manifest.json
+      - name: The drill
+        run: |
+          export SECRET_KEY_BASE=$(openssl rand -base64 48) RELEASE_COOKIE=$(openssl rand -hex 16)
+          export PHX_HOST=localhost PORT=4000 FACT_PATH=/opt/<%= @app %>/data/fact_db
+<%= if @personal do %>          export VAULT_PATH=/opt/<%= @app %>/data/vault LEDGER_PATH=/opt/<%= @app %>/ledger/erasures.jsonl
+          export <%= @vault_secret_var %>=$(openssl rand -hex 32)
+<% end %>          _build/prod/rel/<%= @app %>/bin/<%= @app %> eval 'Datumo.Drill.run!(:<%= @app %>, from: "/opt/<%= @app %>/backup/cut")'
+<%= unless @personal do %>      - name: Start the app on it
+        run: |
+          export SECRET_KEY_BASE=$(openssl rand -base64 48) RELEASE_COOKIE=$(openssl rand -hex 16)
+          export PHX_HOST=localhost PORT=4000 PHX_SERVER=true FACT_PATH=/opt/<%= @app %>/data/fact_db
+          bin=_build/prod/rel/<%= @app %>/bin/<%= @app %>
+          $bin daemon
+          for i in $(seq 1 90); do
+            if curl -fs -o /dev/null http://127.0.0.1:4000/up; then echo "up"; $bin stop; exit 0; fi
+            sleep 1
+          done
+          curl -s http://127.0.0.1:4000/up || true
+          $bin stop || true
+          exit 1
+<% end %>      - name: Prune old snapshots
+        run: restic forget --host <%= @app %> $KEEP --prune

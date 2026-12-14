@@ -30,6 +30,16 @@ DigitalOcean Spaces) and run `mix datumo.deploy.setup` again: the nightly
 backup timer starts. Run one now:
 
     ssh root@SERVER systemctl start <%= @app %>-backup && journalctl -u <%= @app %>-backup -n 20
+
+Setup also puts the backup's settings in this repo's GitHub secrets for the
+restore drill (`.github/workflows/drill.yml`): every Monday, on a GitHub
+runner, it restores the latest snapshot, checks it with `Datumo.Drill`<%= unless @personal do %>,
+starts the app on it<% end %> and prunes snapshots past the retention (`KEEP`). Run it
+now from the Actions tab (Restore drill, Run workflow). A failed drill
+fails the workflow, and GitHub emails you.
+
+For an alert when a nightly backup doesn't run, put a Healthchecks URL in
+`HEALTHCHECK_URL` in `backup.env`.
 <%= if @personal do %>
 The erasure ledger isn't in the backups, on purpose: mirror it off the
 server (`Datumo.Ledger.Mirror`, `LEDGER_*` in `config/runtime.exs`).

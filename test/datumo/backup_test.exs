@@ -210,6 +210,29 @@ defmodule Datumo.BackupTest do
     assert Enum.all?(restored, fn {id, email} -> email == "#{id}@x.org" end)
   end
 
+  test "the drill: a cut brought back where the app keeps its store, every event there",
+       %{root: root} = ctx do
+    db = open(ctx)
+    for id <- ~w(u1 u2), do: register(id)
+    cut = Path.join([root, "backup", "cut"])
+    assert {:ok, _} = Backup.run(:datumo, [to: cut] ++ ctx.opts)
+    close(db)
+
+    # Where the drill runs, the app's data isn't there yet.
+    assert {:error, [there]} = Datumo.Drill.run(:datumo, [from: cut] ++ ctx.opts)
+    assert there =~ "already exists"
+
+    File.rename!(ctx.store, ctx.store <> ".server")
+    assert {:ok, %{events: 3}} = Datumo.Drill.run(:datumo, [from: cut] ++ ctx.opts)
+
+    # A cut that doesn't match its manifest fails the drill.
+    File.rm_rf!(ctx.store)
+    [record | _] = Path.wildcard(Path.join([cut, "fact_db", "events", "*", "*"]))
+    File.rm!(record)
+    assert {:error, problems} = Datumo.Drill.run(:datumo, [from: cut] ++ ctx.opts)
+    assert Enum.any?(problems, &(&1 =~ "missing"))
+  end
+
   test "verify finds a changed or missing file", %{root: root} = ctx do
     db = open(ctx)
     register("u1")

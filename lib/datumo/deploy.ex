@@ -44,6 +44,7 @@ defmodule Datumo.Deploy do
     [
       {"rel/env.sh.eex", render("repo/env.sh.eex", a)},
       {".github/workflows/deploy.yml", render("repo/deploy.yml.eex", a)},
+      {".github/workflows/drill.yml", render("repo/drill.yml.eex", a)},
       {"deploy/README.md", render("repo/README.md.eex", a)}
     ]
   end
