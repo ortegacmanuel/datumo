@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.54 (2026-12-14)
+
+One deploy user per app.
+
+- `mix datumo.deploy.setup` makes `<app>-deploy` (was one `deploy` user for
+  every app on a server), allowed only that app's `bin/activate`; its CI key
+  is `restrict`ed (no shell, no forwarding). With the shared user, one app's
+  CI key could deploy another app on the same server.
+- Run on a server set up by 0.7.51 to 0.7.53, setup moves the app's CI key
+  (comment `<app> deploy (CI)`) from `deploy` to `<app>-deploy`, leaving
+  other apps' keys where they are. The deploy workflow connects as
+  `<app>-deploy`: run `mix datumo.gen.deploy --force` (or `--check`), then
+  setup, then push.
+- `deploy/before_build.sh`, when the app's repo has one, runs before the
+  release is built, in the deploy and in the drill workflow: the app's own
+  build steps (fetching binaries, files for `rel/overlays/`).
+
 ## 0.7.53 (2026-12-14)
 
 The restore drill and pruning: backups proven every week, and kept in

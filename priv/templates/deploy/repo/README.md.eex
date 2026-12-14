@@ -44,6 +44,12 @@ For an alert when a nightly backup doesn't run, put a Healthchecks URL in
 The erasure ledger isn't in the backups, on purpose: mirror it off the
 server (`Datumo.Ledger.Mirror`, `LEDGER_*` in `config/runtime.exs`).
 <% end %>
+## Build steps of your own
+
+`deploy/before_build.sh`, if the repo has one, runs before the release is
+built, in the deploy and in the drill (after `mix compile`): fetch binaries,
+put files in `rel/overlays/` (they land in the release), and so on.
+
 ## By hand
 
     ssh root@SERVER <%= @base %>/bin/activate --list           # releases kept

@@ -6,7 +6,7 @@
 # deploy/server.env, written by mix datumo.deploy.setup.
 #
 # Secrets (mix datumo.deploy.setup sets them with gh, or says how):
-#   DEPLOY_SSH_KEY      the private key of the server's deploy user
+#   DEPLOY_SSH_KEY      the private key of the server's <%= @app %>-deploy user
 #   DEPLOY_KNOWN_HOSTS  the server's host keys (ssh-keyscan)
 name: Deploy
 
@@ -53,6 +53,8 @@ jobs:
         run: |
           mix deps.get --only prod
           mix compile
+          # The app's own build steps (binaries to fetch, files for rel/overlays).
+          if [ -f deploy/before_build.sh ]; then bash deploy/before_build.sh; fi
 <%= if @assets do %>          mix assets.deploy
 <% end %>          mix release --overwrite
           sha=$(git rev-parse --short HEAD)
@@ -65,11 +67,11 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
       - name: Copy and activate
         run: |
-          scp -i ~/.ssh/deploy "$TARBALL" "deploy@$HOST:<%= @base %>/incoming/"
-          ssh -i ~/.ssh/deploy "deploy@$HOST" sudo <%= @base %>/bin/activate "<%= @base %>/incoming/$TARBALL"
+          scp -i ~/.ssh/deploy "$TARBALL" "<%= @app %>-deploy@$HOST:<%= @base %>/incoming/"
+          ssh -i ~/.ssh/deploy "<%= @app %>-deploy@$HOST" sudo <%= @base %>/bin/activate "<%= @base %>/incoming/$TARBALL"
       - name: Mirror the deployed events lock into git
         run: |
-          ssh -i ~/.ssh/deploy "deploy@$HOST" sudo <%= @base %>/bin/activate --lock > priv/datumo/events.lock.json
+          ssh -i ~/.ssh/deploy "<%= @app %>-deploy@$HOST" sudo <%= @base %>/bin/activate --lock > priv/datumo/events.lock.json
           if ! git diff --quiet -- priv/datumo/events.lock.json; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

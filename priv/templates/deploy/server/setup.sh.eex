@@ -52,20 +52,35 @@ say "proxy: $PROXY"
 
 # --- Users and folders ------------------------------------------------------
 id -u "$APP" >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --no-create-home --shell /usr/sbin/nologin "$APP"
-id -u deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
+# Each app has its own deploy user, allowed only this app's activate: a CI
+# key of one app can't deploy another on the same server.
+DEPLOY_USER="$APP-deploy"
+id -u "$DEPLOY_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$DEPLOY_USER"
+DEPLOY_HOME=$(getent passwd "$DEPLOY_USER" | cut -d: -f6)
 
 install -d -o root -g root -m 0755 "$BASE" "$BASE/bin"
 install -d -o root -g "$APP" -m 0750 "$BASE/releases"
 for d in data ledger state backup tmp; do install -d -o "$APP" -g "$APP" -m 0700 "$BASE/$d"; done
-install -d -o deploy -g deploy -m 0755 "$BASE/incoming"
+install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 0755 "$BASE/incoming"
 
-if [ -n "$CI_KEY" ]; then
-  install -d -o deploy -g deploy -m 0700 /home/deploy/.ssh
-  touch /home/deploy/.ssh/authorized_keys
-  grep -qxF "$CI_KEY" /home/deploy/.ssh/authorized_keys || echo "$CI_KEY" >> /home/deploy/.ssh/authorized_keys
-  chown deploy:deploy /home/deploy/.ssh/authorized_keys
-  chmod 0600 /home/deploy/.ssh/authorized_keys
+keys="$DEPLOY_HOME/.ssh/authorized_keys"
+install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 0700 "$DEPLOY_HOME/.ssh"
+touch "$keys"
+# Datumo 0.7.53 and earlier: one `deploy` user for every app. This app's CI
+# key (its comment is "<app> deploy (CI)") moves to the app's own user.
+shared=/home/deploy/.ssh/authorized_keys
+if [ -f "$shared" ] && grep -q " $APP deploy (CI)\$" "$shared"; then
+  grep " $APP deploy (CI)\$" "$shared" | sed 's/^restrict //' | while read -r k; do
+    grep -qF "$k" "$keys" || echo "restrict $k" >> "$keys"
+  done
+  sed -i "/ $APP deploy (CI)\$/d" "$shared"
+  say "moved $APP's CI key from the shared deploy user to $DEPLOY_USER"
 fi
+if [ -n "$CI_KEY" ]; then
+  grep -qF "$CI_KEY" "$keys" || echo "restrict $CI_KEY" >> "$keys"
+fi
+chown "$DEPLOY_USER:$DEPLOY_USER" "$keys"
+chmod 0600 "$keys"
 
 # --- The port and the secrets: chosen once, kept --------------------------
 if [ -f "$BASE/.env" ]; then
@@ -139,8 +154,8 @@ rm -f "$sudoers"
 
 # The deploy user can reach activate through this machine's sudo (sudo or
 # sudo-rs, whose rules differ).
-if ! (cd / && runuser -u deploy -- sudo -n "$BASE/bin/activate" --list >/dev/null 2>&1); then
-  die "the deploy user can't run $BASE/bin/activate with sudo -n: check /etc/sudoers.d/datumo-$APP"
+if ! (cd / && runuser -u "$DEPLOY_USER" -- sudo -n "$BASE/bin/activate" --list >/dev/null 2>&1); then
+  die "$DEPLOY_USER can't run $BASE/bin/activate with sudo -n: check /etc/sudoers.d/datumo-$APP"
 fi
 
 systemctl daemon-reload

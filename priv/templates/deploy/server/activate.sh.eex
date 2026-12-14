@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # <%= @stamp %>
 #
-# Puts a release of <%= @app %> live. Run as root (the deploy user through
+# Puts a release of <%= @app %> live. Run as root (<%= @app %>-deploy through
 # sudo, from CI):
 #
 #   activate <%= @base %>/incoming/<file>.tar.gz   unpack, check, switch, restart, roll back on failure

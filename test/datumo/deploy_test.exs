@@ -31,8 +31,9 @@ defmodule Datumo.DeployTest do
       assert script =~ "DOMAIN=shop.example.com"
       assert script =~ ~s(CI_KEY='ssh-ed25519 AAAA ci')
       assert script =~ "ExecStartPre=/opt/shop/current/bin/shop eval"
-      assert script =~ "deploy ALL=(root) NOPASSWD: /opt/shop/bin/activate\n"
-      assert script =~ ~s(runuser -u deploy -- sudo -n "$BASE/bin/activate" --list)
+      assert script =~ "shop-deploy ALL=(root) NOPASSWD: /opt/shop/bin/activate\n"
+      assert script =~ ~s(runuser -u "$DEPLOY_USER" -- sudo -n "$BASE/bin/activate" --list)
+      assert script =~ ~s(DEPLOY_USER="$APP-deploy")
       assert script =~ "proxy_set_header Upgrade $http_upgrade;"
       assert script =~ "reverse_proxy 127.0.0.1:__PORT__"
       assert script =~ "PERSONAL=#{if personal, do: "yes", else: "no"}"
@@ -62,7 +63,7 @@ defmodule Datumo.DeployTest do
     assert files["rel/env.sh.eex"] =~ "inet_dist_use_interface {127,0,0,1}"
     workflow = files[".github/workflows/deploy.yml"]
     assert workflow =~ ~s(otp-version: "27.3.4.19")
-    assert workflow =~ "sudo /opt/shop/bin/activate"
+    assert workflow =~ ~s("shop-deploy@$HOST" sudo /opt/shop/bin/activate)
     refute workflow =~ "assets.deploy"
     drill = files[".github/workflows/drill.yml"]
     assert drill =~ ~s|Datumo.Drill.run!(:shop, from: "/opt/shop/backup/cut")|

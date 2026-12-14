@@ -60,6 +60,8 @@ jobs:
         run: |
           mix deps.get --only prod
           mix compile
+          # The app's own build steps (binaries to fetch, files for rel/overlays).
+          if [ -f deploy/before_build.sh ]; then bash deploy/before_build.sh; fi
           mix release --overwrite
       - name: Check the repository
         run: |
