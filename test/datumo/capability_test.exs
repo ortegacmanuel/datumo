@@ -154,6 +154,11 @@ defmodule Datumo.CapabilityTest do
         File.mkdir_p!("config")
         File.write!("config/dev.exs", "import Config\n")
 
+        File.write!(
+          "config/config.exs",
+          "import Config\n\nimport_config \"\#{config_env()}.exs\"\n"
+        )
+
         ExUnit.CaptureIO.capture_io(fn ->
           Mix.Tasks.Datumo.Capability.Install.run(["Datumo.TestCap"])
         end)
@@ -170,7 +175,12 @@ defmodule Datumo.CapabilityTest do
             Mix.Tasks.Datumo.Capability.Install.run(["Datumo.TestCap"])
           end)
 
+        assert File.read!("config/config.exs") =~
+                 "config :testlib, :client, Datumo.TestCap.Loud\n\nimport_config"
+
+        assert File.read!("config/test.exs") =~ "config :testlib, :client, false"
         assert out =~ "already configures"
+        assert out =~ "already sets :testlib client"
         assert File.read!("config/dev.exs") == dev
       end)
     end

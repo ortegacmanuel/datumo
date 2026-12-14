@@ -59,6 +59,10 @@ defmodule Datumo.Capability do
     * `dev:`, `test:`, `prod:` what `mix datumo.capability.install` writes
       for each environment (`prod:` in `config/runtime.exs`); `drill:` the
       variables the weekly restore drill sets (mail: off).
+    * `also:` other apps' config the installer writes, per file (`config:`,
+      `dev:`, `test:`, `runtime:`), for the libraries the capability sits on:
+      `also: [config: [swoosh: [api_client: Swoosh.ApiClient.Req]]]`. A key
+      the file already sets is left alone.
 
   Optional callbacks, each given the resolved config:
 
@@ -89,7 +93,8 @@ defmodule Datumo.Capability do
               dev: [],
               test: [],
               prod: [],
-              drill: []
+              drill: [],
+              also: []
 
     @type t :: %__MODULE__{}
   end
@@ -131,7 +136,8 @@ defmodule Datumo.Capability do
           dev: Keyword.get(@datumo_capability_opts, :dev, []),
           test: Keyword.get(@datumo_capability_opts, :test, []),
           prod: Keyword.get(@datumo_capability_opts, :prod, []),
-          drill: Keyword.get(@datumo_capability_opts, :drill, [])
+          drill: Keyword.get(@datumo_capability_opts, :drill, []),
+          also: Keyword.get(@datumo_capability_opts, :also, [])
         }
     end
   end

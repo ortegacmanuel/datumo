@@ -4,7 +4,8 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
   Configures a capability (`Datumo.Capability`, since 0.7.57) from its own
   spec: its `dev:` config in `config/dev.exs`, its `test:` config in
   `config/test.exs`, its `prod:` config in `config/runtime.exs` (inside
-  `if config_env() == :prod`). Then prints the variables the server needs.
+  `if config_env() == :prod`), and the libraries' config the capability
+  names in `also:`. Then prints the variables the server needs.
 
       mix datumo.capability.install Datumo.Mail
 
@@ -42,6 +43,10 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
         ],
         config != [] do
       write(file, app, capability, config, prod?)
+    end
+
+    for {where, apps} <- spec.also, {other, keys} <- apps, {key, value} <- keys do
+      write_also(file_for(where), other, key, value)
     end
 
     Mix.shell().info("")
@@ -89,6 +94,41 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
       )
 
       Mix.shell().info("#{file}: configures #{inspect(capability)}")
+    end
+  end
+
+  defp file_for(:config), do: "config/config.exs"
+  defp file_for(:dev), do: "config/dev.exs"
+  defp file_for(:test), do: "config/test.exs"
+  defp file_for(:runtime), do: "config/runtime.exs"
+
+  # Another app's key (`config :swoosh, :api_client, …`), unless the file
+  # sets it already, in either form.
+  defp write_also(file, other, key, value) do
+    existing = if File.exists?(file), do: File.read!(file), else: "import Config\n"
+    o = Regex.escape(inspect(other))
+    k = Regex.escape(to_string(key))
+    pattern = ~r/config\s+#{o},\s*(:#{k}\b|[^\n]*\b#{k}:)/
+
+    if Regex.match?(pattern, existing) do
+      Mix.shell().info("#{file}: already sets #{inspect(other)} #{key}, left alone")
+    else
+      File.mkdir_p!(Path.dirname(file))
+      line = "config #{inspect(other)}, #{inspect(key)}, #{inspect(value)}\n"
+      File.write!(file, insert(existing, line))
+      Mix.shell().info("#{file}: sets #{inspect(other)} #{key}")
+    end
+  end
+
+  # Before `import_config`, so the environment's files still override it.
+  defp insert(existing, line) do
+    case Regex.run(~r/^import_config\b.*$/m, existing, return: :index) do
+      [{at, _}] ->
+        {before, rest} = String.split_at(existing, at)
+        String.trim_trailing(before) <> "\n\n" <> line <> "\n" <> rest
+
+      nil ->
+        String.trim_trailing(existing) <> "\n\n" <> line
     end
   end
 

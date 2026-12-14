@@ -14,7 +14,8 @@ defmodule Datumo.TestCap do
     dev: [adapter: Datumo.TestCap.Loud, api_key: "dev", from: "dev@localhost"],
     test: [adapter: Datumo.TestCap.Loud, api_key: "test", from: "test@localhost"],
     prod: [adapter: {:env, "TESTCAP_ADAPTER"}, api_key: {:env, "TESTCAP_KEY"}, from: "x@y"],
-    drill: [TESTCAP_ADAPTER: "none"]
+    drill: [TESTCAP_ADAPTER: "none"],
+    also: [config: [testlib: [client: Datumo.TestCap.Loud]], test: [testlib: [client: false]]]
 
   @impl true
   def enabled?(config), do: config[:adapter] != :none

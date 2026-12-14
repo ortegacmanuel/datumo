@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.58 (unreleased)
+
+- A capability's spec takes `also:`: other apps' config the installer
+  writes, per file (`datumo_mail` sets Swoosh's HTTP client). In
+  `config/config.exs` it goes before `import_config`, so the environment's
+  files still override it.
+
 ## 0.7.57 (2026-12-14)
 
 Capabilities: what an app's code uses to reach outside the app (mail,
