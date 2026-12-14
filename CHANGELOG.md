@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.58 (unreleased)
+## 0.7.58 (2026-12-14)
 
 The deploy recipe knows the app's capabilities and packs.
 
