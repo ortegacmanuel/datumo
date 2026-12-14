@@ -24,6 +24,32 @@ defmodule Datumo.Ledger.S3Test do
                "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
   end
 
+  test "the request has no empty te header (Spaces' proxy refuses it)" do
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+    {:ok, port} = :inet.port(listen)
+
+    task =
+      Task.async(fn ->
+        {:ok, socket} = :gen_tcp.accept(listen, 5_000)
+        {:ok, request} = :gen_tcp.recv(socket, 0, 5_000)
+        :gen_tcp.send(socket, "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+        :gen_tcp.close(socket)
+        request
+      end)
+
+    opts = [
+      endpoint: "http://127.0.0.1:#{port}",
+      bucket: "b",
+      access_key_id: "k",
+      secret_access_key: "s"
+    ]
+
+    assert {:error, :not_found} = Datumo.Ledger.S3.get(opts)
+    request = Task.await(task)
+    assert request =~ "te: trailers\r\n"
+    refute request =~ ~r/^te: *\r$/m
+  end
+
   test "puts and gets one object; a missing one is :not_found; credentials from the env" do
     fake = Datumo.FakeS3.start()
     System.put_env("DATUMO_S3_TEST_SECRET", "secret-for-tests")

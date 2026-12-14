@@ -54,8 +54,11 @@ defmodule Datumo.Ledger.S3 do
 
     url = String.to_charlist("#{uri.scheme}://#{host}#{encode_path(path)}")
 
+    # :httpc sends an empty `te:` unless told otherwise, and some storages'
+    # proxies refuse it (DigitalOcean Spaces answers 503).
     http_headers =
-      for {k, v} <- headers, k != "host", do: {String.to_charlist(k), String.to_charlist(v)}
+      [{~c"te", ~c"trailers"}] ++
+        for {k, v} <- headers, k != "host", do: {String.to_charlist(k), String.to_charlist(v)}
 
     http_request =
       case method do

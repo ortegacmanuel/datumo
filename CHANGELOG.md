@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.56 (2026-12-14)
+
+The erasure ledger's mirror, tried against DigitalOcean Spaces from a
+release.
+
+- Datumo declares `:inets` and `:ssl`: the mirror's S3 client (`:httpc`)
+  needs them, and a release left them out, so an app with `LEDGER_BUCKET`
+  set crashed at start (`inets.app` not found). Mix and the tests have every
+  OTP application, so they didn't show it.
+- The S3 client sends `te: trailers`: `:httpc` sends an empty `te:` header
+  otherwise, and Spaces' proxy answers 503 to it.
+- `bin/activate` counts only the restarts after its own: systemd's
+  `NRestarts` counts since the unit was loaded, so an earlier failed deploy
+  made the next one give up at once.
+
 ## 0.7.55 (2026-12-14)
 
 Fixes from moving NAMU onto the recipe.

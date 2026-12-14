@@ -32,14 +32,17 @@ load_env() {
 
 as_app() { runuser -u "$APP" -- "$@"; }
 
+restarts() { systemctl show -p NRestarts --value "$APP" 2>/dev/null || echo 0; }
+
 # Up when /up answers 200; not when it doesn't within UP_WAIT seconds, or
-# systemd restarted it three times (it fails at start).
+# systemd restarted it three times since our restart (it fails at start).
+# NRestarts counts since the unit was loaded: earlier failures don't count.
 up() {
-  local i restarts
+  local i before=$1 now
   for ((i = 0; i < UP_WAIT; i++)); do
     if curl -fs -o /dev/null "http://127.0.0.1:${PORT}/up"; then return 0; fi
-    restarts=$(systemctl show -p NRestarts --value "$APP" 2>/dev/null || echo 0)
-    if [ "${restarts:-0}" -ge 3 ]; then return 1; fi
+    now=$(restarts)
+    if [ $(( ${now:-0} - ${before:-0} )) -ge 3 ]; then return 1; fi
     sleep 1
   done
   return 1
@@ -51,8 +54,10 @@ switch_to() {
 }
 
 restart_and_wait() {
+  local before
+  before=$(restarts)
   systemctl restart "$APP" || true
-  up
+  up "$before"
 }
 
 case "${1:-}" in

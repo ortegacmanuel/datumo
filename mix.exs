@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.55"
+  @version "0.7.56"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -25,7 +25,9 @@ defmodule Datumo.MixProject do
   defp elixirc_paths(_), do: ["lib"]
 
   def application do
-    [extra_applications: [:logger]]
+    # :inets and :ssl for the erasure ledger's mirror (Datumo.Ledger.S3, :httpc):
+    # declared, so a release carries them.
+    [extra_applications: [:logger, :inets, :ssl]]
   end
 
   defp deps do
