@@ -371,16 +371,23 @@ defmodule Datumo.Mail do
   defp client_ready?(Swoosh.ApiClient.Finch), do: Code.ensure_loaded?(Finch)
   defp client_ready?(_), do: true
 
-  defp dmarc_check(domain) do
-    case txt("_dmarc." <> domain) do
-      [] ->
-        {:error, "no DMARC record"}
+  defp dmarc_check(domain), do: dmarc(domain, &txt/1)
 
-      records ->
-        if Enum.any?(records, &String.starts_with?(&1, "v=DMARC1")),
-          do: :ok,
-          else: {:error, "no v=DMARC1 record"}
-    end
+  @doc false
+  # The sender domain's DMARC record or, as receivers do, its parent's:
+  # notify.example.com is covered by _dmarc.example.com (its `sp=`, or `p=`).
+  def dmarc(domain, txt) do
+    candidates =
+      domain
+      |> String.split(".")
+      |> then(fn labels -> for n <- length(labels)..2//-1, do: Enum.take(labels, -n) end)
+      |> Enum.map(&Enum.join(&1, "."))
+
+    if Enum.any?(candidates, fn name ->
+         Enum.any?(txt.("_dmarc." <> name), &String.starts_with?(&1, "v=DMARC1"))
+       end),
+       do: :ok,
+       else: {:error, "no DMARC record"}
   end
 
   defp dkim_checks(config, domain) do
@@ -412,6 +419,7 @@ defmodule Datumo.Mail do
   end
 
   defp default_dkim(Swoosh.Adapters.Resend), do: ["resend"]
+  defp default_dkim(Swoosh.Adapters.Lettermint), do: ["lm1", "lm2"]
   defp default_dkim(_), do: []
 
   @hosts %{

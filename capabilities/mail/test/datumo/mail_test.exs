@@ -140,4 +140,16 @@ defmodule Datumo.MailTest do
       assert {_, [_sent]} = Datumo.Mail.Test.run(automation, store)
     end
   end
+
+  test "DMARC: the sender domain's record, or its parent's, as receivers read it" do
+    records = %{
+      "_dmarc.example.com" => ["v=DMARC1; p=none"],
+      "_dmarc.own.example.com" => ["v=DMARC1; p=reject"]
+    }
+
+    txt = &Map.get(records, &1, [])
+    assert Datumo.Mail.dmarc("notify.example.com", txt) == :ok
+    assert Datumo.Mail.dmarc("own.example.com", txt) == :ok
+    assert Datumo.Mail.dmarc("notify.other.org", txt) == {:error, "no DMARC record"}
+  end
 end
