@@ -1,3 +1,5 @@
 # <%= @stamp %>
-# The deploy user may run this app's activate script, nothing else.
-deploy ALL=(root) NOPASSWD: <%= @base %>/bin/activate *
+# The deploy user may run this app's activate script, nothing else. No
+# argument list: any arguments (activate checks them). A trailing `*` would
+# mean the same to sudo, but sudo-rs (Ubuntu 25.10 and later) refuses it.
+deploy ALL=(root) NOPASSWD: <%= @base %>/bin/activate

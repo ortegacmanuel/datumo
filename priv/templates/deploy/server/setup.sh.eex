@@ -137,6 +137,12 @@ visudo -cqf "$sudoers" || die "the sudoers rule doesn't check"
 install -o root -g root -m 0440 "$sudoers" "/etc/sudoers.d/datumo-$APP"
 rm -f "$sudoers"
 
+# The deploy user can reach activate through this machine's sudo (sudo or
+# sudo-rs, whose rules differ).
+if ! (cd / && runuser -u deploy -- sudo -n "$BASE/bin/activate" --list >/dev/null 2>&1); then
+  die "the deploy user can't run $BASE/bin/activate with sudo -n: check /etc/sudoers.d/datumo-$APP"
+fi
+
 systemctl daemon-reload
 systemctl enable --quiet "$APP.service"
 if grep -q '^RESTIC_REPOSITORY=.\+' "$BASE/backup.env"; then

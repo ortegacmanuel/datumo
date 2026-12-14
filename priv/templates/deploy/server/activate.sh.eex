@@ -106,6 +106,15 @@ chown -R root:"$APP" "$dir"
 chmod -R g+rX,o-rwx "$dir"
 rm -f "$tarball"
 
+# A server's first deploy starts from the lock the release carries (the one
+# in git), so the events keep the dates they were first frozen.
+if [ ! -f "$lock" ]; then
+  carried=$(ls "$dir"/lib/"$APP"-*/priv/datumo/events.lock.json 2>/dev/null | head -1 || true)
+  if [ -n "$carried" ]; then
+    install -o "$APP" -g "$APP" -m 0600 "$carried" "$lock"
+  fi
+fi
+
 echo "==> deployed events: did any change?"
 if ! as_app "$dir/bin/$APP" eval "Datumo.Release.freeze_check(:$APP, against: \"$lock\")"; then
   rm -rf "$dir"

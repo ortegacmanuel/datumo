@@ -31,7 +31,8 @@ defmodule Datumo.DeployTest do
       assert script =~ "DOMAIN=shop.example.com"
       assert script =~ ~s(CI_KEY='ssh-ed25519 AAAA ci')
       assert script =~ "ExecStartPre=/opt/shop/current/bin/shop eval"
-      assert script =~ "deploy ALL=(root) NOPASSWD: /opt/shop/bin/activate *"
+      assert script =~ "deploy ALL=(root) NOPASSWD: /opt/shop/bin/activate\n"
+      assert script =~ ~s(runuser -u deploy -- sudo -n "$BASE/bin/activate" --list)
       assert script =~ "proxy_set_header Upgrade $http_upgrade;"
       assert script =~ "reverse_proxy 127.0.0.1:__PORT__"
       assert script =~ "PERSONAL=#{if personal, do: "yes", else: "no"}"

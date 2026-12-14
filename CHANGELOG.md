@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.52 (2026-12-14)
+
+Fixes from the first real deploy (Ubuntu 25.10, nginx, certbot).
+
+- The deploy user's sudo rule has no argument pattern (`activate`, not
+  `activate *`): sudo-rs, Ubuntu's sudo from 25.10, refused every call with
+  the trailing `*`. Setup now checks, as the deploy user, that
+  `sudo -n bin/activate --list` works, and stops if it doesn't.
+- A server's first deploy starts from the events lock the release carries
+  (`priv/datumo/events.lock.json`), so events keep the dates they were
+  first frozen; before, the server froze them all again with that day's
+  date.
+
+To pick these up on a server prepared with 0.7.51, update Datumo and run
+`mix datumo.deploy.setup` again.
+
 ## 0.7.51 (2026-12-13)
 
 The deploy recipe, end to end: an app made with `mix datumo.new` goes to a
