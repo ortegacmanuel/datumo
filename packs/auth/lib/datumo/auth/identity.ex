@@ -65,18 +65,47 @@ defmodule Datumo.Auth.Identity do
 
   def from_session(token, model) do
     case model.read("datumo.auth/Session", %{token: token}, :system) do
-      %{valid: true, account_id: id} -> actor(model, id, nil)
+      %{valid: true} = session -> session_actor(model, session)
       _ -> nil
     end
   end
 
-  @doc "The actor of an API key's token, or `nil` when no valid key has it."
+  @doc """
+  The actor of a valid session (what "Session" reads), or `nil` when its
+  account can't act any more: erased, not active, or its sessions revoked
+  since this one opened ("Revoke sessions", a password changed or reset).
+  """
+  def session_actor(model \\ model(), %{account_id: id, opened_at: opened_at}) do
+    account = account(model, id)
+
+    if usable?(account) and
+         (account[:revoked_before] == nil or
+            not Datumo.Auth.AccountEvents.before?(opened_at, account.revoked_before)),
+       do: %{account_id: id, roles: account.roles, key_id: nil}
+  end
+
+  @doc """
+  The actor of an API key's token, or `nil` when no valid key has it, or
+  its account can't act any more (erased, not active).
+  """
   def from_key(token, model \\ model()) do
-    case model.read("datumo.auth/Key caller", %{token: token}, :system) do
-      %{valid: true} = key -> actor(model, key.account_id, key.key_id)
+    with %{valid: true} = key <- model.read("datumo.auth/Key caller", %{token: token}, :system),
+         account <- account(model, key.account_id),
+         true <- usable?(account) do
+      %{account_id: key.account_id, roles: account.roles, key_id: key.key_id}
+    else
       _ -> nil
     end
   end
+
+  defp account(model, id), do: model.read("datumo.auth/Account", %{account_id: id}, :system)
+
+  # An account that exists, is active (or from before version 2) and still
+  # has its email: an erased one reads it as forgotten.
+  defp usable?(%{email: email} = account) when is_binary(email) and email != "",
+    do: Map.get(account, :status) in [nil, "active"]
+
+  defp usable?(_account), do: false
 
   @doc "The actor of an account (its roles read now)."
   def actor(model \\ model(), account_id, key_id) do

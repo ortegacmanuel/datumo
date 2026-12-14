@@ -46,10 +46,16 @@ if Code.ensure_loaded?(Plug.Conn) do
 
         token ->
           case model.read("datumo.auth/Session", %{token: token}, :system) do
-            %{valid: true, account_id: id, renewable: renewable} ->
-              conn
-              |> renew(model, token, renewable)
-              |> assign(:datumo_auth, Identity.actor(model, id, nil))
+            %{valid: true, renewable: renewable} = session ->
+              case Identity.session_actor(model, session) do
+                nil ->
+                  drop_token(conn)
+
+                actor ->
+                  conn
+                  |> renew(model, token, renewable)
+                  |> assign(:datumo_auth, actor)
+              end
 
             _ ->
               drop_token(conn)
@@ -112,6 +118,49 @@ if Code.ensure_loaded?(Plug.Conn) do
       |> drop_token()
       |> renew_id()
       |> assign(:datumo_auth, nil)
+    end
+
+    @doc """
+    Signs out everywhere (model version 2): every session of the caller's
+    account ends, and this request's device goes on with a new one (a new
+    token in the cookie). `{:ok, conn}` or `{:error, reason}`.
+    """
+    def sign_out_everywhere(conn, opts \\ []) do
+      model = Keyword.get(opts, :model) || Datumo.Pack.app_model(Datumo.Auth)
+      conn = fetch(conn)
+      actor = conn.assigns[:datumo_auth]
+      token = Token.new()
+
+      with {:ok, _} <-
+             model.execute("datumo.auth/Revoke sessions", %{token: token}, actor) do
+        {:ok, conn |> renew_id() |> put_token(token)}
+      end
+    end
+
+    @doc """
+    Changes the caller's password (model version 2), with their current
+    password, or within 20 minutes of signing in on this device: the other
+    sessions end, this device goes on with a new one. `{:ok, conn}`, or
+    `{:error, :reauthenticate}` (ask for the current password), or another
+    error.
+    """
+    def change_password(conn, current_password, new_password, opts \\ []) do
+      model = Keyword.get(opts, :model) || Datumo.Pack.app_model(Datumo.Auth)
+      conn = fetch(conn)
+      token = Token.new()
+
+      params = %{
+        current_password: current_password,
+        session_token: token(conn),
+        password: new_password,
+        token: token,
+        locale: opts[:locale]
+      }
+
+      with {:ok, _} <-
+             model.execute("datumo.auth/Change password", params, conn.assigns[:datumo_auth]) do
+        {:ok, conn |> renew_id() |> put_token(token)}
+      end
     end
 
     defp throttled(:ok), do: :ok
