@@ -144,7 +144,7 @@ if Code.ensure_loaded?(Plug) do
             json(conn, 200, %{events: Enum.map(events, &Datumo.Transport.event/1)})
 
           {:error, %Ecto.Changeset{} = cs} ->
-            json(conn, 422, %{errors: Datumo.Transport.errors(cs)})
+            json(conn, 422, %{errors: Datumo.Vocabulary.errors(opts.model, slice, cs)})
 
           {:error, reason} ->
             error(conn, reason, actor, words(opts, slice, reason))

@@ -1048,6 +1048,34 @@ defmodule Datumo.Model do
           )
 
       @doc """
+      Whether `actor` may call the slice `slice`, without running it.
+      See `Datumo.Entry.can?/4`.
+      """
+      def can?(slice, actor),
+        do: Datumo.Entry.can?(__datumo_model__(), unquote(identity), slice, actor)
+
+      @doc """
+      The changeset of the state change `slice`'s command from a form's
+      `params`, without its generated fields. See `Datumo.Entry.validate/3`.
+      """
+      def validate(slice, params), do: Datumo.Entry.validate(__datumo_model__(), slice, params)
+
+      @doc """
+      Tells the calling process `{:datumo_view_changed, view}` when the view
+      may have changed. See `Datumo.Entry.watch/6`.
+      """
+      def watch(view, actor, opts \\ []),
+        do:
+          Datumo.Entry.watch(
+            __datumo_model__(),
+            Datumo.Store.Personal.over(__MODULE__, unquote(Macro.escape(store))),
+            unquote(identity),
+            view,
+            actor,
+            opts
+          )
+
+      @doc """
       Who holds a `unique: true` personal value: `{:ok, subject}` or
       `:error`. See `Datumo.Store.Personal.lookup/3`.
       """

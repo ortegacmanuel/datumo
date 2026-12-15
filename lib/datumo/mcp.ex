@@ -184,7 +184,10 @@ defmodule Datumo.MCP do
         ok(%{"events" => Enum.map(events, &Datumo.Transport.event/1)})
 
       {:error, %Ecto.Changeset{} = cs} ->
-        refused(%{"error" => "invalid_params", "errors" => Datumo.Transport.errors(cs)})
+        refused(%{
+          "error" => "invalid_params",
+          "errors" => Datumo.Vocabulary.errors(model, slice, cs)
+        })
 
       {:error, reason} ->
         refused(%{

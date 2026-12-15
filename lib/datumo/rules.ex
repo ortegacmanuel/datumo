@@ -31,6 +31,7 @@ defmodule Datumo.Rules do
   | `:reference_model` | `Datumo.Rules.ReferenceModel` — the model in code (`Datumo.Model`) matches the reference model |
   | `:retired_slices` | `Datumo.Rules.RetiredSlices` — a retired slice's folder keeps only its events |
   | `:frozen_events` | `Datumo.Rules.FrozenEvents` — deployed events don't change (the events lock); it can't be pending or off |
+  | `:slice_titles` | `Datumo.Rules.SliceTitles` — every slice title the app's code calls (`Model.execute("…")`) is a live slice of the right kind |
   | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
 
   ## Options
@@ -73,6 +74,7 @@ defmodule Datumo.Rules do
     Datumo.Rules.ReferenceModel,
     Datumo.Rules.RetiredSlices,
     Datumo.Rules.FrozenEvents,
+    Datumo.Rules.SliceTitles,
     Datumo.Rules.RefusalMessages
   ]
 

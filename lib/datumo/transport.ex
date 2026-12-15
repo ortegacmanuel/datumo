@@ -62,11 +62,7 @@ defmodule Datumo.Transport do
   Whether `actor` may call `slice`, as the model's entry checks it: a
   `:public` slice, anyone; otherwise the identity module's `allowed?/2`.
   """
-  def allowed?(_identity, %Slice{access: :public}, _actor), do: true
-  def allowed?(_identity, %Slice{access: nil}, _actor), do: false
-  def allowed?(_identity, _slice, nil), do: false
-  def allowed?(nil, _slice, _actor), do: false
-  def allowed?(identity, %Slice{access: access}, actor), do: identity.allowed?(actor, access)
+  defdelegate allowed?(identity, slice, actor), to: Datumo.Entry
 
   @doc """
   A command's body as JSON Schema: its fields and their Ecto types, required

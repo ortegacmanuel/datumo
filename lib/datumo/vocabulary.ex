@@ -109,6 +109,35 @@ defmodule Datumo.Vocabulary do
       (slice != nil and kw(slice.refusals, reason) != nil)
   end
 
+  @doc """
+  A changeset's errors in the model's words, by field: `%{field =>
+  [message]}`. Each error's validation (`:required`, `:cast`, `:length`,
+  `:number`, `:inclusion`, …) is a reason like any other: the vocabulary's
+  `message :required, "…"` says it (with `%{count}`-style bindings filled
+  in), else Ecto's own words do.
+  """
+  def errors(model, slice, %Ecto.Changeset{} = changeset) do
+    {model, slice} = resolve(model, slice)
+
+    Ecto.Changeset.traverse_errors(changeset, fn {text, opts} ->
+      own = slice && kw(slice.refusals, opts[:validation])
+      app = kw(model.vocabulary.messages, opts[:validation])
+
+      (first([own, app], slice) || text)
+      |> fill(opts)
+    end)
+  end
+
+  defp fill(text, opts) do
+    Enum.reduce(opts, text, fn {key, value}, acc ->
+      String.replace(acc, "%{#{key}}", fn _ -> to_string(bound(value)) end)
+    end)
+  end
+
+  defp bound(value) when is_list(value), do: Enum.join(value, ", ")
+  defp bound({_, _} = value), do: inspect(value)
+  defp bound(value), do: value
+
   @doc "A name made readable: `:due_on` → `\"Due on\"`."
   def humanize(name) do
     name

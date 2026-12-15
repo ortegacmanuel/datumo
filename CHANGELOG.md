@@ -29,6 +29,19 @@ once in `model.ex`, the first of the core additions screens need.
   (`Datumo.Transport.view_schema/1`, `args_schema/1`).
 - `mix datumo.gen.state_view … --returns list --fields "…" --args "…"`, and
   `mix datumo.gen.shape "View" …` for a view that exists.
+- On the model, for screens: `can?(slice, actor)` (the entry point's
+  access check without running anything; `Datumo.Entry.allowed?/3` is now
+  the one check `execute`, `read` and the transports share),
+  `validate(slice, params)` (a form's changeset without the generated
+  fields or their errors, `action: :validate`) and `watch(view, actor)`
+  (the caller hears `{:datumo_view_changed, view}` after a burst of events
+  the view reads; it works through the personal-data store too).
+- `Datumo.Vocabulary.errors/3`: a changeset's errors in the model's words
+  (`message :required, "…"`, with `%{count}` bindings), else Ecto's. The
+  web API's 422 and MCP's `invalid_params` use it.
+- The `:slice_titles` rule: every literal slice title the app's code calls
+  (`Model.execute("…")`, `read`, `can?`, `validate`, `watch`) names a live
+  slice of the right kind (pending: files).
 
 ## 0.7.58 (2026-12-14)
 

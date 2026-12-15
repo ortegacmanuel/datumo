@@ -37,6 +37,25 @@ defmodule Datumo.Entry do
   `{:error, :store_unavailable}`; otherwise `read/6`
   returns the view itself, as `Datumo.StateView.read/3` does.
 
+  ## For screens (since 0.7.59)
+
+  Three calls a screen needs besides running a slice, also on the model:
+
+    * `can?/4` (`Library.Model.can?("Lend book", member)`): whether the actor
+      may call the slice, the same check `execute` and `read` make, without
+      running anything. It answers for the slice's `access`; whether this
+      actor may act on this record is still the decider's (or `visible?`'s)
+      to say.
+    * `validate/3` (`Library.Model.validate("Lend book", params)`): the
+      command's changeset from what a form holds so far, with the
+      `generated:` fields left out and their errors dropped, so a form can
+      show errors as the person types without minting ids or instants.
+      `{:ok, changeset}` (with `action: :validate`), or the slice's error.
+    * `watch/5` (`Library.Model.watch("Loans", member)`): the calling process
+      hears `{:datumo_view_changed, "Loans"}` after events the view reads are
+      appended (a burst of them gives one message), and reads again. It
+      checks the view's access first; it ends when the caller does.
+
   `:store` is a store, an MFA that returns one (`{Library.Application,
   :fact_db, []}`: the store may still be booting when the model compiles), or
   a function of arity 0.
@@ -122,6 +141,109 @@ defmodule Datumo.Entry do
     module.new(params, generated)
   end
 
+  @doc "Whether `actor` may call the slice named `name`. See the moduledoc."
+  def can?(%Datumo.Model{} = model, identity, name, actor) do
+    case Enum.find(Datumo.Model.slices(model), fn {_, s} -> s.name == name end) do
+      {_, %Slice{type: type} = slice} when type in [:state_change, :state_view] ->
+        allowed?(identity, slice, actor)
+
+      _ ->
+        false
+    end
+  end
+
+  @doc """
+  Whether `actor` may call `slice`: `:system` always; anyone a `:public`
+  slice; nobody one without `access`, or when the model names no identity;
+  otherwise the identity's `allowed?/2`. What `execute`, `read`, `can?` and
+  the transports all ask.
+  """
+  def allowed?(_identity, _slice, :system), do: true
+  def allowed?(_identity, %Slice{access: :public}, _actor), do: true
+  def allowed?(_identity, %Slice{access: nil}, _actor), do: false
+  def allowed?(nil, _slice, _actor), do: false
+
+  def allowed?(identity, %Slice{access: access}, actor),
+    do: identity.allowed?(actor, access) == true
+
+  @doc "A command's changeset from a form's params so far. See the moduledoc."
+  def validate(%Datumo.Model{} = model, name, params) do
+    with {:ok, slice} <- find(model, name, :state_change) do
+      module = slice.command.module
+      Code.ensure_loaded!(module)
+
+      generated =
+        if Datumo.Exported.exported?(module, :__datumo_generated__, 0),
+          do: module.__datumo_generated__(),
+          else: []
+
+      params =
+        Map.drop(params || %{}, generated ++ Enum.map(generated, &to_string/1))
+
+      changeset = module.changeset(params, %{})
+      errors = Enum.reject(changeset.errors, fn {field, _} -> field in generated end)
+
+      {:ok, %{changeset | errors: errors, valid?: errors == [], action: :validate}}
+    end
+  end
+
+  @doc "Tells the caller when the view `name` may have changed. See the moduledoc."
+  def watch(%Datumo.Model{} = model, store, identity, name, actor, opts \\ []) do
+    with {:ok, slice} <- find(model, name, :state_view),
+         :ok <- authorize(identity, slice, actor),
+         {:ok, store} <- resolve_store(store) do
+      caller = self()
+      ack = make_ref()
+      quiet = Keyword.get(opts, :quiet, 50)
+      query = Datumo.Query.types(Enum.map(slice.reads, &to_string/1))
+
+      {:ok, _pid} =
+        Task.start(fn ->
+          result =
+            try do
+              Datumo.Store.subscribe(store, query)
+            catch
+              :exit, reason -> {:error, reason}
+            end
+
+          send(caller, {ack, result})
+          if result == :ok, do: relay(caller, Process.monitor(caller), name, quiet)
+        end)
+
+      receive do
+        {^ack, :ok} ->
+          :ok
+
+        {^ack, {:error, reason}} ->
+          Logger.error("#{inspect(name)}: can't watch the store: #{inspect(reason)}")
+          {:error, :store_unavailable}
+      after
+        5_000 -> {:error, :store_unavailable}
+      end
+    end
+  end
+
+  # Waits for an event, then for `quiet` ms of no more, and says so once.
+  defp relay(caller, monitor, name, quiet) do
+    receive do
+      {:DOWN, ^monitor, _, _, _} ->
+        :ok
+
+      {:datumo_event, _record} ->
+        settle(quiet)
+        send(caller, {:datumo_view_changed, name})
+        relay(caller, monitor, name, quiet)
+    end
+  end
+
+  defp settle(quiet) do
+    receive do
+      {:datumo_event, _record} -> settle(quiet)
+    after
+      quiet -> :ok
+    end
+  end
+
   defp find(model, name, type) do
     case Enum.find(Datumo.Model.all_slices(model), fn {_, s} -> s.name == name end) do
       {_chapter, %Slice{type: ^type, status: :retired}} -> {:error, :retired_slice}
@@ -143,21 +265,28 @@ defmodule Datumo.Entry do
 
   defp warn_deprecated(slice), do: slice
 
-  defp authorize(_identity, _slice, :system), do: :ok
-  defp authorize(_identity, %Slice{access: :public}, _actor), do: :ok
+  defp authorize(identity, slice, actor) do
+    cond do
+      allowed?(identity, slice, actor) ->
+        :ok
 
-  defp authorize(_identity, %Slice{access: nil, name: name}, _actor) do
-    Logger.warning("#{inspect(name)} declares no `access`: it can't be called from outside")
-    {:error, :forbidden}
-  end
+      slice.access == nil ->
+        Logger.warning(
+          "#{inspect(slice.name)} declares no `access`: it can't be called from outside"
+        )
 
-  defp authorize(nil, %Slice{name: name}, _actor) do
-    Logger.warning("#{inspect(name)}: the model names no `identity:` to check its access")
-    {:error, :forbidden}
-  end
+        {:error, :forbidden}
 
-  defp authorize(identity, %Slice{access: access}, actor) do
-    if identity.allowed?(actor, access), do: :ok, else: {:error, :forbidden}
+      identity == nil ->
+        Logger.warning(
+          "#{inspect(slice.name)}: the model names no `identity:` to check its access"
+        )
+
+        {:error, :forbidden}
+
+      true ->
+        {:error, :forbidden}
+    end
   end
 
   @doc false

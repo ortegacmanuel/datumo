@@ -72,6 +72,12 @@ errors already carry the message. A new refusal in a scenario needs its
 words: `mix datumo.gen.words refusal "<slice>" <reason> "…"`, or `message`
 for words every slice shares.
 
+A screen asks the model, never re-implements it: `Model.can?/2` to show an
+action, `Model.validate/2` while a form is typed in, `Model.watch/2` to
+re-read a view when it changes (no polling timers), `Model.execute/3` and
+`Model.read/3` to act and read. A slice title in code must be a live slice
+(the `slice_titles` rule).
+
 A view says what it returns in the model (`returns:`, `fields:`, `args:`,
 written by `mix datumo.gen.shape`); its scenarios fail when the read model
 returns something else. Change the shape with the generator, not by
