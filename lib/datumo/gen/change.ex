@@ -686,6 +686,61 @@ defmodule Datumo.Gen.Change do
     |> errors()
   end
 
+  @doc """
+  Declares an actor (`Datumo.Model.Actor`): `{name, label, lanes, home}`,
+  `home` `nil` or `%{views: [title], actions: [title]}`. An actor with the
+  same name is replaced. Its home's slices must be served views and state
+  changes of the model.
+  """
+  def put_actor(ctx, {name, label, lanes, home}) do
+    served = Map.new(Model.slices(ctx.model), fn {_, s} -> {s.name, s} end)
+
+    problems =
+      for {titles, kind} <- [
+            {(home || %{})[:views] || [], :state_view},
+            {(home || %{})[:actions] || [], :state_change}
+          ],
+          title <- titles,
+          problem = home_problem(served[title], title, kind),
+          problem != nil,
+          do: problem
+
+    opts =
+      [
+        lanes != [] && "lanes: #{inspect(lanes)}",
+        home &&
+          "home: [" <>
+            Enum.join(
+              for(
+                {k, v} <- [views: home[:views] || [], actions: home[:actions] || []],
+                v != [],
+                do: "#{k}: #{inspect(v)}"
+              ),
+              ", "
+            ) <> "]"
+      ]
+      |> Enum.filter(& &1)
+
+    statement = Enum.join(["actor #{inspect(name)}", inspect(label) | opts], ", ")
+
+    if problems != [] do
+      {:error, problems}
+    else
+      with {:ok, model} <- Edit.put_actor(File.read!(ctx.model_file), statement, ctx.lwp) do
+        {:ok, [{:write, ctx.model_file, model}]}
+      end
+      |> errors()
+    end
+  end
+
+  defp home_problem(nil, title, _kind), do: "#{inspect(title)} isn't a slice of the model"
+
+  defp home_problem(%{type: type}, title, kind) when type != kind,
+    do: "#{inspect(title)} is a #{type}, not a #{kind}"
+
+  defp home_problem(%{access: nil}, title, _kind), do: "#{inspect(title)} has no `access`"
+  defp home_problem(_slice, _title, _kind), do: nil
+
   defp vocabulary(ctx, statement) do
     with {:ok, model} <- Edit.put_vocabulary(File.read!(ctx.model_file), statement, ctx.lwp) do
       {:ok, [{:write, ctx.model_file, model}]}

@@ -78,15 +78,33 @@ defmodule Datumo.LiveTest do
     @router Datumo.LiveTest.Router
 
     test "by default: the views needing nothing from the URL, the actions not about a row" do
-      assert Live.home(@router, Model, %{role: :clerk}) ==
-               %{views: ["Products", "Catalogue"], actions: ["Add product"]}
+      assert %{actor: :clerk, label: "Clerk", views: ["Products", "Catalogue"]} =
+               home = Live.home(@router, Model, %{role: :clerk})
 
-      assert Live.home(@router, Model, %{role: :manager}) ==
-               %{views: ["Stock", "Catalogue"], actions: []}
+      assert home.actions == ["Add product"]
+
+      assert %{actor: :manager, views: ["Stock", "Catalogue"], actions: []} =
+               Live.home(@router, Model, %{role: :manager})
     end
 
     test "nobody signed in finds the landing: the public slices" do
-      assert Live.home(@router, Model, nil) == %{views: ["Catalogue"], actions: []}
+      assert %{actor: :public, views: ["Catalogue"], actions: []} =
+               Live.home(@router, Model, nil)
+    end
+
+    test "several actors: the first's home, or the one asked for" do
+      both = %{roles: [:manager, :clerk]}
+      assert %{actor: :clerk, homes: [:clerk, :manager]} = Live.home(@router, Model, both)
+      assert %{actor: :manager} = Live.home(@router, Model, both, as: "manager")
+      assert %{actor: :clerk} = Live.home(@router, Model, both, as: "nobody")
+
+      assert [%{chapter: nil, pages: homes} | _] = Live.nav(@router, Model, both)
+
+      assert [
+               {{:home, :clerk}, "Clerk", "/?as=clerk"},
+               {{:home, :manager}, "Manager", "/?as=manager"}
+             ] =
+               Enum.map(homes, &{&1.title, &1.label, &1.path})
     end
 
     test "the pages the router has, the home's too" do

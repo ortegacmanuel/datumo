@@ -30,7 +30,7 @@ defmodule DatumoLive.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.59"},
+        do: {:datumo, "~> 0.7.61"},
         else: {:datumo, path: ".."}
       ),
       {:phoenix_live_view, "~> 1.1"},

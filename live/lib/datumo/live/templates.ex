@@ -528,13 +528,14 @@ defmodule Datumo.Live.Templates do
       choices its rows open) and what it may start (the header's buttons).
       Nobody signed in: the app's landing (the `:public` slices).
 
-      What's on it is the model's default (`Datumo.Live.home/3`); say your
-      own per actor in `home/2`:
+      Who it's for and what's on it are the model's: its `actors`, each
+      one's `home:` or the default (`Datumo.Live.home/4`). To choose here
+      instead, `home/2`:
 
-          def home(%{role: :admin}, _default),
-            do: %{views: ["…"], actions: ["…"]}
+          def home(_actor, %{actor: :admin} = menu),
+            do: %{menu | views: ["…"], actions: ["…"]}
 
-          def home(_actor, default), do: default
+          def home(_actor, menu), do: menu
       """
       use #{web}, :live_view
       use Datumo.Live.Home, model: #{inspect(model)}

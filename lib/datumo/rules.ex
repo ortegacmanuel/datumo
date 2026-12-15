@@ -33,6 +33,7 @@ defmodule Datumo.Rules do
   | `:frozen_events` | `Datumo.Rules.FrozenEvents` — deployed events don't change (the events lock); it can't be pending or off |
   | `:slice_titles` | `Datumo.Rules.SliceTitles` — every slice title the app's code calls (`Model.execute("…")`) is a live slice of the right kind |
   | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
+  | `:actors` | `Datumo.Rules.Actors` — every slice's `access` is a declared actor, and every actor some slice's, once the model declares actors |
 
   ## Options
 
@@ -75,7 +76,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.RetiredSlices,
     Datumo.Rules.FrozenEvents,
     Datumo.Rules.SliceTitles,
-    Datumo.Rules.RefusalMessages
+    Datumo.Rules.RefusalMessages,
+    Datumo.Rules.Actors
   ]
 
   # A rule no app can set aside: a deployed event never changes.

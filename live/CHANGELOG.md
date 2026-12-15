@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+  * The home is the model's (Datumo 0.7.61, now required): who it's for and
+    what it holds come from `Model.menu/2`, the model's `actors` and each
+    one's `home:` (or the default). `Datumo.Live.home/4` returns the menu
+    with only the slices the router has pages for; a home page's `home/2`
+    gets that menu and may still choose.
+  * Someone who is several actors lands on the first one's home; the
+    navigation links each (`/?as=admin`, named for the actor), and an action
+    chosen there comes back to that home. The home's header names the actor.
+
 ## 0.1.1 (2026-12-15)
 
   * A home, where each actor starts and comes back to after a choice

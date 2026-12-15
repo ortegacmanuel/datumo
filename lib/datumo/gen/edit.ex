@@ -672,7 +672,18 @@ defmodule Datumo.Gen.Edit do
   (`label :due_on`) when there is one. A model without a vocabulary gets the
   block before its first chapter.
   """
-  def put_vocabulary(source, statement, lwp \\ []) do
+  def put_vocabulary(source, statement, lwp \\ []),
+    do: put_in_block(source, :vocabulary, statement, lwp)
+
+  @doc """
+  The model with `statement` (an `actor`, as source) in its `actors` block,
+  in place of the one with the same name when there is one. A model without
+  actors gets the block before its first chapter (after its vocabulary).
+  """
+  def put_actor(source, statement, lwp \\ []),
+    do: put_in_block(source, :actors, statement, lwp)
+
+  defp put_in_block(source, block_word, statement, lwp) do
     node = quoted(statement)
     {word, _, [name | _]} = node
     same = fn s -> match?({^word, _, [_ | _]}, s) and lit(hd(elem(s, 2))) == lit(name) end
@@ -683,7 +694,7 @@ defmodule Datumo.Gen.Edit do
         update_model(ast, fn list ->
           {list, found} =
             Enum.map_reduce(list, false, fn
-              {:vocabulary, meta, [opts]} = s, false ->
+              {^block_word, meta, [opts]} = s, false ->
                 case do_body(opts) do
                   {:ok, key, body} ->
                     body = statements(body)
@@ -694,7 +705,7 @@ defmodule Datumo.Gen.Edit do
                         i -> List.replace_at(body, i, node)
                       end
 
-                    {{:vocabulary, meta, [[{key, block(body)}]]}, true}
+                    {{block_word, meta, [[{key, block(body)}]]}, true}
 
                   :error ->
                     {s, false}
@@ -708,7 +719,7 @@ defmodule Datumo.Gen.Edit do
             {:ok, list}
           else
             at = Enum.find_index(list, &match?({:chapter, _, _}, &1)) || length(list)
-            {:ok, List.insert_at(list, at, quoted("vocabulary do\n#{statement}\nend"))}
+            {:ok, List.insert_at(list, at, quoted("#{block_word} do\n#{statement}\nend"))}
           end
         end)
       end,

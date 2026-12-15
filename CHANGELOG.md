@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.61 (unreleased)
+
+  * Actors in the model: `actors do actor :student, "Student", lanes: […],
+    home: [views: […], actions: […]] end` names who each `access` is, in a
+    person's words, with the board's lanes it stands for and, optionally,
+    what its home shows. `Model.actors/0`; `Datumo.Model.Actor`. In the
+    model's JSON (`to_map/1`) as `actors`.
+  * `Model.menu(actor, as: …)` (`Datumo.Menu`): what an actor finds on its
+    home, headless. The actor is matched as the first declared actor it is
+    (the identity's `allowed?/2`), with its other homes listed; nobody gets
+    the `:public` home. The home is the model's `home:`, or the default: the
+    actor's views that need nothing from the caller (or that `scope/1` fills)
+    and its state changes about no one thing (no id field to fill), only
+    those it may call.
+  * `mix datumo.gen.actor NAME "Words" [--lane …] [--home-view …]
+    [--home-action …]` writes an actor in the `actors` block.
+  * The `:actors` rule: once the model declares actors, every slice's
+    `access` is one of them, and each of them some slice's.
+
 ## 0.7.60 (2026-12-15)
 
 - `mix datumo.dev` (the app's `mix dev`): the app as a named node and the

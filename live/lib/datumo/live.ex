@@ -266,43 +266,30 @@ defmodule Datumo.Live do
   ## A home
 
   @doc """
-  What an actor finds on its home by default (`Datumo.Live.Home`): the
-  views it may read whose page needs nothing from the URL (no `args:` in
-  the model and no `args/1`, or a `scope/1` that fills them from the
-  actor), and the state changes it may call that aren't about a row (no
-  `*_id` field to fill: "Open course", not "Enroll student"). Only slices
-  with a page in `router`. `%{views: [title], actions: [title]}`.
+  What `actor` finds on its home (`Datumo.Live.Home`): the model's menu
+  (`Model.menu/2`, `Datumo.Menu`), only the slices `router` has a page for.
+  `%{actor:, label:, views: [title], actions: [title], homes: [actor]}`;
+  `opts`: `as:` one of the actor's homes (an atom or its name).
 
-  It's a default, never the rule: a home page says its own with `home/2`.
-  An actor with no `access` to anything but `:public` slices (nobody
-  signed in) finds the app's public landing.
+  The model says who the actor is and what its home holds (its `actors`,
+  each one's `home:` or the default: the views it may read that need
+  nothing from the URL, the state changes it may start that aren't about a
+  row). A home page can still choose with `home/2`. Nobody signed in finds
+  the `:public` home, the app's landing.
   """
-  def home(router, model, actor) do
+  def home(router, model, actor, opts \\ []) do
     pages = pages(router, model)
-
-    callable =
-      for {_, s} <- served(model),
-          Map.has_key?(pages, s.name),
-          model.can?(s.name, actor),
-          do: s
-
-    %{
-      views: for(%Slice{type: :state_view} = s <- callable, home_view?(s), do: s.name),
-      actions:
-        for(
-          %Slice{type: :state_change} = s <- callable,
-          not Enum.any?(fields(model, s.name), &id?(&1.name)),
-          do: s.name
-        )
-    }
+    menu = model.menu(actor, as: as(opts[:as], model))
+    paged = &Map.has_key?(pages, &1)
+    %{menu | views: Enum.filter(menu.views, paged), actions: Enum.filter(menu.actions, paged)}
   end
 
-  defp home_view?(%Slice{read_model: %{module: module, args: args}}) do
-    Code.ensure_loaded(module)
+  # One of the model's actors, by atom or name; nil for anything else.
+  defp as(nil, _model), do: nil
+  defp as(name, model) when is_atom(name), do: as(to_string(name), model)
 
-    function_exported?(module, :scope, 1) or
-      (args in [nil, []] and not function_exported?(module, :args, 1))
-  end
+  defp as(name, model) when is_binary(name),
+    do: Enum.find_value(model.actors(), &(to_string(&1.name) == name && &1.name))
 
   @doc """
   The pages `router` has for the model's slices: `%{title => path}`, and
@@ -318,7 +305,8 @@ defmodule Datumo.Live do
   end
 
   @doc """
-  The navigation for `actor`: the model's chapters in order, each with the
+  The navigation for `actor`: its home (one per actor it is, when it's
+  several), then the model's chapters in order, each with the
   pages the router has for its slices that the actor may call. A page is a
   route to a LiveView that uses `Datumo.Live.Page`; a slice without a page,
   or one the actor can't call, isn't shown.
@@ -334,12 +322,7 @@ defmodule Datumo.Live do
           []
 
         path ->
-          [
-            %{
-              chapter: nil,
-              pages: [%{title: :home, label: home_label(model), path: path, kind: :home}]
-            }
-          ]
+          [%{chapter: nil, pages: home_entries(model, actor, path)}]
       end
 
     home ++
@@ -356,6 +339,25 @@ defmodule Datumo.Live do
           entries != [] do
         %{chapter: chapter_label(model, chapter.name), pages: entries}
       end
+  end
+
+  # The home, or one per actor the actor is: `/?as=admin`, named for it.
+  defp home_entries(model, actor, path) do
+    case model.menu(actor).homes do
+      [_, _ | _] = homes ->
+        labels = Map.new(model.actors(), &{&1.name, &1.label})
+
+        for name <- homes,
+            do: %{
+              title: {:home, name},
+              label: labels[name],
+              path: path <> "?" <> URI.encode_query(as: name),
+              kind: :home
+            }
+
+      _ ->
+        [%{title: :home, label: home_label(model), path: path, kind: :home}]
+    end
   end
 
   @doc "What the home is called: the model's `message :home`, else \"Home\"."

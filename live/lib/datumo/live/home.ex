@@ -8,6 +8,10 @@ defmodule Datumo.Live.Home do
       use CoursesWeb, :live_view
       use Datumo.Live.Home, model: Courses.Model
 
+  Who it's for is the model's (`Model.menu/2`): the first of its `actors`
+  the person is, or the one `?as=admin` names when they're several (the
+  navigation links each); nobody signed in, the `:public` home.
+
   `@datumo.sections` are its views, each read for the actor and kept up to
   date (`Model.watch`), each with the actions its rows lead to (back here
   after); `@datumo.actions` the state changes that aren't about a row
@@ -16,14 +20,14 @@ defmodule Datumo.Live.Home do
 
   ## What's on it
 
-  By default, `Datumo.Live.home/3`. A home says its own with `home/2`, a
-  leaf: given the actor and the default, the views and actions to show, in
-  order:
+  The model's: an actor's `home:` in its `actors` block, or the default
+  (`Datumo.Live.home/4`). A home page may still choose with `home/2`, given
+  the actor and the model's menu (`menu.actor` is who it's for):
 
-      def home(%{role: :admin}, _default),
-        do: %{views: ["Courses at a glance"], actions: ["Open course"]}
+      def home(_actor, %{actor: :admin} = menu),
+        do: %{menu | views: ["Courses at a glance"]}
 
-      def home(_actor, default), do: default
+      def home(_actor, menu), do: menu
 
   What it names still has to be a page the actor may use (`can?`): the
   model decides access, the home only chooses.
@@ -63,12 +67,13 @@ defmodule Datumo.Live.Home do
   alias Datumo.Live.Page
 
   @doc false
-  def mount(page, _params, _session, socket) do
+  def mount(page, params, _session, socket) do
     %{model: model} = page.__datumo_live__()
     actor = socket.assigns[:actor]
     router = socket.router
     pages = Live.pages(router, model)
-    chosen = page.home(actor, Live.home(router, model, actor))
+    menu = Live.home(router, model, actor, as: params["as"])
+    chosen = page.home(actor, menu)
 
     usable = fn title -> Map.has_key?(pages, title) and model.can?(title, actor) end
     views = chosen |> Map.get(:views, []) |> Enum.filter(usable)
@@ -93,10 +98,11 @@ defmodule Datumo.Live.Home do
 
     datumo = %{
       model: model,
-      title: :home,
+      title: if(length(menu.homes) > 1, do: {:home, menu.actor}, else: :home),
       label: Live.home_label(model),
       kind: :home,
-      chapter: nil,
+      chapter: menu.label,
+      actor: menu.actor,
       nav: Live.nav(router, model, actor),
       allowed?: true,
       forbidden: nil,
@@ -120,7 +126,8 @@ defmodule Datumo.Live.Home do
 
   @doc false
   def handle_params(_page, _params, uri, socket) do
-    %URI{path: path} = URI.parse(uri)
+    %URI{path: path, query: query} = URI.parse(uri)
+    path = if query, do: path <> "?" <> query, else: path
     datumo = %{socket.assigns.datumo | here: path}
 
     datumo = %{

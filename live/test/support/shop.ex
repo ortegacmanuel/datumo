@@ -54,6 +54,7 @@ end
 defmodule Datumo.LiveTest.Identity do
   @behaviour Datumo.Identity
   @impl true
+  def allowed?(%{roles: roles}, access), do: access in roles
   def allowed?(%{role: role}, access), do: role == access
   def allowed?(_, _), do: false
   @impl true
@@ -71,6 +72,12 @@ defmodule Datumo.LiveTest.Model do
     label(:product_id, "Product")
     label(:size, "Size", values: [small: "S", large: "L"])
     message(:yes, "Sí")
+  end
+
+  actors do
+    actor(:clerk, "Clerk")
+    actor(:manager, "Manager")
+    actor(:public, "Visitor")
   end
 
   chapter "Orders" do

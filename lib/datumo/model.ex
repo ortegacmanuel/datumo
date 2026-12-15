@@ -141,6 +141,27 @@ defmodule Datumo.Model do
   declares a vocabulary, the `:refusal_messages` rule (`Datumo.Rules`) holds
   that every reason a scenario expects has its words.
 
+  ## Actors
+
+  Who uses the system (since 0.7.61): each `access` the slices name is
+  someone, and the model can say who, in the words a person reads, and what
+  their home shows.
+
+      actors do
+        actor :member, "Member", lanes: ["Member"]
+        actor :librarian, "Librarian", home: [views: ["Loans due"], actions: ["Add book"]]
+        actor :public, "Visitor"
+      end
+
+  `lanes:` records the board's lanes the actor stands for. `home:` (slice
+  titles) says what its home shows; without it the home is the default:
+  `Model.menu(actor)` (`Datumo.Menu`) gives what an actor finds there, the
+  actor it is matched as (the first declared that the identity's
+  `allowed?/2` says it is), and its other homes. `:public` is nobody signed
+  in; `:system` can't be declared. `Model.actors/0` lists them. Once the
+  model declares actors, the `:actors` rule (`Datumo.Rules`) holds that every
+  slice's `access` is one of them, and each of them some slice's.
+
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
 
@@ -160,7 +181,8 @@ defmodule Datumo.Model do
             purposes: [],
             packs: [],
             personal_adopted: [],
-            vocabulary: %Datumo.Model.Vocabulary{}
+            vocabulary: %Datumo.Model.Vocabulary{},
+            actors: []
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -170,7 +192,8 @@ defmodule Datumo.Model do
           purposes: [Datumo.Model.Purpose.t()],
           packs: [Datumo.Pack.Use.t()],
           personal_adopted: [%{type: String.t(), on: Date.t(), fields: [atom()] | nil}],
-          vocabulary: Datumo.Model.Vocabulary.t()
+          vocabulary: Datumo.Model.Vocabulary.t(),
+          actors: [Datumo.Model.Actor.t()]
         }
 
   defmodule Purpose do
@@ -389,6 +412,9 @@ defmodule Datumo.Model do
     label: 3,
     message: 2,
     refusals: 1,
+    actors: 1,
+    actor: 2,
+    actor: 3,
     # Datumo.Model.Scenarios
     scenario: 2,
     scenario: 3,
@@ -496,7 +522,10 @@ defmodule Datumo.Model do
           label: 2,
           label: 3,
           message: 2,
-          refusals: 1
+          refusals: 1,
+          actors: 1,
+          actor: 2,
+          actor: 3
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
@@ -510,7 +539,9 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_packs, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_adopted, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_vocabulary, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_actors, accumulate: true)
       @datumo_in_vocabulary false
+      @datumo_in_actors false
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -932,6 +963,36 @@ defmodule Datumo.Model do
   """
   defmacro refusals(messages), do: put(:refusals, messages)
 
+  @doc """
+  Who uses the system (since 0.7.61), outside any chapter: an `actor` for
+  each `access` the slices name. See «Actors» above and
+  `Datumo.Model.Actor`.
+  """
+  defmacro actors(do: block) do
+    quote do
+      if @datumo_chapter, do: raise(ArgumentError, "actors inside a chapter")
+      if @datumo_in_actors, do: raise(ArgumentError, "actors inside actors")
+
+      @datumo_in_actors true
+      unquote(block)
+      @datumo_in_actors false
+    end
+  end
+
+  @doc """
+  An actor, inside `actors`: `actor :student, "Student"`, with the board's
+  `lanes:` it stands for and, when the model says it, its `home:`
+  (`[views: [...], actions: [...]]`, slice titles).
+  """
+  defmacro actor(name, label, opts \\ []) do
+    quote do
+      unless @datumo_in_actors,
+        do: raise(ArgumentError, "actor #{inspect(unquote(name))} outside `actors`")
+
+      @datumo_actors {unquote(name), unquote(label), unquote(opts)}
+    end
+  end
+
   defp element(module, opts) do
     quote do: {:element, unquote(module), unquote(opts)}
   end
@@ -963,9 +1024,11 @@ defmodule Datumo.Model do
     packs = env.module |> Module.get_attribute(:datumo_packs) |> Enum.reverse()
     adopted = env.module |> Module.get_attribute(:datumo_adopted) |> Enum.reverse()
     vocabulary = env.module |> Module.get_attribute(:datumo_vocabulary) |> Enum.reverse()
+    actors = env.module |> Module.get_attribute(:datumo_actors) |> Enum.reverse()
 
     {model, problems} =
       build(name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary)
+      |> with_actors(actors)
 
     # A module the compiler calls `:unavailable` is in this build but couldn't
     # finish compiling: its file has the real error. Raising here would stop
@@ -996,7 +1059,8 @@ defmodule Datumo.Model do
               module,
               unquote(
                 Macro.escape(
-                  {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary}
+                  {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary,
+                   actors}
                 )
               ),
               unquote(stuck)
@@ -1053,6 +1117,16 @@ defmodule Datumo.Model do
       """
       def can?(slice, actor),
         do: Datumo.Entry.can?(__datumo_model__(), unquote(identity), slice, actor)
+
+      @doc "The actors the model declares, in order. See `Datumo.Model.Actor`."
+      def actors, do: __datumo_model__().actors
+
+      @doc """
+      What `actor` finds on its home: the views it reads and the state
+      changes it may start. See `Datumo.Menu.menu/4`.
+      """
+      def menu(actor, opts \\ []),
+        do: Datumo.Menu.menu(__datumo_model__(), unquote(identity), actor, opts)
 
       @doc """
       The changeset of the state change `slice`'s command from a form's
@@ -1116,11 +1190,12 @@ defmodule Datumo.Model do
   # compile: a cycle), the model is checked now, against the same declarations.
   def __late_check__(
         module,
-        {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary},
+        {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary, actors},
         stuck
       ) do
     {model, problems} =
       build(name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary)
+      |> with_actors(actors)
 
     problems =
       if problems == [] and model != module.__datumo_model__(),
@@ -1135,6 +1210,12 @@ defmodule Datumo.Model do
     end
 
     :ok
+  end
+
+  # The model with its declared actors, and their problems.
+  defp with_actors({model, problems}, entries) do
+    {actors, found} = Datumo.Model.Actor.build(entries, slices(model))
+    {%{model | actors: actors}, problems ++ found}
   end
 
   def build(
@@ -2615,6 +2696,27 @@ defmodule Datumo.Model do
       )
     )
     |> put_some("vocabulary", vocabulary_to_map(model.vocabulary))
+    |> put_some("actors", Enum.map(model.actors, &actor_to_map/1))
+  end
+
+  defp actor_to_map(a) do
+    %{"name" => to_string(a.name), "label" => a.label}
+    |> put_some("lanes", a.lanes)
+    |> put_some(
+      "home",
+      a.home && %{"views" => a.home.views, "actions" => a.home.actions}
+    )
+  end
+
+  defp actor_from_map(a) do
+    known!(a, ~w(name label lanes home), "an actor")
+
+    %Datumo.Model.Actor{
+      name: String.to_atom(a["name"]),
+      label: a["label"],
+      lanes: a["lanes"] || [],
+      home: a["home"] && %{views: a["home"]["views"] || [], actions: a["home"]["actions"] || []}
+    }
   end
 
   defp vocabulary_to_map(%Datumo.Model.Vocabulary{labels: [], values: [], messages: []}),
@@ -2800,7 +2902,7 @@ defmodule Datumo.Model do
   def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
     known!(
       map,
-      ~w(datumo_model name produced_elsewhere retired chapters purposes packs personal_adopted vocabulary),
+      ~w(datumo_model name produced_elsewhere retired chapters purposes packs personal_adopted vocabulary actors),
       "the model"
     )
 
@@ -2824,6 +2926,7 @@ defmodule Datumo.Model do
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
       vocabulary: vocabulary_from_map(map["vocabulary"]),
+      actors: Enum.map(map["actors"] || [], &actor_from_map/1),
       packs:
         for p <- map["packs"] || [] do
           known!(p, ~w(name module version hooks except retired), "a pack")
