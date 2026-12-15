@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.61 (unreleased)
+## 0.7.61 (2026-12-15)
 
   * Actors in the model: `actors do actor :student, "Student", lanes: […],
     home: [views: […], actions: […]] end` names who each `access` is, in a

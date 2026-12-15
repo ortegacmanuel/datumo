@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-15)
 
   * The home is the model's (Datumo 0.7.61, now required): who it's for and
     what it holds come from `Model.menu/2`, the model's `actors` and each
