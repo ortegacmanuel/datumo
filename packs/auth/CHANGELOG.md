@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-15)
 
 Model version 2, for Datumo 0.7.58 and `datumo_mail` 0.1. An app on version
 1 changes nothing.
