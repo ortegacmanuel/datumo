@@ -15,6 +15,14 @@ defmodule Datumo.LiveTest.PlaceOrder do
   def generated(_actor), do: %{order_id: "o1"}
 end
 
+defmodule Datumo.LiveTest.AddProduct do
+  use Datumo.Command
+
+  embedded_schema do
+    field(:name, :string)
+  end
+end
+
 defmodule Datumo.LiveTest.Decider do
   use Datumo.StateChange
 
@@ -82,10 +90,62 @@ defmodule Datumo.LiveTest.Model do
       access :clerk
     end
 
+    state_change "Add product" do
+      command LiveTest.AddProduct
+      decider LiveTest.Decider
+      produces LiveTest.OrderPlaced
+      access :clerk
+    end
+
     state_view "Stock" do
       read_model LiveTest.Products
       reads [LiveTest.OrderPlaced]
       access :manager
     end
+
+    state_view "Catalogue" do
+      read_model LiveTest.Products
+      reads [LiveTest.OrderPlaced]
+      access :public
+    end
+  end
+end
+
+# The app's side: a page per slice, a home, and their routes.
+for {module, title} <- [
+      {Datumo.LiveTest.Pages.PlaceOrder, "Place order"},
+      {Datumo.LiveTest.Pages.Products, "Products"},
+      {Datumo.LiveTest.Pages.AddProduct, "Add product"},
+      {Datumo.LiveTest.Pages.Stock, "Stock"},
+      {Datumo.LiveTest.Pages.Catalogue, "Catalogue"}
+    ] do
+  defmodule module do
+    use Phoenix.LiveView
+    use Datumo.Live.Page, model: Datumo.LiveTest.Model, slice: title
+
+    @impl true
+    def render(assigns), do: ~H"<p>{@datumo.label}</p>"
+  end
+end
+
+defmodule Datumo.LiveTest.Pages.Home do
+  use Phoenix.LiveView
+  use Datumo.Live.Home, model: Datumo.LiveTest.Model
+
+  @impl true
+  def render(assigns), do: ~H"<p>{@datumo.label}</p>"
+end
+
+defmodule Datumo.LiveTest.Router do
+  use Phoenix.Router
+  import Phoenix.LiveView.Router
+
+  scope "/", Datumo.LiveTest.Pages do
+    live("/", Home)
+    live("/place-order", PlaceOrder)
+    live("/products", Products)
+    live("/add-product", AddProduct)
+    live("/stock", Stock)
+    live("/catalogue", Catalogue)
   end
 end

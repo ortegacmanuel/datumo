@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+  * A home, where each actor starts and comes back to after a choice
+    (`Datumo.Live.Home`, `mix datumo.live.gen.page --home`, at `/`): the views
+    it may read that need nothing from the URL (or that `scope/1` fills from
+    the actor), each kept up to date with the choices its rows open, and the
+    state changes it may start that aren't about a row. Nobody signed in
+    finds the app's landing, its `:public` slices. A home says its own per
+    actor in `home/2`; the model still decides access. `Datumo.Live.home/3`
+    is the default, `pages/2` the router's pages.
+  * Back where you chose: a row's action, and a home's, links with
+    `return_to`; after it's done the page goes back there (`after_success/2`).
+    Only a path of the app is followed.
+  * The navigation starts with the home (`message :home` names it).
+  * A view's string value in the vocabulary's words (`label :status, …,
+    values: [waitlisted: "On the waitlist"]`).
+  * Several views on one page: the rows' and the refusal's ids are per view
+    (`<slug>-rows`, `<slug>-refusal`). An app written by 0.1.0 changes its
+    own files to use a home: these ids in `ModelComponents.view/1`, and
+    `:if={chapter.chapter}` on the heading in `UI.nav/1` (the home's entry
+    has none).
+
 ## 0.1.0 (2026-12-15)
 
 The first: LiveView pages for a Datumo model (Datumo 0.7.59).

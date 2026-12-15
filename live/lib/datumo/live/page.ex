@@ -17,8 +17,10 @@ defmodule Datumo.Live.Page do
       URL's query (`/enroll-student?course_id=c1`); generated fields never.
     * `"validate"`: `Model.validate/2` as the person types; errors in the
       model's words in `@datumo.errors`.
-    * `"submit"`: `Model.execute/3`. Done: `after_success/2` (a flash with
-      the `:done` message and the form as the URL filled it, by default). Refused: the
+    * `"submit"`: `Model.execute/3`. Done: `after_success/2`: a flash with
+      the `:done` message, then back to the page the person came from
+      (`?return_to=/…`, what a view's row actions and a home's actions
+      add), or the form again as the URL filled it. Refused: the
       refusal's message in `@datumo.refusal`. Invalid: the errors.
 
   ## A state view
@@ -116,14 +118,7 @@ defmodule Datumo.Live.Page do
           })
 
         :state_view ->
-          Map.merge(datumo, %{
-            view: nil,
-            rows: [],
-            columns: Live.columns(model, title),
-            actions: [],
-            empty: Live.message(model, title, :empty),
-            list?: slice.read_model.returns != :one
-          })
+          Map.merge(datumo, view_spec(model, title))
       end
 
     socket = assign(socket, :datumo, datumo)
@@ -141,6 +136,59 @@ defmodule Datumo.Live.Page do
     {:ok, socket}
   end
 
+  @doc """
+  What a view's page (or a home's section) holds before it's read: the
+  `:view`, `:rows`, `:columns`, `:actions`, `:empty` and `:list?` keys of
+  `@datumo`.
+  """
+  def view_spec(model, title) do
+    {_, slice} = Live.slice!(model, title)
+
+    %{
+      view: nil,
+      rows: [],
+      columns: Live.columns(model, title),
+      actions: [],
+      empty: Live.message(model, title, :empty),
+      list?: slice.read_model.returns != :one
+    }
+  end
+
+  @doc """
+  `datumo` (a view's `@datumo`) with the view read for `actor` and `params`
+  (the URL's query), its columns and its rows' actions (`actions_fun`, given
+  the read `datumo`). A refusal (`:forbidden`, `:store_unavailable`) goes in
+  `:refusal`, in the model's words.
+  """
+  def load(datumo, params, actor, actions_fun) do
+    %{model: model, title: title} = datumo
+    {_, slice} = Live.slice!(model, title)
+    params = Map.drop(params || %{}, ["_csrf_token", "return_to"])
+    args = Datumo.Transport.view_args(slice, params)
+
+    case model.read(title, args, actor) do
+      {:error, reason} ->
+        datumo |> refused(reason) |> Map.put(:args, params)
+
+      view ->
+        rows = if datumo.list?, do: List.wrap(view), else: []
+        columns = Live.columns(model, title, if(datumo.list?, do: rows, else: view))
+        datumo = %{datumo | view: view, rows: rows, columns: columns, refusal: nil}
+        datumo = Map.put(datumo, :args, params)
+        %{datumo | actions: actions_fun.(datumo)}
+    end
+  end
+
+  @doc """
+  A path the page may send the person back to after an action: one of this
+  app's (`/…`, never `//host`), or nil.
+  """
+  def return_to(%{"return_to" => "/" <> rest = path}) when is_binary(rest) do
+    if String.starts_with?(rest, ["/", "\\"]), do: nil, else: path
+  end
+
+  def return_to(_params), do: nil
+
   defp submit_label(model, title, label) do
     if Datumo.Vocabulary.message?(model, title, :submit),
       do: Live.message(model, title, :submit),
@@ -148,8 +196,15 @@ defmodule Datumo.Live.Page do
   end
 
   @doc false
-  def handle_params(page, params, _uri, socket) do
-    datumo = socket.assigns.datumo
+  def handle_params(page, params, uri, socket) do
+    %URI{path: path, query: query} = URI.parse(uri)
+
+    datumo =
+      socket.assigns.datumo
+      |> Map.put(:here, if(query, do: path <> "?" <> query, else: path))
+      |> Map.put(:return_to, return_to(params))
+
+    socket = assign(socket, :datumo, datumo)
 
     cond do
       not datumo.allowed? -> {:noreply, socket}
@@ -179,25 +234,14 @@ defmodule Datumo.Live.Page do
   end
 
   defp read(page, socket, params) do
-    %{model: model, title: title} = datumo = socket.assigns.datumo
-    {_, slice} = Live.slice!(model, title)
-    params = Map.drop(params || %{}, ["_csrf_token"])
-    args = Datumo.Transport.view_args(slice, params)
+    datumo =
+      load(socket.assigns.datumo, params, socket.assigns[:actor], &page.actions(&1, socket))
 
-    case model.read(title, args, socket.assigns[:actor]) do
-      {:error, reason} ->
-        assign(socket, :datumo, refused(datumo, reason) |> Map.put(:args, params))
-
-      view ->
-        rows = if datumo.list?, do: List.wrap(view), else: []
-        columns = Live.columns(model, title, if(datumo.list?, do: rows, else: view))
-        datumo = %{datumo | view: view, rows: rows, columns: columns, refusal: nil}
-        datumo = Map.put(datumo, :args, params)
-        assign(socket, :datumo, %{datumo | actions: page.actions(datumo, socket)})
-    end
+    assign(socket, :datumo, datumo)
   end
 
-  defp refused(datumo, reason),
+  @doc false
+  def refused(datumo, reason),
     do: %{datumo | refusal: Live.message(datumo.model, datumo.title, reason)}
 
   @doc false
@@ -240,17 +284,23 @@ defmodule Datumo.Live.Page do
   @doc false
   def after_success(_events, socket) do
     %{model: model, title: title} = datumo = socket.assigns.datumo
-    {:ok, changeset} = model.validate(title, datumo[:prefill] || %{})
+    socket = Phoenix.LiveView.put_flash(socket, :info, Live.message(model, title, :done))
 
-    {:noreply,
-     socket
-     |> Phoenix.LiveView.put_flash(:info, Live.message(model, title, :done))
-     |> form(%{changeset | action: nil})}
+    case datumo[:return_to] do
+      nil ->
+        {:ok, changeset} = model.validate(title, datumo[:prefill] || %{})
+        {:noreply, form(socket, %{changeset | action: nil})}
+
+      path ->
+        {:noreply, Phoenix.LiveView.push_navigate(socket, to: path)}
+    end
   end
 
   @doc false
   def actions(%{list?: true} = datumo, socket),
-    do: Live.actions(datumo.model, datumo.title, datumo.columns, socket.assigns[:actor])
+    do:
+      Live.actions(datumo.model, datumo.title, datumo.columns, socket.assigns[:actor])
+      |> Enum.map(&Map.put(&1, :return_to, datumo[:here]))
 
   def actions(_datumo, _socket), do: []
 end

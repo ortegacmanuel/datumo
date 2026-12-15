@@ -46,6 +46,8 @@ defmodule Datumo.LiveTest do
     assert Live.cell(Model, "Products", :name, nil) == nil
     assert Live.cell(Model, "Products", :on, ~D[2026-12-15]) == "2026-12-15"
     assert Live.value(%{"name" => "Tea"}, :name) == "Tea"
+    assert Live.cell(Model, "Products", :size, "large") == "L"
+    assert Live.cell(Model, "Products", :name, "large") == "large"
   end
 
   test "a view's actions: the chapter's state changes the actor may call, filled from the row" do
@@ -58,11 +60,61 @@ defmodule Datumo.LiveTest do
   end
 
   test "the slices a page can show" do
-    assert for({_, s} <- Live.served(Model), do: s.name) == ["Place order", "Products", "Stock"]
+    assert for({_, s} <- Live.served(Model), do: s.name) == [
+             "Place order",
+             "Products",
+             "Add product",
+             "Stock",
+             "Catalogue"
+           ]
   end
 
   test "the entry point's messages, and the readable name of one the model doesn't say" do
     assert Live.message(Model, "Place order", :forbidden) == "You aren't allowed to do this."
     assert Live.message(Model, "Place order", :done) == "Done"
+  end
+
+  describe "a home" do
+    @router Datumo.LiveTest.Router
+
+    test "by default: the views needing nothing from the URL, the actions not about a row" do
+      assert Live.home(@router, Model, %{role: :clerk}) ==
+               %{views: ["Products", "Catalogue"], actions: ["Add product"]}
+
+      assert Live.home(@router, Model, %{role: :manager}) ==
+               %{views: ["Stock", "Catalogue"], actions: []}
+    end
+
+    test "nobody signed in finds the landing: the public slices" do
+      assert Live.home(@router, Model, nil) == %{views: ["Catalogue"], actions: []}
+    end
+
+    test "the pages the router has, the home's too" do
+      assert %{:home => "/", "Products" => "/products", "Catalogue" => "/catalogue"} =
+               Live.pages(@router, Model)
+    end
+
+    test "the navigation starts at the home, then the chapters the actor may use" do
+      assert [%{chapter: nil, pages: [%{title: :home, path: "/", label: "Home"}]}, orders] =
+               Live.nav(@router, Model, %{role: :manager})
+
+      assert Enum.map(orders.pages, & &1.title) == ["Stock", "Catalogue"]
+    end
+
+    test "an action comes back to where it was chosen" do
+      action = %{path: "/place-order", fields: [:product_id], return_to: "/?x=1"}
+
+      assert Live.link(action, %{product_id: "p1"}) ==
+               "/place-order?product_id=p1&return_to=%2F%3Fx%3D1"
+    end
+
+    test "only a path of this app is a place to come back to" do
+      assert Datumo.Live.Page.return_to(%{"return_to" => "/"}) == "/"
+      assert Datumo.Live.Page.return_to(%{"return_to" => "/courses?a=1"}) == "/courses?a=1"
+      assert Datumo.Live.Page.return_to(%{"return_to" => "//evil.example"}) == nil
+      assert Datumo.Live.Page.return_to(%{"return_to" => "https://evil.example"}) == nil
+      assert Datumo.Live.Page.return_to(%{"return_to" => "/\\evil.example"}) == nil
+      assert Datumo.Live.Page.return_to(%{}) == nil
+    end
   end
 end

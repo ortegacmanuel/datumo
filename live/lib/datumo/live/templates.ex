@@ -344,7 +344,10 @@ defmodule Datumo.Live.Templates do
         ~H"""
         <nav aria-label="Main" class="space-y-6">
           <div :for={chapter <- @nav}>
-            <p class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-ink-faint">
+            <p
+              :if={chapter.chapter}
+              class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-ink-faint"
+            >
               {chapter.chapter}
             </p>
             <ul class="space-y-1">
@@ -441,13 +444,19 @@ defmodule Datumo.Live.Templates do
 
       def view(assigns) do
         ~H"""
-        <UI.notice :if={@datumo.refusal} id="refusal" tone={:alert}>{@datumo.refusal}</UI.notice>
+        <UI.notice
+          :if={@datumo.refusal}
+          id={Datumo.Live.slug(@datumo.title) <> "-refusal"}
+          tone={:alert}
+        >
+          {@datumo.refusal}
+        </UI.notice>
         <%= cond do %>
           <% @datumo.refusal -> %>
           <% @datumo.list? and @datumo.rows == [] -> %>
             <UI.empty title={@datumo.empty} />
           <% @datumo.list? -> %>
-            <UI.table id="rows" rows={@datumo.rows}>
+            <UI.table id={Datumo.Live.slug(@datumo.title) <> "-rows"} rows={@datumo.rows}>
               <:col :let={row} :for={c <- @datumo.columns} label={c.label}>
                 {cell(@datumo, c, row)}
               </:col>
@@ -504,6 +513,60 @@ defmodule Datumo.Live.Templates do
       @doc "The actor of a browser session, or nil."
       def actor(_session) do
         Application.get_env(:#{app}, __MODULE__, [])[:dev_actor]
+      end
+    end
+    '''
+  end
+
+  @doc "The home: where an actor starts (`Datumo.Live.Home`)."
+  def home_page(web, module, model) do
+    ~s'''
+    defmodule #{module} do
+      @moduledoc """
+      Where each actor starts, and where it comes back to after a choice:
+      the state of things as it sees it (a section per view, each with the
+      choices its rows open) and what it may start (the header's buttons).
+      Nobody signed in: the app's landing (the `:public` slices).
+
+      What's on it is the model's default (`Datumo.Live.home/3`); say your
+      own per actor in `home/2`:
+
+          def home(%{role: :admin}, _default),
+            do: %{views: ["…"], actions: ["…"]}
+
+          def home(_actor, default), do: default
+      """
+      use #{web}, :live_view
+      use Datumo.Live.Home, model: #{inspect(model)}
+
+      import #{web}.ModelComponents
+
+      @impl true
+      def render(assigns) do
+        ~H"""
+        <.shell flash={@flash} datumo={@datumo}>
+          <:actions>
+            <#{web}.UI.button :for={a <- @datumo.actions} navigate={Datumo.Live.link(a, %{})}>
+              {a.label}
+            </#{web}.UI.button>
+          </:actions>
+          <div class="space-y-8">
+            <#{web}.UI.empty
+              :if={@datumo.sections == [] and @datumo.actions == []}
+              title={@datumo.nothing}
+            />
+            <section :for={s <- @datumo.sections} id={"section-" <> Datumo.Live.slug(s.title)}>
+              <div class="mb-3 flex items-baseline justify-between gap-4">
+                <h2 class="text-lg font-semibold">{s.label}</h2>
+                <.link navigate={s.path} class="text-sm text-brand-deep hover:underline">
+                  {@datumo.open}
+                </.link>
+              </div>
+              <.view datumo={s} />
+            </section>
+          </div>
+        </.shell>
+        """
       end
     end
     '''

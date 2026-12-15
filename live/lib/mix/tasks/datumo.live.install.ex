@@ -18,8 +18,8 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     * The router: a `live_session` for the pages.
 
   Every file is the app's once written: running it again keeps them.
-  `--pages` then writes a page for every slice the model serves
-  (`mix datumo.live.gen.page --all`).
+  `--pages` then writes the home and a page for every slice the model
+  serves (`mix datumo.live.gen.page --all`).
   """
   use Mix.Task
 
@@ -61,7 +61,7 @@ defmodule Mix.Tasks.Datumo.Live.Install do
 
       * who is calling: #{info.web}.Actor.actor/1 (in development, set
         `config :#{info.app}, #{info.web}.Actor, dev_actor: …`);
-      * the pages: mix datumo.live.gen.page --all
+      * the home and the pages: mix datumo.live.gen.page --all
     """)
 
     if opts[:pages], do: Mix.Task.run("datumo.live.gen.page", ["--all"])

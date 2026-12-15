@@ -6,13 +6,21 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   `mix datumo.live.install` added:
 
       mix datumo.live.gen.page "Enroll student"
+      mix datumo.live.gen.page --home
       mix datumo.live.gen.page --all
 
   The page is `<App>Web.Pages.EnrollStudent` in
   `lib/<app>_web/pages/enroll_student.ex`, at `/enroll-student`. It's the
   app's: its layout and anything special; its fields, columns and words come
-  from the model at runtime. An existing page is kept. `--all` writes the
-  pages of every served slice that has none.
+  from the model at runtime. An existing page is kept.
+
+  `--home` writes the home, `<App>Web.Pages.Home` at `/`: where each actor
+  starts and comes back to after a choice, and the landing for nobody signed
+  in (`Datumo.Live.Home`). The router's stock `get "/", PageController,
+  :home` is commented out, so `/` is the home.
+
+  `--all` writes the home and the pages of every served slice that has
+  none.
   """
   use Mix.Task
 
@@ -20,7 +28,7 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
   @impl true
   def run(args) do
-    {opts, titles} = OptionParser.parse!(args, strict: [all: :boolean])
+    {opts, titles} = OptionParser.parse!(args, strict: [all: :boolean, home: :boolean])
     info = App.info()
     router = File.read!(info.router)
 
@@ -29,11 +37,13 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
     served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
 
+    if opts[:home] || opts[:all], do: home(info)
+
     titles =
       cond do
         opts[:all] -> for {_, s} <- Datumo.Live.served(info.model), do: s.name
-        titles != [] -> titles
-        true -> Mix.raise(~s|mix datumo.live.gen.page "Slice title" (or --all)|)
+        titles != [] or opts[:home] -> titles
+        true -> Mix.raise(~s|mix datumo.live.gen.page "Slice title" (or --home, --all)|)
       end
 
     for title <- titles do
@@ -55,8 +65,29 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
     end
   end
 
-  defp route(info, title, module) do
-    path = Datumo.Live.path(title)
+  defp home(info) do
+    module = info.web <> ".Pages.Home"
+
+    App.write_new(
+      Path.join([info.web_dir, "pages", "home.ex"]),
+      Templates.home_page(info.web, module, info.model)
+    )
+
+    App.update(info.router, fn router ->
+      Regex.replace(
+        ~r/^(\s*)(get "\/", PageController, :home)$/m,
+        router,
+        "\\1# \\2 (the home is datumo_live's: Pages.Home)",
+        global: false
+      )
+    end)
+
+    add_route(info, "/", module)
+  end
+
+  defp route(info, title, module), do: add_route(info, Datumo.Live.path(title), module)
+
+  defp add_route(info, path, module) do
     relative = String.replace_prefix(module, info.web <> ".", "")
     line = ~s(live "#{path}", #{relative})
 

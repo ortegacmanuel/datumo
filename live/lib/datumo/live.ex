@@ -42,6 +42,9 @@ defmodule Datumo.Live do
     * `:yes`, `:no`: a boolean in a table.
     * `:submit`: the button of a form, when the slice says no other
       (default the slice's label).
+    * `:home`: the home's name (default "Home"); `:home_empty`, a home
+      with nothing for the actor; `:open`, the link from a home's section
+      to its page.
 
   Say them with `message :done, "Hecho."` in the model's `vocabulary`.
   """
@@ -197,13 +200,27 @@ defmodule Datumo.Live do
       when struct in [Date, Time, DateTime, NaiveDateTime, Decimal],
       do: to_string(value)
 
-  def cell(_model, _title, _name, value) when is_binary(value) or is_number(value),
-    do: to_string(value)
+  def cell(model, _title, name, value) when is_binary(value),
+    do: said(model, name, value) || value
+
+  def cell(_model, _title, _name, value) when is_number(value), do: to_string(value)
 
   def cell(_model, _title, _name, value) when is_list(value),
     do: Enum.map_join(value, ", ", &to_string/1)
 
   def cell(_model, _title, _name, value), do: inspect(value)
+
+  # The vocabulary's words for a view's string value (`label :status, …,
+  # values: [waitlisted: "On the waitlist"]`), when it says any.
+  defp said(model, name, value) do
+    with words when is_list(words) <-
+           Keyword.get(model.__datumo_model__().vocabulary.values, name),
+         {_, text} <- Enum.find(words, fn {v, _} -> Atom.to_string(v) == value end) do
+      text
+    else
+      _ -> nil
+    end
+  end
 
   @doc "A row's value for a column, by atom or string key."
   def value(row, name) when is_map(row),
@@ -236,10 +253,68 @@ defmodule Datumo.Live do
   # action about that row rather than about something alike.
   defp id?(field), do: field |> to_string() |> String.match?(~r/(^|_)id$/)
 
-  @doc "An action's path for a row: its form filled in with the row's values."
-  def link(%{path: path, fields: fields}, row) do
+  @doc """
+  An action's path for a row: its form filled in with the row's values, and
+  the page to come back to after it (`:return_to`, when the action has one).
+  """
+  def link(%{path: path, fields: fields} = action, row) do
     query = for f <- fields, (v = value(row, f)) != nil, do: {to_string(f), to_string(v)}
+    query = if back = action[:return_to], do: query ++ [{"return_to", back}], else: query
     if query == [], do: path, else: path <> "?" <> URI.encode_query(query)
+  end
+
+  ## A home
+
+  @doc """
+  What an actor finds on its home by default (`Datumo.Live.Home`): the
+  views it may read whose page needs nothing from the URL (no `args:` in
+  the model and no `args/1`, or a `scope/1` that fills them from the
+  actor), and the state changes it may call that aren't about a row (no
+  `*_id` field to fill: "Open course", not "Enroll student"). Only slices
+  with a page in `router`. `%{views: [title], actions: [title]}`.
+
+  It's a default, never the rule: a home page says its own with `home/2`.
+  An actor with no `access` to anything but `:public` slices (nobody
+  signed in) finds the app's public landing.
+  """
+  def home(router, model, actor) do
+    pages = pages(router, model)
+
+    callable =
+      for {_, s} <- served(model),
+          Map.has_key?(pages, s.name),
+          model.can?(s.name, actor),
+          do: s
+
+    %{
+      views: for(%Slice{type: :state_view} = s <- callable, home_view?(s), do: s.name),
+      actions:
+        for(
+          %Slice{type: :state_change} = s <- callable,
+          not Enum.any?(fields(model, s.name), &id?(&1.name)),
+          do: s.name
+        )
+    }
+  end
+
+  defp home_view?(%Slice{read_model: %{module: module, args: args}}) do
+    Code.ensure_loaded(module)
+
+    function_exported?(module, :scope, 1) or
+      (args in [nil, []] and not function_exported?(module, :args, 1))
+  end
+
+  @doc """
+  The pages `router` has for the model's slices: `%{title => path}`, and
+  `:home => path` when it has a home (`Datumo.Live.Home`).
+  """
+  def pages(router, model) do
+    for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
+          Phoenix.Router.routes(router),
+        Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live__, 0),
+        %{model: ^model} = page <- [mod.__datumo_live__()],
+        into: %{},
+        do: {Map.get(page, :slice, :home), route.path}
   end
 
   @doc """
@@ -251,27 +326,46 @@ defmodule Datumo.Live do
       [%{chapter: "Enrollment", pages: [%{title:, label:, path:, kind:}]}]
   """
   def nav(router, model, actor) do
-    pages =
-      for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
-            Phoenix.Router.routes(router),
-          Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live__, 0),
-          %{model: ^model, slice: title} <- [mod.__datumo_live__()],
-          into: %{},
-          do: {title, route.path}
+    pages = pages(router, model)
 
-    for chapter <- model.__datumo_model__().chapters,
-        entries =
-          for(
-            {chapter_name, s} <- Model.slices(model.__datumo_model__()),
-            chapter_name == chapter.name,
-            path = pages[s.name],
-            path != nil,
-            model.can?(s.name, actor),
-            do: %{title: s.name, label: label(s), path: path, kind: s.type}
-          ),
-        entries != [] do
-      %{chapter: chapter_label(model, chapter.name), pages: entries}
-    end
+    home =
+      case pages[:home] do
+        nil ->
+          []
+
+        path ->
+          [
+            %{
+              chapter: nil,
+              pages: [%{title: :home, label: home_label(model), path: path, kind: :home}]
+            }
+          ]
+      end
+
+    home ++
+      for chapter <- model.__datumo_model__().chapters,
+          entries =
+            for(
+              {chapter_name, s} <- Model.slices(model.__datumo_model__()),
+              chapter_name == chapter.name,
+              path = pages[s.name],
+              path != nil,
+              model.can?(s.name, actor),
+              do: %{title: s.name, label: label(s), path: path, kind: s.type}
+            ),
+          entries != [] do
+        %{chapter: chapter_label(model, chapter.name), pages: entries}
+      end
+  end
+
+  @doc "What the home is called: the model's `message :home`, else \"Home\"."
+  def home_label(model), do: words(model, :home, "Home")
+
+  @doc "The vocabulary's `message` for `reason`, else `default`."
+  def words(model, reason, default) do
+    if Vocabulary.message?(model, nil, reason),
+      do: Vocabulary.message(model, nil, reason),
+      else: default
   end
 
   @doc """
