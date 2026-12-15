@@ -71,6 +71,13 @@ defmodule Datumo.Auth do
   datumo.deploy.setup` generates it). `invite_admin/2` invites the first
   admin. Version 1's events don't change.
 
+  ## Model version 3
+
+  Version 2, and "Pending invitations": the invitations not accepted or
+  withdrawn yet, the most recent first (email, roles, when, until when),
+  for the screen that invites to list them, invite again or withdraw. No
+  new event.
+
   ## Who is calling
 
   `Datumo.Auth.Identity` turns a session token or an API key into an actor,
@@ -85,6 +92,10 @@ defmodule Datumo.Auth do
     versions: [
       {1, Datumo.Auth.Model.V1},
       {2, Datumo.Auth.Model.V2,
+       hooks: [may_register?: 2, weak_password?: 2, email: 2, link: 2],
+       requires: [{Datumo.Mail, contract: 1}],
+       env: [TOKEN_SECRET: :generated_secret]},
+      {3, Datumo.Auth.Model.V3,
        hooks: [may_register?: 2, weak_password?: 2, email: 2, link: 2],
        requires: [{Datumo.Mail, contract: 1}],
        env: [TOKEN_SECRET: :generated_secret]}

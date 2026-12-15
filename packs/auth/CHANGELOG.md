@@ -2,6 +2,13 @@
 
 ## 0.1.6 (2026-12-15)
 
+  * Model version 3: version 2, and "Pending invitations", the
+    invitations not accepted or withdrawn yet, the most recent first
+    (email, roles, invited at, expires at), so the screen that invites can
+    list them, invite again or withdraw. No new event; versions 1 and 2
+    are unchanged. Move with `version: 3` and give the view an access
+    (e.g. `"Pending invitations": :admin`).
+
   * Change password: a current password that's given must be right, even
     within 20 minutes of signing in (`{:error, :wrong_password}`, with its
     words). Before, a wrong one was ignored then, and a form that asks for

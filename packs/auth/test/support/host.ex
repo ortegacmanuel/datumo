@@ -104,3 +104,43 @@ defmodule HostV2.Model do
     purpose :account, erase: :on_request
   end
 end
+
+# The same app on model version 3: version 2, and "Pending invitations".
+defmodule HostV3 do
+  @moduledoc false
+  def store, do: :persistent_term.get({__MODULE__, :store})
+end
+
+defmodule HostV3.Model do
+  @moduledoc false
+  use Datumo.Model, name: "HostV3", store: {HostV3, :store, []}, identity: Datumo.Auth.Identity
+
+  pack Datumo.Auth,
+    version: 3,
+    hooks: HostV2.Packs.Auth,
+    roles: [:admin],
+    access: [
+      "Register account": :public,
+      "Import account": :admin,
+      Account: :signed_in,
+      "Start session": :public,
+      "End session": :public,
+      "Revoke sessions": :signed_in,
+      "Issue API key": :signed_in,
+      "Revoke API key": :signed_in,
+      "API keys": :signed_in,
+      "Grant role": :admin,
+      "Revoke role": :admin,
+      "Invite account": :admin,
+      "Accept invitation": :public,
+      "Withdraw invitation": :admin,
+      "Pending invitations": :admin,
+      "Change password": :signed_in,
+      "Request password reset": :public,
+      "Reset password": :public
+    ]
+
+  personal_purposes do
+    purpose :account, erase: :on_request
+  end
+end

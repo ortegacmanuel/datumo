@@ -192,7 +192,8 @@ And two more hooks: `link(kind, token)`, the app's URL for the link, and
 - **Change password:** `Datumo.Auth.Plug.change_password(conn, current,
   new)`, with the current password, or within 20 minutes of signing in on
   this device (`{:error, :reauthenticate}` otherwise). A current password
-  that's given must be right, even then (`{:error, :wrong_password}`). Other sessions end,
+  that's given must be right, even then (`{:error, :wrong_password}`).
+  Other sessions end,
   open reset links stop working, a notice mail goes out.
 - **Password reset:** the answer is the same whether the email has an
   account or not, and a mail goes out only when it has. The link lasts an
@@ -218,6 +219,20 @@ MyApp.Model.execute("datumo.auth/Revoke sessions", %{account_id: id, reason: "er
 ```
 
 and "Revoke API key" for each of its keys.
+
+## Model version 3: pending invitations
+
+`version: 3` is version 2 and one view, **Pending invitations**: the
+invitations not accepted or withdrawn yet, the most recent first, a row
+`%{account_id:, invitation_id:, email:, roles:, invited_at:, expires_at:}`
+each. An expired one stays until it's withdrawn or sent again (the screen
+can say it expired). No new event. Give it an access when you move:
+
+```elixir
+pack Datumo.Auth,
+  version: 3,
+  access: [..., "Pending invitations": :admin]
+```
 
 ## Not yet
 
