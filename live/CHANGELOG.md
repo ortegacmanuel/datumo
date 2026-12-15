@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.6 (unreleased)
+
+  * `install --auth` writes a person's account pages beside sign-in, as the
+    app's own `AccountController` and `AccountHTML`:
+    * sign-up (`/sign-up`), when the model lets anyone register ("Register
+      account": `:public`, and `sign_up:` isn't `:invite_only`): the
+      account is made, then signed in;
+    * with datumo_auth's model version 2: accepting an invitation
+      (`/invitation/:token`), a forgotten password (`/forgot-password`, the
+      same answer whether or not the email has an account, then
+      `/reset/:token`), and `/account` (a new password, signing out on
+      every other device). `AccountController.link/2` makes a mail's links:
+      the pack's `link/2` hook delegates to it.
+    A mail's link only shows a page (GET); its button does the work (POST).
+  * The sign-in page links to them, and shows the flash ("Your account is
+    ready: sign in"). The bar has an "Account" link with version 2, and
+    shows who is signed in on controller pages too (the root layout passes
+    `assigns[:datumo_auth]`).
+  * **An app from before** keeps its sign-in page and bar (they're its
+    own): delete `session_html.ex` and `account_bar.ex` before `mix
+    datumo.live.install --auth` to have them written again, and add
+    `|| assigns[:datumo_auth]` to the root layout's `actor={…}`.
+
 ## 0.1.5 (2026-12-15)
 
   * A state change is offered on a view's rows when the actor may call it

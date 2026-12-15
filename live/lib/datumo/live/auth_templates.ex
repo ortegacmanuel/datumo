@@ -191,8 +191,11 @@ defmodule Datumo.Live.AuthTemplates do
     '''
   end
 
-  @doc "Signing in: the page."
-  def session_html(web) do
+  @doc """
+  Signing in: the page. `links`: `:sign_up` (a link to create an account),
+  `:reset` (to the forgotten-password page).
+  """
+  def session_html(web, links \\ []) do
     ~s'''
     defmodule #{web}.SessionHTML do
       @moduledoc "The sign-in page. Yours."
@@ -204,6 +207,7 @@ defmodule Datumo.Live.AuthTemplates do
         ~H"""
         <main class="mx-auto max-w-sm px-4 py-16">
           <UI.header title="Sign in" />
+          <UI.flash_group flash={@flash} />
           <UI.notice :if={@error} tone={:alert} id="sign-in-error">{@error}</UI.notice>
           <UI.card>
             <.form for={@form} action={~p"/sign-in"} id="sign-in">
@@ -217,12 +221,30 @@ defmodule Datumo.Live.AuthTemplates do
               />
               <UI.button type="submit">Sign in</UI.button>
             </.form>
-          </UI.card>
+          </UI.card>#{session_links(links)}
         </main>
         """
       end
     end
     '''
+  end
+
+  defp session_links([]), do: ""
+
+  defp session_links(links) do
+    items =
+      for link <- [:reset, :sign_up], link in links do
+        case link do
+          :reset ->
+            ~s|<.link href={~p"/forgot-password"} class="underline">Forgot your password?</.link>|
+
+          :sign_up ->
+            ~s|<.link href={~p"/sign-up"} class="underline">Create an account</.link>|
+        end
+      end
+
+    ~s|\n      <p class="mt-4 flex gap-4 text-sm text-ink-soft">\n        | <>
+      Enum.join(items, "\n        ") <> "\n      </p>"
   end
 
   @doc "In development: sign in as one of the dev accounts."
@@ -291,7 +313,7 @@ defmodule Datumo.Live.AuthTemplates do
   end
 
   @doc "The bar at the top: signed in or not; in development, the accounts."
-  def account_bar(web, app) do
+  def account_bar(web, app, opts \\ []) do
     ~s'''
     defmodule #{web}.AccountBar do
       @moduledoc """
@@ -329,7 +351,7 @@ defmodule Datumo.Live.AuthTemplates do
             {name}
           </a>
           <span class="ml-auto">
-            <.link :if={@actor} href="/sign-out" method="delete" class="underline hover:text-ink">
+            #{if opts[:account], do: ~s|<.link :if={@actor} href="/account" class="mr-3 underline hover:text-ink">Account</.link>\n            |, else: ""}<.link :if={@actor} href="/sign-out" method="delete" class="underline hover:text-ink">
               Sign out
             </.link>
             <.link :if={!@actor} href="/sign-in" class="underline hover:text-ink">Sign in</.link>

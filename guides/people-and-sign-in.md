@@ -189,13 +189,64 @@ defp signed_in(roles) do
 end
 ```
 
+### Signing up
+
+Anyone may create an account when the pack line lets them: "Register
+account" is `:public` in its `access:` (and `sign_up:` isn't
+`:invite_only`), with `may_register?/2` saying yes. `live.install --auth`
+then writes `/sign-up` (the account is made, then signed in) and links to
+it from the sign-in page.
+
 ### Invitations and password resets
 
-`--version 2` on the pack line adds invitations, password resets and the
-account mails. They need the mail capability (`{:datumo_mail, "~> 0.1"}`,
-then `mix datumo.capability.install Datumo.Mail`) and two more hooks, the
-link and the mail; see datumo_auth's README. Version 1 sends no mail and
-needs no mail package.
+`--version 2` on the pack line adds invitations, password resets, changing
+a password, signing out everywhere, and the account mails:
+
+    # mix.exs
+    {:datumo_mail, "~> 0.1"}
+
+    mix datumo.capability.install Datumo.Mail
+    mix datumo.pack.install Datumo.Auth --version 2 --set roles=admin,student
+    mix datumo.live.install --auth
+
+Serve the slices people reach without signing in, on the pack line:
+
+```elixir
+access: [
+  "Accept invitation": :public,
+  "Request password reset": :public,
+  "Reset password": :public,
+  "Change password": :signed_in,
+  "Revoke sessions": :signed_in,
+  "Invite account": :admin
+]
+```
+
+`live.install --auth` writes their pages (`AccountController`): an
+invitation's (`/invitation/:token`, the invited person sets a password),
+a forgotten password's (`/forgot-password`, which answers the same whether
+or not the email has an account, then `/reset/:token`) and `/account` (a
+new password, signing out on every other device). A mail's link only shows
+a page; its button does the work, so a mail scanner opening the link
+doesn't use it up. Two more hooks:
+
+```elixir
+def link(kind, token), do: CoursesWeb.AccountController.link(kind, token)
+
+def email("password_reset", assigns),
+  do: Swoosh.Email.new(subject: "Set a new password", text_body: "#{assigns.link}")
+# … "invitation", "password_changed", "password_reset_done"
+```
+
+A test catches the mail and follows its link (`Datumo.Mail.Test`):
+
+```elixir
+{_, [mail]} = Datumo.Mail.Test.run(send_account_email, {Datumo.Store.Personal, Courses.Model})
+token = Datumo.Mail.Test.token(mail, "/reset/")
+post(build_conn(), ~p"/reset/#{token}", account: %{password: "a new long passphrase"})
+```
+
+Version 1 sends no mail and needs no mail package.
 
 ### In production
 

@@ -80,7 +80,7 @@ defmodule Mix.Tasks.Datumo.Live.Install do
             String.replace(
               html,
               ~r/(<body[^>]*>\n)/,
-              "\\1    <#{info.web}.AccountBar.bar actor={assigns[:actor]} dev_as={assigns[:dev_as]} />\n",
+              "\\1    <#{info.web}.AccountBar.bar actor={assigns[:actor] || assigns[:datumo_auth]} dev_as={assigns[:dev_as]} />\n",
               global: false
             )
       end)
@@ -139,7 +139,14 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     named = for a <- model.actors, a.name in roles, do: a.name
     accounts = for role <- if(named == [], do: roles, else: named), do: {to_string(role), [role]}
 
-    %{key: key, accounts: accounts}
+    register =
+      Enum.find_value(Datumo.Model.slices(model), fn {_, sl} ->
+        sl.name == "datumo.auth/Register account" && sl
+      end)
+
+    sign_up? = (use.settings[:sign_up] != :invite_only and register) && register.access == :public
+
+    %{key: key, accounts: accounts, version: use.version, sign_up?: sign_up? == true}
   end
 
   # Who is calling: Actor, DevSessionController and AccountBar. Before
@@ -156,7 +163,7 @@ defmodule Mix.Tasks.Datumo.Live.Install do
        auth && AuthTemplates.dev_session_controller(info.web, info.app, info.model)},
       {Path.join(info.web_dir, "account_bar.ex"),
        AuthTemplates.fake_account_bar(info.web, info.app),
-       auth && AuthTemplates.account_bar(info.web, info.app)}
+       auth && AuthTemplates.account_bar(info.web, info.app, account: auth.version >= 2)}
     ]
 
     for {path, fake, signed_in} <- files do
@@ -205,7 +212,25 @@ defmodule Mix.Tasks.Datumo.Live.Install do
       AuthTemplates.session_controller(info.web)
     )
 
-    App.write_new(Path.join(controllers, "session_html.ex"), AuthTemplates.session_html(info.web))
+    pages = Datumo.Live.AccountTemplates.pages(auth)
+    links = if(pages.sign_up?, do: [:sign_up], else: []) ++ if(pages.v2?, do: [:reset], else: [])
+
+    App.write_new(
+      Path.join(controllers, "session_html.ex"),
+      AuthTemplates.session_html(info.web, links)
+    )
+
+    if pages.sign_up? or pages.v2? do
+      App.write_new(
+        Path.join(controllers, "account_controller.ex"),
+        Datumo.Live.AccountTemplates.controller(info.web, info.model, pages)
+      )
+
+      App.write_new(
+        Path.join(controllers, "account_html.ex"),
+        Datumo.Live.AccountTemplates.html(info.web, pages)
+      )
+    end
 
     App.update(info.router, fn router ->
       router =
@@ -219,11 +244,21 @@ defmodule Mix.Tasks.Datumo.Live.Install do
               global: false
             )
 
-      add_block(
-        router,
-        AuthTemplates.router_marker(),
-        AuthTemplates.router_block(info.web, info.app)
-      )
+      router =
+        add_block(
+          router,
+          AuthTemplates.router_marker(),
+          AuthTemplates.router_block(info.web, info.app)
+        )
+
+      if pages.sign_up? or pages.v2?,
+        do:
+          add_block(
+            router,
+            Datumo.Live.AccountTemplates.router_marker(),
+            Datumo.Live.AccountTemplates.router_block(info.web, pages)
+          ),
+        else: router
     end)
 
     App.update("config/dev.exs", fn config ->
@@ -240,6 +275,16 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     /dev/as/<name> or from the bar at the top. If the router has no
     `plug Datumo.Auth.Plug` after `plug :fetch_session`, put it there.
     """)
+
+    if pages.sign_up?, do: Mix.shell().info("Anyone may create an account at /sign-up.")
+
+    if pages.v2? do
+      Mix.shell().info("""
+      Model version 2: /account (a new password, signing out everywhere),
+      /forgot-password, and the pages a mail's link leads to. In the pack's
+      hooks: `def link(kind, token), do: #{info.web}.AccountController.link(kind, token)`.
+      """)
+    end
   end
 
   # The router's source split before the module's last `end`.

@@ -1,6 +1,7 @@
 defmodule Datumo.Live.AuthTemplatesTest do
   use ExUnit.Case, async: true
 
+  alias Datumo.Live.AccountTemplates, as: A
   alias Datumo.Live.AuthTemplates, as: T
 
   test "every file --auth writes is Elixir that parses, named for the app" do
@@ -13,6 +14,12 @@ defmodule Datumo.Live.AuthTemplatesTest do
           T.session_html("ShopWeb"),
           T.dev_session_controller("ShopWeb", "shop", Shop.Model),
           T.account_bar("ShopWeb", "shop"),
+          T.account_bar("ShopWeb", "shop", account: true),
+          T.session_html("ShopWeb", [:sign_up, :reset]),
+          A.controller("ShopWeb", Shop.Model, %{sign_up?: true, v2?: true}),
+          A.controller("ShopWeb", Shop.Model, %{sign_up?: true, v2?: false}),
+          A.controller("ShopWeb", Shop.Model, %{sign_up?: false, v2?: true}),
+          A.html("ShopWeb", %{sign_up?: true, v2?: true}),
           T.dev_config("ShopWeb", "shop", [{"clerk", [:clerk]}])
         ] do
       assert {:ok, _} = Code.string_to_quoted(source)
@@ -25,6 +32,11 @@ defmodule Datumo.Live.AuthTemplatesTest do
              Code.string_to_quoted(
                "defmodule R do" <> T.router_block("ShopWeb", "shop") <> "\nend"
              )
+
+    block = A.router_block("ShopWeb", %{sign_up?: true, v2?: true})
+    assert {:ok, _} = Code.string_to_quoted("defmodule R do" <> block <> "\nend")
+    assert block =~ ~s(get "/reset/:token")
+    refute A.router_block("ShopWeb", %{sign_up?: false, v2?: true}) =~ "/sign-up"
   end
 
   test "before sign-in: a fake account per access the model names, as datumo_auth's" do
