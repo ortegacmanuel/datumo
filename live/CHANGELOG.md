@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-15)
 
   * A home, where each actor starts and comes back to after a choice
     (`Datumo.Live.Home`, `mix datumo.live.gen.page --home`, at `/`): the views
