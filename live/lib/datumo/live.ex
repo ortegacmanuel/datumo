@@ -1,0 +1,283 @@
+defmodule Datumo.Live do
+  @moduledoc """
+  LiveView pages for a Datumo model. What follows mechanically from
+  `model.ex` is worked out here, at runtime, so a change to the model
+  reaches the pages with no edit: a command's fields, their labels and
+  input types, a view's columns and rows, the words of a refusal, who may
+  see which action, and the navigation by chapter.
+
+  How it looks is the app's: `mix datumo.live.install` writes the design
+  system into the app (Tailwind tokens in `app.css`, the `UI` component
+  module, the `ModelComponents` that render what this module works out),
+  and each page is a thin LiveView the app owns
+  (`mix datumo.live.gen.page`). Nothing here renders HTML.
+
+  ## A page
+
+      defmodule CoursesWeb.Pages.EnrollStudent do
+        use CoursesWeb, :live_view
+        use Datumo.Live.Page, model: Courses.Model, slice: "Enroll student"
+        import CoursesWeb.ModelComponents
+
+        @impl true
+        def render(assigns) do
+          ~H\"\"\"
+          <.shell flash={@flash} datumo={@datumo}>
+            <.command_form datumo={@datumo} form={@form} />
+          </.shell>
+          \"\"\"
+        end
+      end
+
+  See `Datumo.Live.Page` for what a page does and what it may override.
+
+  ## The words
+
+  Every word on a page comes from the model (`Datumo.Vocabulary`): a slice's
+  `label` (the chapter's too), a field's label and its values' labels, a
+  refusal's message. Besides the slices' own refusals, a page says:
+
+    * `:done`: after a state change went through (default "Done").
+    * `:empty`: a view with nothing in it (default "Empty").
+    * `:yes`, `:no`: a boolean in a table.
+    * `:submit`: the button of a form, when the slice says no other
+      (default the slice's label).
+
+  Say them with `message :done, "Hecho."` in the model's `vocabulary`.
+  """
+
+  alias Datumo.Model
+  alias Datumo.Model.Slice
+  alias Datumo.Vocabulary
+
+  @doc "A page's path for a slice's title: `\"Enroll student\"` → `\"/enroll-student\"`."
+  def path(title) do
+    "/" <>
+      (title
+       |> String.split("/")
+       |> Enum.map_join("/", &slug/1))
+  end
+
+  @doc false
+  def slug(text) do
+    text
+    |> String.normalize(:nfd)
+    |> String.replace(~r/[^A-Za-z0-9\s-]/u, "")
+    |> String.downcase()
+    |> String.trim()
+    |> String.replace(~r/[\s-]+/, "-")
+  end
+
+  @doc "The live slice named `title` of the model module, with its chapter's name."
+  def slice!(model, title) do
+    case Enum.find(Model.slices(model.__datumo_model__()), fn {_, s} -> s.name == title end) do
+      {chapter, %Slice{} = slice} -> {chapter, slice}
+      nil -> raise ArgumentError, "#{inspect(model)} has no live slice #{inspect(title)}"
+    end
+  end
+
+  @doc "What a person reads for a slice: its `label`, else its name."
+  def label(%Slice{label: label}) when is_binary(label), do: label
+  def label(%Slice{name: name}), do: name |> String.split("/") |> List.last()
+
+  @doc "What a person reads for a chapter."
+  def chapter_label(model, name) do
+    case Enum.find(model.__datumo_model__().chapters, &(&1.name == name)) do
+      %{label: label} when is_binary(label) -> label
+      _ -> name
+    end
+  end
+
+  @doc "A message of the model's (`Datumo.Vocabulary.message/3`)."
+  def message(model, title, reason), do: Vocabulary.message(model, title, reason)
+
+  ## A state change's form
+
+  @doc """
+  The fields a person fills in for the state change `title`: every field of
+  its command but the `generated:` ones, in the command's order, each
+  `%{name:, label:, type:, input:, options:, required:}`. `input` is the
+  HTML input type (`"text"`, `"number"`, `"checkbox"`, `"date"`,
+  `"datetime-local"`, `"time"`, `"select"`, `"textarea"`); `options` a
+  select's `[{text, value}]`.
+  """
+  def fields(model, title) do
+    {_, slice} = slice!(model, title)
+    command = slice.command
+    module = command.module
+    Code.ensure_loaded(module)
+
+    generated = exported(module, :__datumo_generated__) || command.generated || []
+    optional = exported(module, :__datumo_optional__) || command.optional || []
+
+    for {name, type} <- command_fields(command), name not in generated do
+      options = for {v, text} <- Vocabulary.values(model, title, name), do: {text, to_string(v)}
+
+      %{
+        name: name,
+        label: Vocabulary.label(model, title, name),
+        type: type,
+        input: if(options != [], do: "select", else: input(type)),
+        options: options,
+        required: name not in optional
+      }
+    end
+  end
+
+  defp command_fields(%{fields: fields}) when is_list(fields), do: fields
+
+  defp command_fields(%{module: module}) do
+    for f <- module.__schema__(:fields), do: {f, module.__schema__(:type, f)}
+  end
+
+  defp exported(module, fun) do
+    if function_exported?(module, fun, 0), do: apply(module, fun, [])
+  end
+
+  defp input(:integer), do: "number"
+  defp input(:float), do: "number"
+  defp input(:decimal), do: "number"
+  defp input(:boolean), do: "checkbox"
+  defp input(:date), do: "date"
+  defp input(:time), do: "time"
+  defp input(:utc_datetime), do: "datetime-local"
+  defp input(:naive_datetime), do: "datetime-local"
+  defp input(:map), do: "textarea"
+  defp input({:array, _}), do: "textarea"
+  defp input(_), do: "text"
+
+  @doc """
+  A form's errors in the model's words, by field (`Datumo.Vocabulary.errors/3`),
+  or `%{}` while the form hasn't been checked yet.
+  """
+  def errors(_model, _title, %Ecto.Changeset{action: nil}), do: %{}
+  def errors(model, title, changeset), do: Vocabulary.errors(model, title, changeset)
+
+  ## A state view's table
+
+  @doc """
+  A view's columns, `%{name:, label:, type:}`: the read model's `fields:` in
+  the model, or, when the model doesn't say them, the keys of the first row
+  (sorted). Say them (`mix datumo.gen.shape`) and the columns never depend on
+  what happens to be in the store.
+  """
+  def columns(model, title, rows \\ []) do
+    {_, slice} = slice!(model, title)
+
+    fields =
+      case slice.read_model do
+        %{fields: fields} when is_list(fields) and fields != [] ->
+          fields
+
+        _ ->
+          case rows do
+            [row | _] when is_map(row) -> row |> Map.keys() |> Enum.sort() |> Enum.map(&{&1, nil})
+            row when is_map(row) -> row |> Map.keys() |> Enum.sort() |> Enum.map(&{&1, nil})
+            _ -> []
+          end
+      end
+
+    for {name, type} <- fields,
+        do: %{name: name, label: Vocabulary.label(model, title, name), type: type}
+  end
+
+  @doc """
+  What a cell shows for `value` in the column `name`: an enum value's
+  label, `:yes`/`:no` for a boolean, a date as ISO 8601, `nil` for nothing
+  (the component decides how nothing looks; never a made-up `"-"`).
+  """
+  def cell(_model, _title, _name, nil), do: nil
+  def cell(model, title, _name, true), do: Vocabulary.message(model, title, :yes)
+  def cell(model, title, _name, false), do: Vocabulary.message(model, title, :no)
+
+  def cell(model, title, name, value) when is_atom(value),
+    do: Vocabulary.value(model, title, name, value)
+
+  def cell(_model, _title, _name, %struct{} = value)
+      when struct in [Date, Time, DateTime, NaiveDateTime, Decimal],
+      do: to_string(value)
+
+  def cell(_model, _title, _name, value) when is_binary(value) or is_number(value),
+    do: to_string(value)
+
+  def cell(_model, _title, _name, value) when is_list(value),
+    do: Enum.map_join(value, ", ", &to_string/1)
+
+  def cell(_model, _title, _name, value), do: inspect(value)
+
+  @doc "A row's value for a column, by atom or string key."
+  def value(row, name) when is_map(row),
+    do: Map.get(row, name, Map.get(row, to_string(name)))
+
+  ## Actions and navigation
+
+  @doc """
+  The state changes a view's rows lead to: those of the view's chapter that
+  `actor` may call (`can?`) and whose command takes a field the rows have.
+  Each is `%{title:, label:, path:, fields: [name]}`; `link/2` gives a row's
+  link, the form filled in from the row.
+  """
+  def actions(model, title, columns, actor) do
+    {chapter, _} = slice!(model, title)
+    names = MapSet.new(columns, & &1.name)
+
+    for {^chapter, %Slice{type: :state_change, access: access} = s} <-
+          Model.slices(model.__datumo_model__()),
+        access != nil,
+        model.can?(s.name, actor),
+        shared = for(f <- fields(model, s.name), MapSet.member?(names, f.name), do: f.name),
+        shared != [] do
+      %{title: s.name, label: label(s), path: path(s.name), fields: shared}
+    end
+  end
+
+  @doc "An action's path for a row: its form filled in with the row's values."
+  def link(%{path: path, fields: fields}, row) do
+    query = for f <- fields, (v = value(row, f)) != nil, do: {to_string(f), to_string(v)}
+    if query == [], do: path, else: path <> "?" <> URI.encode_query(query)
+  end
+
+  @doc """
+  The navigation for `actor`: the model's chapters in order, each with the
+  pages the router has for its slices that the actor may call. A page is a
+  route to a LiveView that uses `Datumo.Live.Page`; a slice without a page,
+  or one the actor can't call, isn't shown.
+
+      [%{chapter: "Enrollment", pages: [%{title:, label:, path:, kind:}]}]
+  """
+  def nav(router, model, actor) do
+    pages =
+      for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
+            Phoenix.Router.routes(router),
+          Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live__, 0),
+          %{model: ^model, slice: title} <- [mod.__datumo_live__()],
+          into: %{},
+          do: {title, route.path}
+
+    for chapter <- model.__datumo_model__().chapters,
+        entries =
+          for(
+            {chapter_name, s} <- Model.slices(model.__datumo_model__()),
+            chapter_name == chapter.name,
+            path = pages[s.name],
+            path != nil,
+            model.can?(s.name, actor),
+            do: %{title: s.name, label: label(s), path: path, kind: s.type}
+          ),
+        entries != [] do
+      %{chapter: chapter_label(model, chapter.name), pages: entries}
+    end
+  end
+
+  @doc """
+  The slices the model serves (those with `access`) that a page could show:
+  state changes and state views. Automations are never served.
+  """
+  def served(model) do
+    for {chapter, %Slice{type: type, access: access} = s} <-
+          Model.slices(model.__datumo_model__()),
+        type in [:state_change, :state_view],
+        access != nil,
+        do: {chapter, s}
+  end
+end

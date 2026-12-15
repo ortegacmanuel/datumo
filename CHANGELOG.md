@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.60 (unreleased)
+
+- The formatter rules Datumo exports (`import_deps: [:datumo]`) have the
+  vocabulary's words (`vocabulary`, `label`, `message`, `refusals`) and
+  `personal_adopted`: `mix format` no longer puts them in parentheses.
+
 ## 0.7.59 (2026-12-15)
 
 What a screen needs from the model, in core and without Phoenix: the

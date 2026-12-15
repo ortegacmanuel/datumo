@@ -1,0 +1,66 @@
+defmodule Mix.Tasks.Datumo.Live.Check do
+  @shortdoc "Checks the pages against the model"
+  @moduledoc """
+  Holds the app's pages to its model:
+
+    * every page (`use Datumo.Live.Page`) names a live slice the model
+      serves, of a kind a page shows;
+    * every slice the model serves has a page, unless it's listed in
+      `config :<app>, Datumo.Live, without_page: ["Title", …]` (served only
+      through the API, MCP or code);
+    * a view's page reads a view that says its shape (`returns:`), so its
+      columns never depend on what's in the store (a warning).
+
+      mix datumo.live.check
+
+  It exits non-zero when a page names a slice the model doesn't serve or a
+  served slice has no page.
+  """
+  use Mix.Task
+
+  alias Datumo.Live.App
+
+  @impl true
+  def run(_args) do
+    info = App.info()
+    served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
+    without = Application.get_env(String.to_atom(info.app), Datumo.Live, [])[:without_page] || []
+
+    {:ok, modules} = :application.get_key(String.to_atom(info.app), :modules)
+
+    pages =
+      for m <- modules,
+          Code.ensure_loaded?(m) and function_exported?(m, :__datumo_live__, 0),
+          %{model: model, slice: title} = m.__datumo_live__(),
+          model == info.model,
+          do: {title, m}
+
+    errors =
+      for {title, m} <- pages, not Map.has_key?(served, title) do
+        "#{inspect(m)}: #{inspect(title)} isn't a slice the model serves (retired, renamed, or no `access`)"
+      end ++
+        for title <- Map.keys(served) -- Enum.map(pages, &elem(&1, 0)),
+            title not in without do
+          "#{inspect(title)} has no page: mix datumo.live.gen.page #{inspect(title)}"
+        end
+
+    warnings =
+      for {title, _} <- pages,
+          %{type: :state_view, read_model: %{returns: nil}} <- [served[title]] do
+        "#{inspect(title)}: its view doesn't say its shape; columns come from its first row (mix datumo.gen.shape)"
+      end
+
+    Enum.each(warnings, &Mix.shell().info([:yellow, "warning: ", :reset, &1]))
+
+    case errors do
+      [] ->
+        Mix.shell().info(
+          "datumo.live.check: #{length(pages)} page(s), every served slice has one"
+        )
+
+      errors ->
+        Enum.each(errors, &Mix.shell().error/1)
+        Mix.raise("datumo.live.check: #{length(errors)} problem(s)")
+    end
+  end
+end
