@@ -254,7 +254,10 @@ defmodule Datumo.Model do
     unique:}}]`, in order); `nil` when it has none. A pack's element may carry
     the app's `label`. A command or a read model may carry its fields'
     `labels` (`[{field, text}]`) and its enum fields' `values`
-    (`[{field, [{value, text}]}]`), where it says them; `nil` otherwise.
+    (`[{field, [{value, text}]}]`), where it says them; `nil` otherwise. A
+    read model may carry its shape: `returns` (`:list` or `:one`), its
+    `fields` and the `args` a caller sends (`[{name, type}]`); `nil` when
+    it doesn't say.
     """
     defstruct name: nil,
               label: nil,
@@ -265,7 +268,9 @@ defmodule Datumo.Model do
               optional: nil,
               personal: nil,
               labels: nil,
-              values: nil
+              values: nil,
+              returns: nil,
+              args: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -664,6 +669,24 @@ defmodule Datumo.Model do
   The slice's read model (`Datumo.StateView`). `name:` is its board title
   (default: the slice's). `reads_purposes: [:contracts]`: the purposes whose
   restricted values it may read (`Datumo.Store.Personal.restrict/3`).
+
+  ## Its shape
+
+  Since 0.7.59 a read model may say what it returns, so a screen, OpenAPI
+  and MCP know it without running it:
+
+      read_model Catalogue.ReadModel,
+        returns: :list,
+        fields: [book_id: :string, title: :string, lent: :boolean],
+        args: [member_id: :string]
+
+  `returns:` is `:list` (rows) or `:one` (one record, or `nil`); `fields:`
+  the fields of a row or of the record (the types are a command's); `args:`
+  the parameters a caller sends, which `args/1` turns into the read model's
+  arguments (none when `scope/1` fills them). Each scenario of the view
+  checks its result against the shape: every declared field is there
+  (atom or string keys), with a value of its type or `nil`. A row may hold
+  more than the shape says; the shape is what may be shown.
   """
   defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
 
@@ -1365,7 +1388,10 @@ defmodule Datumo.Model do
         :name,
         :reads_purposes,
         :labels,
-        :values
+        :values,
+        :returns,
+        :fields,
+        :args
       ])
 
     {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
@@ -1607,10 +1633,15 @@ defmodule Datumo.Model do
     {words, word_problems} =
       Datumo.Model.Vocabulary.element_words(module, opts, fields, kind, problems == [])
 
+    {shape, shape_problems} =
+      if kind == Datumo.StateView,
+        do: Datumo.Model.Shape.declared(module, opts, fields),
+        else: {%{}, []}
+
     default = default || module |> Module.split() |> List.last()
 
     drift =
-      if problems == [] and fields != nil,
+      if problems == [] and fields != nil and kind == :struct,
         do: field_drift(module, fields) ++ mark_drift(module, marks),
         else: []
 
@@ -1621,8 +1652,13 @@ defmodule Datumo.Model do
        generated: marks[:generated],
        optional: marks[:optional],
        labels: words[:labels],
-       values: words[:values]
-     }, problems ++ option_problems ++ field_problems ++ mark_problems ++ word_problems ++ drift}
+       values: words[:values],
+       returns: shape[:returns],
+       args: shape[:args]
+     },
+     problems ++
+       option_problems ++
+       field_problems ++ mark_problems ++ word_problems ++ shape_problems ++ drift}
   end
 
   # A command's `generated:` and `optional:`: field names the model declares.
@@ -1716,8 +1752,9 @@ defmodule Datumo.Model do
     end
   end
 
-  defp field_type?({:array, type}), do: field_type?(type)
-  defp field_type?(type), do: type in @field_types
+  @doc false
+  def field_type?({:array, type}), do: field_type?(type)
+  def field_type?(type), do: type in @field_types
 
   # The model's fields against the code's: names always, types where the code
   # has them (an Ecto schema's; a plain struct has none).
@@ -2666,6 +2703,8 @@ defmodule Datumo.Model do
       |> put_some("personal", e.personal && Enum.map(e.personal, &personal_to_map/1))
       |> put_some("labels", words_to_map(e.labels))
       |> put_some("values", values_to_map(e.values))
+      |> put_some("returns", e.returns && to_string(e.returns))
+      |> put_known("args", e.args && Enum.map(e.args, &field_to_map/1))
 
   defp personal_to_map({field, opts}) do
     %{
@@ -2714,7 +2753,10 @@ defmodule Datumo.Model do
 
   defp fields?(model) do
     Enum.any?(all_slices(model), fn {_, s} ->
-      Enum.any?([s.command | s.produces], &(is_struct(&1, Element) and &1.fields != nil))
+      Enum.any?(
+        [s.command, s.read_model | s.produces],
+        &(is_struct(&1, Element) and &1.fields != nil)
+      )
     end) or Enum.any?(contract_events(model), fn {_, e} -> e.fields != nil end)
   end
 
@@ -2889,7 +2931,7 @@ defmodule Datumo.Model do
   defp element_from_map(map) do
     known!(
       map,
-      ~w(name label module tags fields generated optional personal labels values),
+      ~w(name label module tags fields generated optional personal labels values returns args),
       "an element"
     )
 
@@ -2906,9 +2948,16 @@ defmodule Datumo.Model do
       optional: marks.("optional") || if(fields, do: []),
       personal: map["personal"] && Enum.map(map["personal"], &personal_from_map/1),
       labels: words_from_map(map["labels"]),
-      values: values_from_map(map["values"])
+      values: values_from_map(map["values"]),
+      returns: returns_from_map(map["returns"]),
+      args: map["args"] && Enum.map(map["args"], &field_from_map/1)
     }
   end
+
+  defp returns_from_map(nil), do: nil
+  defp returns_from_map("list"), do: :list
+  defp returns_from_map("one"), do: :one
+  defp returns_from_map(other), do: raise(ArgumentError, "unknown returns #{inspect(other)}")
 
   defp personal_from_map(map) do
     known!(map, ~w(field subject purpose forgotten unique), "a personal field")

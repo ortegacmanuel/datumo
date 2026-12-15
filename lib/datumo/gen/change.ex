@@ -710,6 +710,27 @@ defmodule Datumo.Gen.Change do
     end
   end
 
+  ## A view's shape
+
+  @doc """
+  Gives the view `title` its shape (`Datumo.Gen.parse_shape/3`'s), in place
+  of the one it had.
+  """
+  def set_shape(ctx, title, shape) do
+    with {:ok, s} <- live(ctx, title),
+         :ok <- kind(s, :state_view, "a state view"),
+         {:ok, model} <-
+           Edit.set_read_model_shape(
+             File.read!(ctx.model_file),
+             title,
+             String.trim_leading(Gen.shape_opts(shape), ", "),
+             ctx.lwp
+           ) do
+      {:ok, [{:write, ctx.model_file, model}]}
+    end
+    |> errors()
+  end
+
   ## A scenario
 
   @doc """

@@ -72,6 +72,11 @@ errors already carry the message. A new refusal in a scenario needs its
 words: `mix datumo.gen.words refusal "<slice>" <reason> "…"`, or `message`
 for words every slice shares.
 
+A view says what it returns in the model (`returns:`, `fields:`, `args:`,
+written by `mix datumo.gen.shape`); its scenarios fail when the read model
+returns something else. Change the shape with the generator, not by
+returning a different term.
+
 ## Checks
 
 - `mix test`: the scenarios of every slice, and the architecture rules.

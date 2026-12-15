@@ -88,6 +88,38 @@ defmodule Datumo.Transport do
   end
 
   @doc """
+  A view's answer as JSON Schema, from its read model's shape in the model
+  (`returns:`, `fields:`): an array of row objects, or a row object or null.
+  `%{}` (anything) when the model doesn't say.
+  """
+  def view_schema(%Slice{read_model: %{returns: nil}}), do: %{}
+
+  def view_schema(%Slice{read_model: %{returns: returns, fields: fields}}) do
+    row =
+      case fields do
+        nil -> %{"type" => "object"}
+        fields -> %{"type" => "object", "properties" => properties(fields)}
+      end
+
+    case returns do
+      :list -> %{"type" => "array", "items" => row}
+      :one -> Map.put(row, "type", ["object", "null"])
+    end
+  end
+
+  @doc """
+  A view's arguments as JSON Schema (an object of the read model's `args:`,
+  as the model declares them), or `nil` when the model doesn't say.
+  """
+  def args_schema(%Slice{read_model: %{args: nil}}), do: nil
+
+  def args_schema(%Slice{read_model: %{args: args}}),
+    do: %{"type" => "object", "properties" => properties(args)}
+
+  defp properties(fields),
+    do: Map.new(fields, fn {name, type} -> {to_string(name), type(nil, name, type)} end)
+
+  @doc """
   The reasons a state change's scenarios expect its decider to refuse with.
   """
   def refusals(%Slice{} = slice), do: Datumo.Model.expected_refusals(slice)

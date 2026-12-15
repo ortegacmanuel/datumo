@@ -106,6 +106,45 @@ defmodule Datumo.Gen do
   defp types,
     do: ~w(string integer float boolean decimal date time utc_datetime naive_datetime map)
 
+  @doc """
+  A read model's shape from a generator's options (since 0.7.59): `returns`
+  (`"list"` or `"one"`), `fields` and `args` (`"book_id:string
+  title:string"`). `{:ok, shape}` (`nil` when none is given) or `{:error,
+  message}`.
+  """
+  def parse_shape(returns, fields, args) do
+    with {:ok, returns} <- parse_returns(returns, fields, args),
+         {:ok, fields} <- shape_fields(fields, "--fields"),
+         {:ok, args} <- shape_fields(args, "--args") do
+      {:ok, returns && %{returns: returns, fields: fields, args: args}}
+    end
+  end
+
+  defp parse_returns(nil, nil, nil), do: {:ok, nil}
+  defp parse_returns(nil, _, _), do: {:error, "--fields and --args go with --returns list|one"}
+  defp parse_returns("list", _, _), do: {:ok, :list}
+  defp parse_returns("one", _, _), do: {:ok, :one}
+  defp parse_returns(other, _, _), do: {:error, "--returns is list or one, not #{inspect(other)}"}
+
+  defp shape_fields(nil, _flag), do: {:ok, nil}
+
+  defp shape_fields(string, flag) do
+    with {:ok, parsed} <- fields(String.split(string)) do
+      if Enum.any?(parsed, fn {_, _, marks} -> marks != [] end),
+        do: {:error, "#{flag}: a view's fields have no marks (:tag, :generated, :optional)"},
+        else: {:ok, Enum.map(parsed, fn {f, t, _} -> {f, t} end)}
+    end
+  end
+
+  @doc "A read model's shape as the options of its `read_model` line."
+  def shape_opts(nil), do: ""
+
+  def shape_opts(%{returns: returns, fields: fields, args: args}) do
+    ", returns: #{inspect(returns)}" <>
+      if(fields, do: ", fields: #{fields(fields, :model)}", else: "") <>
+      if(args, do: ", args: #{fields(args, :model)}", else: "")
+  end
+
   ## Specs
 
   @doc """
@@ -130,7 +169,8 @@ defmodule Datumo.Gen do
       spec
       | read_model: %{
           module: "#{spec.base}.ReadModel",
-          name: Keyword.get(opts, :read_model_name)
+          name: Keyword.get(opts, :read_model_name),
+          shape: Keyword.get(opts, :shape)
         },
         reads: Keyword.fetch!(opts, :reads)
     }
@@ -602,7 +642,8 @@ defmodule Datumo.Gen do
       case spec.kind do
         :state_view ->
           [
-            "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}",
+            "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
+              shape_opts(spec.read_model[:shape]),
             "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]"
           ]
 

@@ -717,6 +717,38 @@ defmodule Datumo.Gen.Edit do
   end
 
   @doc """
+  The model with the view's `read_model` line given `shape` (its options as
+  source, `"returns: :list, fields: [...]"`), in place of the `returns:`,
+  `fields:` and `args:` it had; its other options stay.
+  """
+  def set_read_model_shape(source, title, shape, lwp \\ []) do
+    {:read_model, _, [_, new]} = quoted("read_model X, " <> shape)
+
+    edit(
+      source,
+      fn ast ->
+        update_slice(ast, title, fn list ->
+          case Enum.find_index(list, &(word(&1) == :read_model)) do
+            nil ->
+              {:error, "the view #{inspect(title)} has no `read_model` in the model's source"}
+
+            i ->
+              {:read_model, meta, [module | rest]} = Enum.at(list, i)
+
+              kept =
+                for {k, v} <- List.flatten(rest),
+                    lit(k) not in [:returns, :fields, :args],
+                    do: {k, v}
+
+              {:ok, List.replace_at(list, i, {:read_model, meta, [module, kept ++ new]})}
+          end
+        end)
+      end,
+      lwp
+    )
+  end
+
+  @doc """
   The model with the slice's `refusals` saying `text` for `reason`: the
   statement added, or its entry for `reason` replaced.
   """

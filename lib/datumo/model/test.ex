@@ -92,14 +92,27 @@ defmodule Datumo.Model.Test do
         :read -> Datumo.Scenario.read(given, slice.read_model.module, scenario.input)
       end
 
-    if scenario.matches?.(run.value) do
-      {:ok, run.value}
-    else
-      {:error,
-       "scenario: #{name}\n" <>
-         "the result doesn't match `expect`\n" <>
-         "expect: #{scenario.expect}\n" <>
-         "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)}
+    shape =
+      if scenario.action == :read,
+        do: Datumo.Model.Shape.problems(slice.read_model, run.value),
+        else: []
+
+    cond do
+      not scenario.matches?.(run.value) ->
+        {:error,
+         "scenario: #{name}\n" <>
+           "the result doesn't match `expect`\n" <>
+           "expect: #{scenario.expect}\n" <>
+           "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)}
+
+      shape != [] ->
+        {:error,
+         "scenario: #{name}\n" <>
+           "the view doesn't fit the read model's shape in the model (`returns:`, `fields:`):\n" <>
+           Enum.map_join(shape, "\n", &("  * " <> &1))}
+
+      true ->
+        {:ok, run.value}
     end
   rescue
     error ->

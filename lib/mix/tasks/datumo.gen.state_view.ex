@@ -11,6 +11,10 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
   model knows. Options: `--chapter` and `--reads` (required), `--name` (the
   board's title for the read model, when it isn't the slice's), `--access`.
 
+  The view's shape (see «Its shape» in `Datumo.Model.read_model/2`):
+  `--returns list|one`, `--fields "book_id:string title:string"` (a row's
+  fields) and `--args "member_id:string"` (what a caller sends).
+
   The read model's functions raise `Datumo.NotWritten` until they're
   written, with one `apply_event/2` clause per event read. The draft scenario
   is given one of each event; what the view should show is left to write.
@@ -23,7 +27,15 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
   def run(args) do
     {opts, title} =
       OptionParser.parse!(args,
-        strict: [chapter: :string, reads: :string, name: :string, access: :string]
+        strict: [
+          chapter: :string,
+          reads: :string,
+          name: :string,
+          access: :string,
+          returns: :string,
+          fields: :string,
+          args: :string
+        ]
       )
 
     ctx = Mix.DatumoGen.setup()
@@ -50,10 +62,17 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
         end
       end
 
+    shape =
+      case Datumo.Gen.parse_shape(opts[:returns], opts[:fields], opts[:args]) do
+        {:ok, shape} -> shape
+        {:error, message} -> Mix.raise(message)
+      end
+
     spec =
       Datumo.Gen.state_view(
         Mix.DatumoGen.title!(title),
-        Mix.DatumoGen.common(ctx, opts) ++ [reads: reads, read_model_name: opts[:name]]
+        Mix.DatumoGen.common(ctx, opts) ++
+          [reads: reads, read_model_name: opts[:name], shape: shape]
       )
 
     Mix.DatumoGen.write(spec, ctx)

@@ -22,6 +22,13 @@ once in `model.ex`, the first of the core additions screens need.
   `model.ex`.
 - `to_map/1` and `from_map/1` carry the vocabulary, elements' `labels` and
   `values`, and slices' `refusals`. `Datumo.Model.expected_refusals/1`.
+- A read model's shape: `read_model …, returns: :list | :one, fields: […],
+  args: […]`. Each scenario of the view checks its result against it (every
+  field there, of its type or `nil`). OpenAPI gives the view's answer and
+  query parameters from it, MCP the view tool's input schema
+  (`Datumo.Transport.view_schema/1`, `args_schema/1`).
+- `mix datumo.gen.state_view … --returns list --fields "…" --args "…"`, and
+  `mix datumo.gen.shape "View" …` for a view that exists.
 
 ## 0.7.58 (2026-12-14)
 

@@ -111,10 +111,31 @@ if Code.ensure_loaded?(Plug) do
           "The query parameters are the read model's arguments " <>
             "(`#{inspect(slice.read_model.module)}`).",
         "x-datumo-access" => to_string(slice.access),
-        "responses" => Map.merge(common(slice), %{"200" => json("The view", %{})})
+        "responses" =>
+          Map.merge(common(slice), %{
+            "200" => json("The view", Datumo.Transport.view_schema(slice))
+          })
       }
+      |> parameters(slice)
       |> security(slice, schemes)
       |> deprecated(slice)
+    end
+
+    # The read model's `args:`, as query parameters, when the model says them.
+    defp parameters(operation, slice) do
+      case Datumo.Transport.args_schema(slice) do
+        nil ->
+          operation
+
+        %{"properties" => properties} ->
+          Map.put(
+            operation,
+            "parameters",
+            for {name, schema} <- Enum.sort(properties) do
+              %{"name" => name, "in" => "query", "required" => false, "schema" => schema}
+            end
+          )
+      end
     end
 
     defp deprecated(operation, %Slice{status: :deprecated} = slice) do

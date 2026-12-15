@@ -168,7 +168,7 @@ defmodule Datumo.MCP do
         deprecated(slice) <>
           "View «#{slice.name}» (read-only). Its arguments are the read model's " <>
           "(#{inspect(slice.read_model.module)}); none when it reads what belongs to the caller.",
-      "inputSchema" => %{"type" => "object"},
+      "inputSchema" => Datumo.Transport.args_schema(slice) || %{"type" => "object"},
       "annotations" => %{"readOnlyHint" => true, "openWorldHint" => false}
     }
   end
