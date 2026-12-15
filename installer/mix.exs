@@ -2,7 +2,7 @@ defmodule DatumoNew.MixProject do
   use Mix.Project
 
   # Released in step with Datumo: the app it makes depends on this version.
-  @version "0.7.66"
+  @version "0.7.67"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do

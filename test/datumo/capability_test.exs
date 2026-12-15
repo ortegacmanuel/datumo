@@ -185,4 +185,14 @@ defmodule Datumo.CapabilityTest do
       end)
     end
   end
+
+  test "the installer puts other apps' config before import_config, accents above or not" do
+    existing =
+      "# Configuración: aquí, sí.\nconfig :app, :x, 1\n\n# Import it. This must remain at the bottom\nimport_config \"#{"dev"}.exs\"\n"
+
+    line = "config :swoosh, :api_client, false\n"
+
+    assert Mix.Tasks.Datumo.Capability.Install.insert(existing, line) ==
+             "# Configuración: aquí, sí.\nconfig :app, :x, 1\n\n# Import it. This must remain at the bottom\n\nconfig :swoosh, :api_client, false\n\nimport_config \"dev.exs\"\n"
+  end
 end

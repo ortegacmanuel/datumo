@@ -121,10 +121,13 @@ defmodule Mix.Tasks.Datumo.Capability.Install do
   end
 
   # Before `import_config`, so the environment's files still override it.
-  defp insert(existing, line) do
+  # The index is in bytes (accents before it count twice), so the cut is too.
+  @doc false
+  def insert(existing, line) do
     case Regex.run(~r/^import_config\b.*$/m, existing, return: :index) do
       [{at, _}] ->
-        {before, rest} = String.split_at(existing, at)
+        before = binary_part(existing, 0, at)
+        rest = binary_part(existing, at, byte_size(existing) - at)
         String.trim_trailing(before) <> "\n\n" <> line <> "\n" <> rest
 
       nil ->

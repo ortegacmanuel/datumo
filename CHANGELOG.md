@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.67 (2026-12-15)
+
+  * `mix datumo.capability.install`: other apps' config (`also:`, e.g.
+    Swoosh's HTTP client) lands before `import_config` again in a
+    `config/config.exs` with accents or other non-ASCII text above it.
+    Before, a byte offset was used as a character count, and the line was
+    put in the middle of the text a few characters later.
+  * datumo_auth 0.1.6: Change password refuses a wrong current password
+    even within 20 minutes of signing in (`:wrong_password`).
+
 ## 0.7.66 (2026-12-15)
 
   * `mix datumo.pack.install --access "Title=role"` (repeatable): serves
