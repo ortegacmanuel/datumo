@@ -173,7 +173,8 @@ defmodule Datumo.Live.Templates do
       end
 
       @doc """
-      A form field: its label, its input and its errors (already in words).
+      A form field: its label, its input and its errors (already in words),
+      shown once the person has used the field or sent the form.
       `input`: an HTML input type, `"select"` (with `options`) or `"textarea"`.
       """
       attr :field, Phoenix.HTML.FormField, required: true
@@ -190,7 +191,7 @@ defmodule Datumo.Live.Templates do
           assigns
           |> assign(:id, assigns.field.id)
           |> assign(:error_id, assigns.field.id <> "-error")
-          |> assign(:invalid, assigns.errors != [])
+          |> assign(:invalid, assigns.errors != [] and used_input?(assigns.field))
 
         ~H"""
         <div class="mb-4">

@@ -18,7 +18,7 @@ defmodule Datumo.Live.Page do
     * `"validate"`: `Model.validate/2` as the person types; errors in the
       model's words in `@datumo.errors`.
     * `"submit"`: `Model.execute/3`. Done: `after_success/2` (a flash with
-      the `:done` message and an empty form, by default). Refused: the
+      the `:done` message and the form as the URL filled it, by default). Refused: the
       refusal's message in `@datumo.refusal`. Invalid: the errors.
 
   ## A state view
@@ -164,7 +164,10 @@ defmodule Datumo.Live.Page do
     names = MapSet.new(fields, &to_string(&1.name))
     given = Map.filter(params, fn {k, _} -> MapSet.member?(names, k) end)
     {:ok, changeset} = model.validate(title, given)
-    form(socket, %{changeset | action: nil})
+
+    socket
+    |> assign(:datumo, Map.put(socket.assigns.datumo, :prefill, given))
+    |> form(%{changeset | action: nil})
   end
 
   defp form(socket, changeset) do
@@ -236,8 +239,8 @@ defmodule Datumo.Live.Page do
 
   @doc false
   def after_success(_events, socket) do
-    %{model: model, title: title} = socket.assigns.datumo
-    {:ok, changeset} = model.validate(title, %{})
+    %{model: model, title: title} = datumo = socket.assigns.datumo
+    {:ok, changeset} = model.validate(title, datumo[:prefill] || %{})
 
     {:noreply,
      socket

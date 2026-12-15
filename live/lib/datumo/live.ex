@@ -213,7 +213,8 @@ defmodule Datumo.Live do
 
   @doc """
   The state changes a view's rows lead to: those of the view's chapter that
-  `actor` may call (`can?`) and whose command takes a field the rows have.
+  `actor` may call (`can?`) and whose command takes an id the rows have
+  (`course_id`: a field named `id` or ending in `_id`).
   Each is `%{title:, label:, path:, fields: [name]}`; `link/2` gives a row's
   link, the form filled in from the row.
   """
@@ -226,10 +227,14 @@ defmodule Datumo.Live do
         access != nil,
         model.can?(s.name, actor),
         shared = for(f <- fields(model, s.name), MapSet.member?(names, f.name), do: f.name),
-        shared != [] do
+        Enum.any?(shared, &id?/1) do
       %{title: s.name, label: label(s), path: path(s.name), fields: shared}
     end
   end
+
+  # A field that names a thing (`course_id`, `id`): what makes a row's
+  # action about that row rather than about something alike.
+  defp id?(field), do: field |> to_string() |> String.match?(~r/(^|_)id$/)
 
   @doc "An action's path for a row: its form filled in with the row's values."
   def link(%{path: path, fields: fields}, row) do
