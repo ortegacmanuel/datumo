@@ -10,12 +10,17 @@ defmodule Datumo.LiveNextStepTest do
     assert Enum.map(Live.columns(Model, "Shelf"), & &1.name) == [:book_id, :title]
   end
 
-  test "row actions from any chapter, when the row has every id their command takes" do
+  test "with a next step, row actions from any chapter, when the row has every id their command takes" do
     actions = Live.actions(Model, "Shelf", Live.columns(Model, "Shelf"), @member)
 
     # The view's chapter first; "Move book" needs a shelf_id the rows don't have.
     assert Enum.map(actions, & &1.title) == ["Lend book", "Retire book", "Join queue"]
     assert Live.actions(Model, "Shelf", Live.columns(Model, "Shelf"), nil) == []
+  end
+
+  test "a view without a next step keeps to its chapter's actions" do
+    actions = Live.actions(Model, "Loans", Live.columns(Model, "Loans"), @member)
+    assert Enum.map(actions, & &1.title) == ["Lend book", "Retire book"]
   end
 
   test "a next step is offered only on the rows that lead to it; other actions on all" do

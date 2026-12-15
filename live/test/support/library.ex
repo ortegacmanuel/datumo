@@ -117,6 +117,15 @@ defmodule Datumo.LiveNextStepTest.Model do
       access :member
     end
 
+    state_view "Loans" do
+      read_model T.Shelf,
+        returns: :list,
+        fields: [book_id: :string, title: :string]
+
+      reads [T.BookAdded]
+      access :member
+    end
+
     state_change "Lend book" do
       command T.Lend
       decider T.Decider

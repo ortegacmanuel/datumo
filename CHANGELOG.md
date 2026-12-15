@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.64 (unreleased)
+## 0.7.64 (2026-12-15)
 
   * A view may say a row's **next step**: `next_step: :field` on its read
     model, a string field holding the title of the slice the row leads to

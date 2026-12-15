@@ -235,8 +235,9 @@ defmodule Datumo.Live do
   @doc """
   The state changes a view's rows lead to: those `actor` may call (`can?`)
   whose command takes ids (`course_id`: a field named `id` or ending in
-  `_id`, not generated) and the rows have every one of them, from any
-  chapter, the view's own first.
+  `_id`, not generated) and the rows have every one of them: from the
+  view's chapter, or, when the view declares a next step, from any chapter,
+  the view's own first.
 
   Each is `%{title:, label:, path:, fields: [name], step: field | nil}`;
   `link/2` gives a row's link, the form filled in from the row. When the
@@ -251,9 +252,12 @@ defmodule Datumo.Live do
     names = if step, do: MapSet.put(names, step), else: names
     steps = if step, do: Model.next_steps(model, title), else: []
 
+    # A view with a next step reaches across chapters; one without keeps to
+    # its own, so it doesn't offer every chapter's actions on every row.
     slices =
       model.__datumo_model__()
       |> Model.slices()
+      |> Enum.filter(fn {c, _} -> step != nil or c == chapter end)
       |> Enum.sort_by(fn {c, _} -> c != chapter end)
 
     for {_, %Slice{type: :state_change, access: access} = s} <- slices,

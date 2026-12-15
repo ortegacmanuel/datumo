@@ -103,10 +103,10 @@ holds the API token).
 
 ### What a row leads to
 
-A view's rows offer the state changes the actor may call whose command
-takes ids the row has (every one of them), from any chapter: a course row
-offers "Enroll student", and "Join waitlist" from the Waitlist chapter.
-Whom the role can never let call something never sees it.
+A view's rows offer the state changes of its chapter that the actor may
+call and whose command takes ids the row has (every one of them): a course
+row offers "Enroll student". Whom the role can never let call something
+never sees it.
 
 What may be done *now* depends on state, which `access` doesn't know: a
 full course can't be enrolled in. The view says it, in a field holding
@@ -124,7 +124,9 @@ Map.put(course, :next_step, step)
 
 Its scenarios show it (each value is checked to be a slice of the model),
 and the slices they name are the view's next steps: each is offered only
-on the rows that lead to it; the other actions stay on every row. The
+on the rows that lead to it; the other actions stay on every row. A view
+with a next step also reaches across chapters: the catalogue offers "Join
+waitlist", from the Waitlist chapter. The
 decider still has the last word: two people may both see the last seat.
 
 ## 3. Sign-in

@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.1.5 (unreleased)
+## 0.1.5 (2026-12-15)
 
-  * Row actions from any chapter: a state change is offered on a view's
-    rows when the actor may call it and the rows carry every id its command
-    takes (generated ones aside), the view's chapter first. Before, only the
-    view's chapter, and any one shared id was enough.
+  * A state change is offered on a view's rows when the actor may call it
+    and the rows carry every id its command takes (generated ones aside);
+    before, any one shared id was enough. A view that declares a next step
+    reaches across chapters (the view's own first); one without keeps to
+    its chapter, as before.
   * A view's next step: the state changes its scenarios name as next steps
     are offered only on the rows that lead to them
     (`Datumo.Live.offered?/2`); the others on every row. In a list the next
