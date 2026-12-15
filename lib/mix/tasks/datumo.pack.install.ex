@@ -65,6 +65,8 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
         | hooks: Datumo.Pack.hooks(spec, opts[:version] || Enum.max(Datumo.Pack.versions(spec)))
       })
     )
+
+    Mix.DatumoGen.ensure_personal(ctx)
   end
 
   defp setting(spec, name, value) do

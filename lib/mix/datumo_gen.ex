@@ -34,6 +34,85 @@ defmodule Mix.DatumoGen do
   end
 
   @doc false
+  # Once the model keeps personal data, the app runs the personal layer
+  # (`Datumo.Store.Personal`): a vault and a secret in development (beside
+  # the store, `/data/` is ignored by git) and in the tests (in memory), and
+  # `personal:` on `Datumo.App`. Production's is `mix datumo.gen.deploy`'s.
+  # Each file is changed only when it says nothing of `:personal` yet.
+  def ensure_personal(ctx) do
+    module = ctx.config.model
+    # The model as just compiled, not the one loaded before the change.
+    :code.purge(module)
+    :code.delete(module)
+    Code.ensure_loaded!(module)
+
+    if Datumo.Model.personal(module.__datumo_model__()) != %{} do
+      app = ctx.app
+
+      secret = fn -> :crypto.strong_rand_bytes(32) |> Base.encode64() end
+
+      append = fn path, block ->
+        if File.exists?(path) and not (File.read!(path) =~ ":personal") do
+          File.write!(path, String.trim_trailing(File.read!(path)) <> "\n" <> block)
+          Mix.shell().info([:green, "* updating ", :reset, path, " (:personal)"])
+        end
+      end
+
+      append.("config/dev.exs", """
+
+      # Personal data (`personal:` fields: emails, names…) is kept out of the
+      # events, in a vault beside the store (Datumo.Store.Personal). This secret
+      # protects nothing real; production's is mix datumo.gen.deploy's.
+      config :#{app}, :personal,
+        vault: {Datumo.Vault.Files, path: System.get_env("VAULT_PATH", "data/vault")},
+        secret: "#{secret.()}"
+      """)
+
+      append.("config/test.exs", """
+
+      # The vault in memory: every run of the suite starts clean, as the store does.
+      config :#{app}, :personal,
+        vault: {Datumo.Vault.Memory, []},
+        secret: "#{secret.()}"
+      """)
+
+      application = "lib/#{app}/application.ex"
+
+      if File.exists?(application) and not (File.read!(application) =~ "personal:") do
+        source = File.read!(application)
+
+        new =
+          Regex.replace(
+            ~r/(\{Datumo\.App,\s*model: [A-Za-z0-9_.]+,)/,
+            source,
+            "\\1 personal: Application.fetch_env!(:#{app}, :personal),",
+            global: false
+          )
+
+        new =
+          if new != source, do: IO.iodata_to_binary([Code.format_string!(new), "\n"]), else: new
+
+        if new != source do
+          File.write!(application, new)
+
+          Mix.shell().info([
+            :green,
+            "* updating ",
+            :reset,
+            application,
+            " (personal: on Datumo.App)"
+          ])
+        else
+          Mix.shell().info([
+            :yellow,
+            "  Start Datumo.App with `personal: Application.fetch_env!(:#{app}, :personal)` (#{application})"
+          ])
+        end
+      end
+    end
+  end
+
+  @doc false
   # Applies a change's ops (`Datumo.Gen.Change`), formatted, then compiles.
   def apply_change({:error, problems}, _next) do
     Mix.raise("nothing changed:\n" <> Enum.map_join(problems, "\n", &"  * #{&1}"))
@@ -54,6 +133,9 @@ defmodule Mix.DatumoGen do
       end
     end
 
+    # `compile` runs `compile.all` and `compile.elixir` once per task: run
+    # earlier (setup), they'd be skipped and the change not compiled.
+    for task <- ~w(compile.all compile.elixir), do: Mix.Task.reenable(task)
     Mix.Task.rerun("compile")
     if next, do: Mix.shell().info("\n" <> next)
   end

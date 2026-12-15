@@ -63,6 +63,8 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
       route(info, title, module)
     end
+
+    App.format_touched()
   end
 
   defp home(info) do

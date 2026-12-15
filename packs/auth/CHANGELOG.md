@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (unreleased)
+
+  * `datumo_mail` is optional: model version 1 sends no mail and doesn't
+    need it (nor Swoosh). An app on version 2 adds it; without it, the
+    check says so.
+
 ## 0.1.3 (2026-12-15)
 
   * Every refusal has English words (the slices' `refusals`), so an app

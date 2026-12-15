@@ -54,6 +54,23 @@ in a processor, before the command it returns.
 That's what makes a scenario a plain function call, and a decision
 replayable.
 
+## Who's calling: an account, from the first day
+
+Every call has an actor, and the model says who may make it: a slice's
+`access` (`:student`, `:admin`, `:signed_in`, `:public`), and the model's
+`actors`, the people those names stand for, in a person's words, with what
+each one's home shows. `mix test` fails when a slice names an access no
+actor stands for.
+
+An actor is an **account**: `%{account_id: "…", roles: ["…"]}`. That's the
+shape before anyone signs in (in development, a fake account chosen in the
+bar at the top) and after (datumo_auth's sessions and API keys). So sign-in
+is something an app adds when it's ready, not something it's built around:
+the slices, their scenarios and the leaves that read the actor
+(`generated/1` puts `account_id` on a command, a view's `scope/1` reads
+it) don't change when it comes. [People and sign-in](people-and-sign-in.md)
+is the path, step by step.
+
 ## One decision, the events it needs
 
 A decision reads exactly the events it needs, chosen by type and tag, not an

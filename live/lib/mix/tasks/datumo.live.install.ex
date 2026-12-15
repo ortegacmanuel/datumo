@@ -13,21 +13,26 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     * `lib/<app>_web/model_components.ex`, `<App>Web.ModelComponents`: the
       page shell (navigation by chapter), a state change's form, a view's
       table or facts, laid out with `UI`.
-    * `lib/<app>_web/actor.ex`, `<App>Web.Actor`: who is calling, as an
-      `on_mount`. Its `actor/1` is the app's to write.
-    * The router: a `live_session` for the pages.
+    * Who is calling, an account `%{account_id:, roles:}`:
+      `lib/<app>_web/actor.ex` (`<App>Web.Actor`, an `on_mount`), and in
+      development fake accounts a click away: one per access the model
+      names (`Datumo.Live.Dev`), from the bar at the top (`AccountBar`, in
+      the root layout) or `/dev/as/<name>` (`DevSessionController`).
+    * The router: a `live_session` for the pages, and the development route.
 
-  `--auth` (with datumo_auth in the model, `mix datumo.pack.install
-  Datumo.Auth`): people sign in. `<App>Web.Actor` is the session's account,
-  and the app gets the sign-in page (`SessionController`, `SessionHTML`),
-  `Datumo.Auth.Plug` in the `:browser` pipeline, the bar at the top
-  (`AccountBar`, in the root layout: sign in or out), and in development an
-  account per role in `config/dev.exs`, real accounts of the model a click
-  away (`/dev/as/<name>`, `DevSessionController`). The pack line gets
-  `session: "auth_token"` when it has no `session:` (LiveView reads the
-  token from the session).
+  `--auth`, once datumo_auth is in the model (`mix datumo.pack.install
+  Datumo.Auth`): people sign in, and nothing that reads the actor changes.
+  `Actor`, `DevSessionController` and `AccountBar` become their signed-in
+  versions (replaced while they're as written; otherwise kept, and it says
+  what to change), and the app gets the sign-in page (`SessionController`,
+  `SessionHTML`), `Datumo.Auth.Plug` in the `:browser` pipeline, sign-in
+  and sign-out routes, and in development an account per role in
+  `config/dev.exs`: real accounts of the model, registered the first time
+  they're chosen. The pack line gets `session: "auth_token"` when it has no
+  `session:` (LiveView reads the token from the session). See the guide
+  «People and sign-in».
 
-  Every file is the app's once written: running it again keeps them.
+  Every other file is the app's once written: running it again keeps it.
   `--pages` then writes the home and a page for every slice the model
   serves (`mix datumo.live.gen.page --all`).
   """
@@ -48,20 +53,7 @@ defmodule Mix.Tasks.Datumo.Live.Install do
       Templates.model_components(info.web)
     )
 
-    actor =
-      if auth,
-        do: AuthTemplates.actor(info.web, auth.key),
-        else: Templates.actor(info.web, info.app)
-
-    if (App.write_new(Path.join(info.web_dir, "actor.ex"), actor) == :kept and auth) &&
-         not (File.read!(Path.join(info.web_dir, "actor.ex")) =~ "Datumo.Auth") do
-      Mix.shell().info([
-        :yellow,
-        "  #{info.web}.Actor is yours and doesn't read the session's account yet: ",
-        :reset,
-        "its actor/1 is `Datumo.Auth.Identity.from_session(session[#{inspect(auth.key)}])`"
-      ])
-    end
+    people(info, auth)
 
     App.update("assets/css/app.css", fn css ->
       if css =~ "mix datumo.live.install",
@@ -70,13 +62,29 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     end)
 
     App.update(info.router, fn router ->
-      if router =~ Templates.router_marker() do
-        router
-      else
-        [head, tail] = split_last_end(router)
-        head <> Templates.router_block(info.web) <> tail
-      end
+      router
+      |> add_block(Templates.router_marker(), Templates.router_block(info.web))
+      |> add_block(
+        AuthTemplates.dev_router_marker(),
+        AuthTemplates.dev_router_block(info.web, info.app)
+      )
     end)
+
+    root = Path.join([info.web_dir, "components", "layouts", "root.html.heex"])
+
+    if File.exists?(root) do
+      App.update(root, fn html ->
+        if html =~ "AccountBar",
+          do: html,
+          else:
+            String.replace(
+              html,
+              ~r/(<body[^>]*>\n)/,
+              "\\1    <#{info.web}.AccountBar.bar actor={assigns[:actor]} dev_as={assigns[:dev_as]} />\n",
+              global: false
+            )
+      end)
+    end
 
     if auth, do: install_auth(info, auth)
 
@@ -85,10 +93,11 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     The pages' plumbing is in, and its look is yours (assets/css/app.css,
     #{info.web}.UI). Next:
 
-      * who is calling: #{if auth, do: "the session's account (#{info.web}.Actor)", else: "#{info.web}.Actor.actor/1 (in development, set\n    `config :#{info.app}, #{info.web}.Actor, dev_actor: …`)"};
+      * who is calling: #{if auth, do: "the account signed in (#{info.web}.Actor)", else: "in development, a fake account chosen in the bar at the top;\n    people sign in once datumo_auth is in (mix datumo.live.install --auth)"};
       * the home and the pages: mix datumo.live.gen.page --all
     """)
 
+    App.format_touched()
     if opts[:pages], do: Mix.Task.run("datumo.live.gen.page", ["--all"])
   end
 
@@ -133,6 +142,61 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     %{key: key, accounts: accounts}
   end
 
+  # Who is calling: Actor, DevSessionController and AccountBar. Before
+  # sign-in, their fake versions; with --auth, their signed-in versions, in
+  # place of fake ones still as written.
+  defp people(info, auth) do
+    controllers = Path.join(info.web_dir, "controllers")
+
+    files = [
+      {Path.join(info.web_dir, "actor.ex"), AuthTemplates.fake_actor(info.web, info.app),
+       auth && AuthTemplates.actor(info.web, auth.key)},
+      {Path.join(controllers, "dev_session_controller.ex"),
+       AuthTemplates.fake_dev_session_controller(info.web, info.app, info.model),
+       auth && AuthTemplates.dev_session_controller(info.web, info.app, info.model)},
+      {Path.join(info.web_dir, "account_bar.ex"),
+       AuthTemplates.fake_account_bar(info.web, info.app),
+       auth && AuthTemplates.account_bar(info.web, info.app)}
+    ]
+
+    for {path, fake, signed_in} <- files do
+      cond do
+        signed_in == nil ->
+          App.write_new(path, fake)
+
+        File.exists?(path) and same?(File.read!(path), fake) ->
+          File.write!(path, signed_in)
+          App.touched(path)
+          Mix.shell().info([:green, "* replacing ", :reset, path, " (as written: now signed in)"])
+
+        File.exists?(path) and not same?(File.read!(path), signed_in) ->
+          Mix.shell().info([
+            :yellow,
+            "* exists ",
+            :reset,
+            path,
+            " (yours, changed: compare it with what --auth writes, in deps/datumo_live's ",
+            "Datumo.Live.AuthTemplates)"
+          ])
+
+        true ->
+          App.write_new(path, signed_in)
+      end
+    end
+  end
+
+  # The same code, whatever the formatting.
+  defp same?(a, b), do: String.replace(a, ~r/\s+/, "") == String.replace(b, ~r/\s+/, "")
+
+  defp add_block(router, marker, block) do
+    if router =~ marker do
+      router
+    else
+      [head, tail] = split_last_end(router)
+      head <> block <> tail
+    end
+  end
+
   defp install_auth(info, auth) do
     controllers = Path.join(info.web_dir, "controllers")
 
@@ -142,16 +206,6 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     )
 
     App.write_new(Path.join(controllers, "session_html.ex"), AuthTemplates.session_html(info.web))
-
-    App.write_new(
-      Path.join(controllers, "dev_session_controller.ex"),
-      AuthTemplates.dev_session_controller(info.web, info.app, info.model)
-    )
-
-    App.write_new(
-      Path.join(info.web_dir, "account_bar.ex"),
-      AuthTemplates.account_bar(info.web, info.app)
-    )
 
     App.update(info.router, fn router ->
       router =
@@ -165,32 +219,15 @@ defmodule Mix.Tasks.Datumo.Live.Install do
               global: false
             )
 
-      if router =~ AuthTemplates.router_marker() do
-        router
-      else
-        [head, tail] = split_last_end(router)
-        head <> AuthTemplates.router_block(info.web, info.app) <> tail
-      end
+      add_block(
+        router,
+        AuthTemplates.router_marker(),
+        AuthTemplates.router_block(info.web, info.app)
+      )
     end)
 
-    root = Path.join([info.web_dir, "components", "layouts", "root.html.heex"])
-
-    if File.exists?(root) do
-      App.update(root, fn html ->
-        if html =~ "AccountBar",
-          do: html,
-          else:
-            String.replace(
-              html,
-              ~r/(<body[^>]*>\n)/,
-              "\\1    <#{info.web}.AccountBar.bar actor={assigns[:actor]} dev_as={assigns[:dev_as]} />\n",
-              global: false
-            )
-      end)
-    end
-
     App.update("config/dev.exs", fn config ->
-      if config =~ "DevSessionController",
+      if config =~ "@example.test",
         do: config,
         else:
           String.trim_trailing(config) <>

@@ -341,6 +341,13 @@ change fails the check:
 A new fact is a new event type, and the old one is retired in the model when
 nothing produces it any more.
 
+## 11. People, pages and sign-in
+
+Courses so far is called over HTTP and MCP. Who its people are (students,
+an administrator, visitors), what each one's home shows, its pages, and
+signing in come next, each when the app is ready for it: [People and
+sign-in](people-and-sign-in.md).
+
 ## From a board
 
 The same app can start from an [Event Modeling](https://eventmodeling.org)

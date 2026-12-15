@@ -1,8 +1,123 @@
 defmodule Datumo.Live.AuthTemplates do
   @moduledoc false
-  # What `mix datumo.live.install --auth` writes into the app: signing in and
-  # out with datumo_auth, and, in development, its accounts a click away.
-  # Every file is the app's once written.
+  # Who is calling, as `mix datumo.live.install` writes it into the app.
+  # Without --auth: in development, fake accounts a click away
+  # (`Datumo.Live.Dev`), nobody elsewhere. With --auth: signing in and out
+  # with datumo_auth, and in development its real accounts a click away. Both
+  # give the same actor, `%{account_id:, roles:}`. Every file is the app's
+  # once written; --auth replaces the fake ones only while they're as written.
+
+  @doc "Who is calling, before sign-in: in development, the account chosen."
+  def fake_actor(web, app) do
+    ~s'''
+    defmodule #{web}.Actor do
+      @moduledoc """
+      Who is calling, for every page (`on_mount`): `socket.assigns.actor`, an
+      account `%{account_id:, roles:}`, or nil for nobody, who reaches only
+      the `:public` slices. Written by `mix datumo.live.install`; yours.
+
+      There's no sign-in yet: in development the bar at the top acts as a
+      fake account (`/dev/as/<name>`, #{web}.DevSessionController), and
+      elsewhere nobody is anyone. The accounts have the shape datumo_auth's
+      have, so `mix datumo.live.install --auth` swaps this module for one
+      that reads the session's real account, and nothing else changes.
+      """
+      import Phoenix.Component, only: [assign: 3]
+
+      def on_mount(:default, _params, session, socket) do
+        {:cont,
+         socket
+         |> assign(:actor, actor(session))
+         |> assign(:dev_as, session["dev_as"])}
+      end
+
+      @doc "The actor of a browser session, or nil."
+      def actor(session) do
+        if Application.get_env(:#{app}, :dev_routes, false),
+          do: #{web}.DevSessionController.actors()[session["dev_as"]]
+      end
+    end
+    '''
+  end
+
+  @doc "In development, before sign-in: act as one of the fake accounts."
+  def fake_dev_session_controller(web, app, model) do
+    ~s'''
+    defmodule #{web}.DevSessionController do
+      @moduledoc """
+      In development only (`:dev_routes`): `/dev/as/<name>` acts as one of the
+      fake accounts (`Datumo.Live.Dev`: one per access the model names, or
+      `config :#{app}, #{web}.DevSessionController, actors: …`);
+      `/dev/as/nobody` as nobody.
+      """
+      use #{web}, :controller
+
+      def as(conn, %{"who" => "nobody"}),
+        do: conn |> delete_session("dev_as") |> redirect(to: ~p"/")
+
+      def as(conn, %{"who" => who}) do
+        if Map.has_key?(actors(), who),
+          do: conn |> put_session("dev_as", who) |> redirect(to: ~p"/"),
+          else: conn |> put_flash(:error, "No development account \#{who}.") |> redirect(to: ~p"/")
+      end
+
+      @doc "The fake accounts, by name."
+      def actors do
+        configured = Application.get_env(:#{app}, __MODULE__, [])[:actors]
+        Datumo.Live.Dev.actors(#{inspect(model)}, configured)
+      end
+
+      @doc "The names the bar offers."
+      def names, do: Datumo.Live.Dev.names(actors())
+    end
+    '''
+  end
+
+  @doc "The bar at the top, before sign-in: development only."
+  def fake_account_bar(web, app) do
+    ~s'''
+    defmodule #{web}.AccountBar do
+      @moduledoc """
+      The bar at the top of every page (the root layout). In development
+      (`:dev_routes`): who you're acting as, and the other fake accounts a
+      click away. Elsewhere nothing, until people sign in (`mix
+      datumo.live.install --auth`). Yours.
+      """
+      use Phoenix.Component
+
+      attr :actor, :any, default: nil
+      attr :dev_as, :string, default: nil
+
+      def bar(assigns) do
+        assigns =
+          assign(assigns,
+            names:
+              if(Application.get_env(:#{app}, :dev_routes, false),
+                do: #{web}.DevSessionController.names(),
+                else: []
+              )
+          )
+
+        ~H"""
+        <div
+          :if={@names != []}
+          class="flex flex-wrap items-center gap-3 border-b border-line bg-warn-soft px-4 py-1.5 text-xs text-ink-soft"
+        >
+          <span>Development · <strong class="text-ink">{(@actor && @dev_as) || "nobody"}</strong></span>
+          <a
+            :for={name <- @names}
+            :if={name != ((@actor && @dev_as) || "nobody")}
+            href={"/dev/as/" <> name}
+            class="underline hover:text-ink"
+          >
+            {name}
+          </a>
+        </div>
+        """
+      end
+    end
+    '''
+  end
 
   @doc "Who is calling: the session's account (datumo_auth)."
   def actor(web, key) do
@@ -151,6 +266,9 @@ defmodule Datumo.Live.AuthTemplates do
       @doc "The development accounts, by name."
       def accounts, do: Application.get_env(:#{app}, __MODULE__, [])[:accounts] || %{}
 
+      @doc "The names the bar offers."
+      def names, do: Enum.sort(Map.keys(accounts())) ++ ["nobody"]
+
       # Registered the first time (refused after: it exists), and its roles
       # granted each time, so a role added in the config is there next time.
       defp ensure(account) do
@@ -190,9 +308,7 @@ defmodule Datumo.Live.AuthTemplates do
         dev? = Application.get_env(:#{app}, :dev_routes, false)
 
         names =
-          if dev?,
-            do: Map.keys(#{web}.DevSessionController.accounts()) ++ ["nobody"],
-            else: []
+          if dev?, do: #{web}.DevSessionController.names(), else: []
 
         assigns = assign(assigns, dev?: dev?, names: names)
 
@@ -226,7 +342,7 @@ defmodule Datumo.Live.AuthTemplates do
   end
 
   @doc "The routes, inside the router."
-  def router_block(web, app) do
+  def router_block(web, _app) do
     """
 
       # Signing in and out (datumo_auth): #{web}.SessionController.
@@ -237,8 +353,15 @@ defmodule Datumo.Live.AuthTemplates do
         post "/sign-in", SessionController, :create
         delete "/sign-out", SessionController, :delete
       end
+    \
+    """
+  end
 
-      # In development, sign in as an account of config/dev.exs: /dev/as/<name>.
+  @doc "The development route: act as someone, /dev/as/<name>."
+  def dev_router_block(web, app) do
+    """
+
+      # In development, act as someone: /dev/as/<name> (#{web}.DevSessionController).
       if Application.compile_env(:#{app}, :dev_routes) do
         scope "/dev", #{web} do
           pipe_through :browser
@@ -248,6 +371,9 @@ defmodule Datumo.Live.AuthTemplates do
       end\
     """
   end
+
+  @doc "The marker of the development route."
+  def dev_router_marker, do: ~s(get "/as/:who", DevSessionController, :as)
 
   @doc "The marker of the routes above."
   def router_marker, do: "# Signing in and out (datumo_auth)"

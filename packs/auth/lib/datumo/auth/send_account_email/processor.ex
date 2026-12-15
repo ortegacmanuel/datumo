@@ -13,6 +13,10 @@ defmodule Datumo.Auth.SendAccountEmail.Processor do
 
   A transient failure (the provider down, mail off) is tried again later.
   """
+
+  # datumo_mail (and Swoosh with it) is optional: only model version 2 mails,
+  # and an app on version 2 has it (`requires:`).
+  @compile {:no_warn_undefined, [Datumo.Mail, Swoosh.Email]}
   use Datumo.Processor
 
   alias Datumo.Auth.{AccountEvents, Link, RecordAccountEmail}
@@ -49,8 +53,8 @@ defmodule Datumo.Auth.SendAccountEmail.Processor do
 
     email =
       case Datumo.Pack.hook(Datumo.Auth, :email, [row.kind, assigns]) do
-        %Swoosh.Email{to: []} = e -> Swoosh.Email.to(e, address)
-        %Swoosh.Email{} = e -> e
+        %{__struct__: Swoosh.Email, to: []} = e -> Swoosh.Email.to(e, address)
+        %{__struct__: Swoosh.Email} = e -> e
       end
 
     case Datumo.Mail.deliver(email, idempotency_key: "datumo.auth/#{row.kind}/#{row.request_id}") do

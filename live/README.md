@@ -30,8 +30,11 @@ looks is the app's from the first day.**
 
 Then:
 
-  1. Who is calling: write `<App>Web.Actor.actor/1` (in development,
-     `config :my_app, MyAppWeb.Actor, dev_actor: %{...}`).
+  1. Who is calling: an account, `%{account_id:, roles:}`. Before sign-in,
+     in development, a fake one chosen in the bar at the top (one per
+     access the model names); with datumo_auth in the model, `mix
+     datumo.live.install --auth` and people sign in, with nothing else
+     changing. Datumo's guide «People and sign-in» has the path.
   2. The look: change the tokens in `assets/css/app.css` and the components
      in `<App>Web.UI`, by hand or with an agent. Pages use only those.
   3. Keep building the model: a new slice with `access` gets its page with

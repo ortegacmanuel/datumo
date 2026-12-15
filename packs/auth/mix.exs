@@ -35,10 +35,10 @@ defmodule DatumoAuth.MixProject do
         else: {:datumo, path: "../..", override: true}
       ),
       # Model version 2 mails (invitations, resets, notices) through the
-      # mail capability.
+      # mail capability; an app on version 1 doesn't need it.
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo_mail, "~> 0.1"},
-        else: {:datumo_mail, path: "../../capabilities/mail"}
+        do: {:datumo_mail, "~> 0.1", optional: true},
+        else: {:datumo_mail, path: "../../capabilities/mail", optional: true}
       ),
       {:argon2_elixir, "~> 4.0"},
       # Verifies the bcrypt hashes of accounts imported from an app that used

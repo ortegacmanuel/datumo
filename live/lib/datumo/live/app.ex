@@ -48,6 +48,7 @@ defmodule Datumo.Live.App do
     else
       File.mkdir_p!(Path.dirname(path))
       File.write!(path, content)
+      touched(path)
       Mix.shell().info([:green, "* creating ", :reset, path])
       :created
     end
@@ -63,8 +64,21 @@ defmodule Datumo.Live.App do
 
       new ->
         File.write!(path, new)
+        touched(path)
         Mix.shell().info([:green, "* updating ", :reset, path])
         :updated
     end
+  end
+
+  @doc "A file this task wrote, to format at the end (`format_touched/0`)."
+  def touched(path), do: Process.put(:datumo_live_touched, [path | touched()])
+
+  defp touched, do: Process.get(:datumo_live_touched, [])
+
+  @doc "Formats the files this task wrote, as the app formats (`mix format`)."
+  def format_touched do
+    paths = touched() |> Enum.uniq() |> Enum.filter(&String.match?(&1, ~r/\.(ex|exs|heex)$/))
+    Process.delete(:datumo_live_touched)
+    if paths != [], do: Mix.Task.run("format", paths)
   end
 end

@@ -58,6 +58,7 @@ defmodule Datumo.MixProject do
         "README.md",
         "guides/the-datumo-way.md",
         "guides/building-courses.md",
+        "guides/people-and-sign-in.md",
         "guides/fifteen-minutes.md",
         "guides/capabilities.md",
         "CHANGELOG.md"

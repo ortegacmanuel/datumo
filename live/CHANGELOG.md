@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 (unreleased)
+
+  * Before sign-in, in development, fake accounts a click away: `mix
+    datumo.live.install` writes `Actor`, `DevSessionController` and
+    `AccountBar` (the bar at the top, in the root layout), and the
+    `/dev/as/<name>` route. An account per access the model names
+    (`Datumo.Live.Dev`), or the app's own (`actors:` in `config/dev.exs`).
+    The `dev_actor:` config of the earlier `Actor` is gone from new apps.
+  * `--auth` replaces those three with their signed-in versions while
+    they're as written, and keeps (and names) the ones changed.
+  * The files the tasks write are formatted with the app's formatter.
+
 ## 0.1.3 (2026-12-15)
 
   * `mix datumo.live.install --auth`: people sign in, with datumo_auth in

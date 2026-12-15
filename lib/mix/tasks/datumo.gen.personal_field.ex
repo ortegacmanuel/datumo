@@ -81,6 +81,8 @@ defmodule Mix.Tasks.Datumo.Gen.PersonalField do
           else: ""
         )
     )
+
+    Mix.DatumoGen.ensure_personal(ctx)
   end
 
   defp subject(text) do

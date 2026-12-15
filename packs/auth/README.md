@@ -21,10 +21,16 @@ event:
 ```
 
 ```sh
-mix datumo.pack.install Datumo.Auth
+mix datumo.pack.install Datumo.Auth --version 1 --set roles=admin
 ```
 
-That writes one line in `model.ex`, and the hooks module to write:
+That writes one line in `model.ex`, the `:account` purpose, the vault's
+config for development and the tests, and the hooks module to write. With
+datumo_live, `mix datumo.live.install --auth` then gives the app its
+sign-in page; Datumo's guide «People and sign-in» has the whole path.
+Version 1 needs no mail; version 2 (below) needs `datumo_mail`.
+
+The line, with the settings an app commonly adds:
 
 ```elixir
 pack Datumo.Auth,

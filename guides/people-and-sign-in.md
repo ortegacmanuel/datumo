@@ -1,0 +1,191 @@
+# People and sign-in
+
+Who uses an app, what each of them starts from, and how they sign in, the
+Datumo way ([the doctrine](the-datumo-way.md#whos-calling-an-account-from-the-first-day)).
+An app gets there in three steps, each one when it's ready for it:
+
+1. **Who may call what**: the model's `access` and `actors`. Datumo alone.
+2. **Pages, before sign-in**: datumo_live, with fake accounts in development.
+3. **Sign-in**: datumo_auth, real accounts. Nothing from steps 1 and 2
+   changes.
+
+The examples are [Courses](building-courses.md): students enroll, an
+administrator opens courses, anyone sees the catalogue.
+
+## The actor is an account
+
+Whoever calls the model, a page, the HTTP API, MCP, is an **actor**, and
+the app's identity (`<App>.Identity`, written by `mix datumo.new`) says what
+it may call. An actor is an account:
+
+```elixir
+%{account_id: "ana", roles: ["student"]}
+```
+
+It may call the slices whose `access` is one of its roles, the
+`:signed_in` ones, and the `:public` ones, which anyone may, nobody
+included. `:system` is the app's own code (automations); no request is it.
+
+That shape is datumo_auth's. A fake account in development and a real one
+signed in are the same map, so whatever reads the actor is written once:
+
+```elixir
+# a command: who is enrolling is who is calling
+def generated(%{account_id: student}), do: %{student_id: student}
+
+# a view: a student's own courses
+def scope(%{account_id: student}), do: %{student_id: student}
+```
+
+## 1. Who may call what
+
+A slice says who may call it when it's generated (`--access student`), and
+the model says who those names are:
+
+    mix datumo.gen.actor student "Student" --home-view "My courses" --home-view "Course catalogue"
+    mix datumo.gen.actor admin "Administrator"
+    mix datumo.gen.actor public "Visitor"
+
+```elixir
+actors do
+  actor :student, "Student", home: [views: ["My courses", "Course catalogue"]]
+  actor :admin, "Administrator"
+  actor :public, "Visitor"
+end
+```
+
+Once a model declares actors, the `:actors` rule (`mix test`) holds every
+slice's `access` is one of them and every actor is some slice's access.
+
+**Homes.** Each actor starts somewhere: the views it reads and the state
+changes it may start. Without `home:`, the default is the views that need
+nothing to read and the state changes that aren't about one thing; with
+`home:`, what you choose. `Model.menu(actor)` answers it, for a page, the
+API or an agent. Someone with several roles is the first actor declared
+that matches, with the others' homes a link away. A [build
+kit](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-kit) writes
+the actors from the board's lanes (`gen-actors.cjs`); a home stays yours.
+
+## 2. Pages, before sign-in
+
+    # mix.exs
+    {:datumo_live, "~> 0.1"}
+
+    mix datumo.live.install --pages
+
+Besides the pages and their design system, that writes who is calling, as
+the app's own files:
+
+| file | what it does |
+|---|---|
+| `<App>Web.Actor` | the actor of a page (`on_mount`): in development, the fake account chosen; elsewhere nobody |
+| `<App>Web.DevSessionController` | `/dev/as/<name>`, in development only: act as one of the fake accounts, or `nobody` |
+| `<App>Web.AccountBar` | the bar at the top (in the root layout): who you are, the others a click away |
+
+The fake accounts are one per access the model names
+(`Datumo.Live.Dev`): `student` is `%{account_id: "student", roles:
+["student"]}`. A new slice's access is a click away without touching any
+config. To try particular people, someone with two roles say, list them:
+
+```elixir
+# config/dev.exs
+config :courses, CoursesWeb.DevSessionController,
+  actors: %{
+    "ana" => %{account_id: "ana", roles: ["student"]},
+    "dee" => %{account_id: "dee", roles: ["student", "admin"]}
+  }
+```
+
+`/` is the home of the actor you're acting as; nobody gets the public
+landing. Outside development nobody is anyone: until people sign in, a
+deployed app serves only its `:public` slices (and the HTTP API to whoever
+holds the API token).
+
+## 3. Sign-in
+
+When people need to sign in, three commands:
+
+    # mix.exs
+    {:datumo_auth, "~> 0.1"}
+
+    mix datumo.pack.install Datumo.Auth --version 1 --set roles=admin,student
+    mix datumo.live.install --auth
+
+**`pack.install`** brings datumo_auth into the model: accounts, sessions,
+API keys and roles, as slices with their scenarios (`mix test` runs them
+with the app's).
+
+- The `pack` line in `model.ex`, with `roles:`, the roles an account may
+  be granted: the actors that are roles.
+- The `:account` purpose: an account's email and password hash are
+  personal data, kept out of the events in a vault, erased on request
+  (`erase: :on_request`, yours to change).
+- The vault: in `config/dev.exs` (a file beside the store) and
+  `config/test.exs` (in memory), each with its own secret, and `personal:`
+  on `Datumo.App`.
+- `lib/<app>/packs/auth.ex`, two hooks to write: who may register an
+  account (`may_register?/2`; `%{"system" => true}` is the app's own code)
+  and which passwords are too common (`weak_password?/2`).
+  `mix datumo.check` names them until they're written.
+
+**`live.install --auth`** makes the pages sign people in:
+
+- `Actor`, `DevSessionController` and `AccountBar` become their signed-in
+  versions. Each is replaced while it's still as step 2 wrote it; one
+  you've changed is kept, and the task says so.
+- The sign-in page (`SessionController`, `SessionHTML`), `/sign-in` and
+  `/sign-out`, and `Datumo.Auth.Plug` in the `:browser` pipeline.
+- In `config/dev.exs`, a development account per role (`admin@example.test`
+  with a random password). They're real accounts of the model: chosen in
+  the bar, one is registered and given its roles the first time, then
+  signed in like anyone. Add more there; an account may have several roles.
+
+What doesn't change: the model's slices, their scenarios, the identity
+(`<App>.Identity` already finds datumo_auth's sessions and API keys) and
+every leaf that reads the actor. The events written by fake accounts keep
+their ids (`"student"`); a development store started over has none.
+
+A test signs in the way a person does:
+
+```elixir
+defp signed_in(roles) do
+  email = "#{System.unique_integer([:positive])}@example.test"
+  password = "a password long enough #{System.unique_integer([:positive])}"
+  auth = &Courses.Model.execute("datumo.auth/" <> &1, &2, :system)
+
+  {:ok, _} = auth.("Register account", %{email: email, password: password})
+  for role <- roles, do: {:ok, _} = auth.("Grant role", %{email: email, role: to_string(role)})
+
+  conn = post(build_conn(), "/sign-in", session: %{email: email, password: password})
+  recycle(conn)
+end
+```
+
+### Invitations and password resets
+
+`--version 2` on the pack line adds invitations, password resets and the
+account mails. They need the mail capability (`{:datumo_mail, "~> 0.1"}`,
+then `mix datumo.capability.install Datumo.Mail`) and two more hooks, the
+link and the mail; see datumo_auth's README. Version 1 sends no mail and
+needs no mail package.
+
+### In production
+
+`mix datumo.gen.deploy` writes the vault's production config, and `mix
+datumo.deploy.setup` puts its secret (`<APP>_VAULT_SECRET`) in the
+server's `.env`. The first administrator, with no password in any shell:
+
+    mix datumo.auth.invite_admin root@SERVER you@example.com
+
+(model version 2), or an account registered by the app's own code and
+granted the role.
+
+## An app from before 0.7.63
+
+`mix datumo.new` wrote an identity whose actor was `%{user: name}`. Moving
+it to accounts is a one-time change: the identity's `allowed?/2` and
+`audit/1` on `%{account_id:, roles:}` (a new app's
+`<App>.Identity` is the model), and each leaf the check names that reads
+`%{user: …}`. datumo_live's earlier `Actor` (`dev_actor:` in the config) is
+the app's own: `mix datumo.live.install --auth` keeps it and says what to
+change; delete it first to have it written.

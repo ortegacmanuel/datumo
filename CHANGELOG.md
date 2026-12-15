@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.63 (unreleased)
+
+  * An actor is an account from the first day: `mix datumo.new` writes an
+    identity on `%{account_id:, roles:}` (datumo_auth's shape). An account
+    may call its roles' slices, the `:signed_in` and the `:public` ones; the
+    API token is the "api" account, which may call any. With datumo_auth in
+    the app, the identity finds its sessions and API keys with no change.
+  * Keeping personal data sets up where it's kept: `mix datumo.pack.install`
+    and `mix datumo.gen.personal_field` write the vault's config for
+    development and the tests, and `personal:` on `Datumo.App`, when the app
+    has none (production's is `mix datumo.gen.deploy`'s).
+  * The generators compile the model they changed: run after the task's
+    first compile, the second was skipped.
+  * A new guide, «People and sign-in»: who may call what, pages with fake
+    accounts, then sign-in with datumo_auth, nothing else changing. «The
+    Datumo Way» says why the actor is an account.
+  * `datumo_new` 0.7.63: depends on Datumo 0.7.63; the identity above.
+
 ## 0.7.62 (2026-12-15)
 
   * `mix datumo.pack.install`: the `pack` line goes after the model's
