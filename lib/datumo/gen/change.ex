@@ -1044,12 +1044,17 @@ defmodule Datumo.Gen.Change do
           ]
         ) ++
           for(n <- Keyword.keys(settings) -- known, do: "#{inspect(pack)} has no option #{n}") ++
-          for(n <- required, do: "#{inspect(pack)} needs the option #{n} (--set #{n}=…)")
+          for(n <- required, do: "#{inspect(pack)} needs the option #{n} (--set #{n}=…)") ++
+          unknown_pack_slices(spec, version, Keyword.get(opts, :access, []))
 
       line =
         "pack #{inspect(pack)}, version: #{version}" <>
           if(spec.hooks != [], do: ", hooks: #{hooks}", else: "") <>
-          Enum.map_join(settings, "", fn {k, v} -> ", #{k}: #{inspect(v)}" end)
+          Enum.map_join(settings, "", fn {k, v} -> ", #{k}: #{inspect(v)}" end) <>
+          case Keyword.get(opts, :access, []) do
+            [] -> ""
+            access -> ", access: #{inspect(for {t, r} <- access, do: {String.to_atom(t), r})}"
+          end
 
       hooks_file =
         Path.join([
@@ -1126,4 +1131,19 @@ defmodule Datumo.Gen.Change do
 
   defp errors({:error, message}) when is_binary(message), do: {:error, [message]}
   defp errors(other), do: other
+
+  # `access:` titles the pack's model version doesn't have.
+  defp unknown_pack_slices(spec, version, access) do
+    case Datumo.Pack.version_model(spec, version) do
+      nil ->
+        []
+
+      model ->
+        titles = for {_, s} <- Datumo.Model.slices(model.__datumo_model__()), do: s.name
+
+        for {title, _} <- access,
+            title not in titles,
+            do: "#{inspect(spec.module)} has no slice #{inspect(title)} (access:)"
+    end
+  end
 end

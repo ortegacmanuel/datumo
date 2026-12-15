@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.66 (2026-12-15)
+
+  * `mix datumo.pack.install --access "Title=role"` (repeatable): serves
+    a pack's slices from the start, as `access:` on the pack line
+    (`--access "Register account=public"` for open sign-up). A title the
+    pack's version doesn't have is refused.
+  * datumo_live 0.1.7: `datumo.live.check` counts the slices the account
+    pages serve.
+  * «People and sign-in»: open sign-up in Courses, and what a new account
+    may do (the app's identity).
+
 ## 0.7.65 (2026-12-15)
 
   * `datumo_new` 0.7.65: an app starts with pages. With Phoenix,

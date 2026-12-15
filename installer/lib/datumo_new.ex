@@ -57,7 +57,7 @@ defmodule DatumoNew do
     live =
       if opts[:live] || opts[:auth],
         do: [
-          {"Pages over the model, and who is calling.", dep.(:datumo_live, "live", "~> 0.1.6")}
+          {"Pages over the model, and who is calling.", dep.(:datumo_live, "live", "~> 0.1.7")}
         ],
         else: []
 

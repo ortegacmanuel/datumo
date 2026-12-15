@@ -5,7 +5,9 @@ defmodule Mix.Tasks.Datumo.Live.Check do
 
     * every page (`use Datumo.Live.Page`) names a live slice the model
       serves, of a kind a page shows;
-    * every slice the model serves has a page, unless it's listed in
+    * every slice the model serves has a page (a LiveView, or a controller
+      that lists it in `__datumo_live_slices__/0`, like the account pages
+      `install --auth` writes), unless it's listed in
       `config :<app>, Datumo.Live, without_page: ["Title", …]` (served only
       through the API, MCP or code);
     * a view's page reads a view that says its shape (`returns:`), so its
@@ -38,11 +40,19 @@ defmodule Mix.Tasks.Datumo.Live.Check do
           model == info.model,
           do: {title, m}
 
+    controllers =
+      for m <- modules,
+          Code.ensure_loaded?(m) and function_exported?(m, :__datumo_live_slices__, 0),
+          %{model: model, slices: titles} <- [m.__datumo_live_slices__()],
+          model == info.model,
+          title <- titles,
+          do: title
+
     errors =
       for {title, m} <- pages, not Map.has_key?(served, title) do
         "#{inspect(m)}: #{inspect(title)} isn't a slice the model serves (retired, renamed, or no `access`)"
       end ++
-        for title <- Map.keys(served) -- Enum.map(pages, &elem(&1, 0)),
+        for title <- Map.keys(served) -- (Enum.map(pages, &elem(&1, 0)) ++ controllers),
             title not in without do
           "#{inspect(title)} has no page: mix datumo.live.gen.page #{inspect(title)}"
         end

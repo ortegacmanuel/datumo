@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.7 (2026-12-15)
+
+  * `datumo.live.check` counts the slices the account pages serve: the
+    `AccountController` that `install --auth` writes lists them
+    (`__datumo_live_slices__/0`), so open sign-up or version 2's public
+    slices no longer ask for a LiveView page. An app from 0.1.6: delete its
+    `account_controller.ex` and run `mix datumo.live.install --auth` again,
+    or add the function by hand.
+
 ## 0.1.6 (2026-12-15)
 
   * `install --auth` writes a person's account pages beside sign-in, as the

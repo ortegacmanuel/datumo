@@ -46,17 +46,21 @@ def scope(%{account_id: student}), do: %{student_id: student}
 A slice says who may call it when it's generated (`--access student`), and
 the model says who those names are:
 
-    mix datumo.gen.actor student "Student" --home-view "My courses" --home-view "Course catalogue"
     mix datumo.gen.actor admin "Administrator"
+    mix datumo.gen.actor student "Student" --home-view "My courses" --home-view "Course catalogue"
     mix datumo.gen.actor public "Visitor"
 
 ```elixir
 actors do
-  actor :student, "Student", home: [views: ["My courses", "Course catalogue"]]
   actor :admin, "Administrator"
+  actor :student, "Student", home: [views: ["My courses", "Course catalogue"]]
   actor :public, "Visitor"
 end
 ```
+
+The order matters: someone who is several actors starts from the first
+declared (below, **Homes**). In Courses every account is a student, so
+the administrator comes first.
 
 Once a model declares actors, the `:actors` rule (`mix test`) holds every
 slice's `access` is one of them and every actor is some slice's access.
@@ -199,7 +203,25 @@ Anyone may create an account when the pack line lets them: "Register
 account" is `:public` in its `access:` (and `sign_up:` isn't
 `:invite_only`), with `may_register?/2` saying yes. `live.install --auth`
 then writes `/sign-up` (the account is made, then signed in) and links to
-it from the sign-in page.
+it from the sign-in page. Courses serves it when the pack comes in:
+
+    mix datumo.pack.install Datumo.Auth --version 1 --set roles=admin,student \
+      --access "Register account=public"
+
+A new account has no role. What it may do is the app's rule, in its
+identity: in Courses, every account is a student, with nothing to grant
+(`:admin` is still a role an administrator grants):
+
+```elixir
+@impl true
+def allowed?(%{account_id: id}, :student) when is_binary(id), do: true
+def allowed?(actor, access), do: Datumo.Auth.Identity.allowed?(actor, access)
+```
+
+The menu asks the same `allowed?/2`, so a new account finds the student's
+home. An app where a role must be granted first leaves the identity as
+it is: the account signs in to the `:signed_in` slices until an
+administrator grants one.
 
 ### Invitations and password resets
 

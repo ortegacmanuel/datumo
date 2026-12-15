@@ -14,6 +14,22 @@ defmodule Datumo.Live.AccountTemplates do
   def pages(%{sign_up?: sign_up?, version: version}),
     do: %{sign_up?: sign_up?, v2?: version >= 2}
 
+  @doc "The slices the account pages serve."
+  def slices(pages) do
+    (if(pages.sign_up?, do: ["Register account"], else: []) ++
+       if(pages.v2?,
+         do: [
+           "Accept invitation",
+           "Request password reset",
+           "Reset password",
+           "Change password",
+           "Revoke sessions"
+         ],
+         else: []
+       ))
+    |> Enum.map(&("datumo.auth/" <> &1))
+  end
+
   @doc "The account controller."
   def controller(web, model, pages) do
     ~s'''
@@ -29,6 +45,11 @@ defmodule Datumo.Live.AccountTemplates do
       alias Datumo.Auth.Plug, as: Auth
 
       @model #{inspect(model)}
+
+      @doc false
+      # The slices these pages serve (`mix datumo.live.check` counts them).
+      def __datumo_live_slices__,
+        do: %{model: @model, slices: #{inspect(slices(pages))}}
     #{if pages.sign_up?, do: sign_up_actions(), else: ""}#{if pages.v2?, do: v2_actions(web), else: ""}
       # A refusal or a form's errors, in the model's words.
       defp say(title, %Ecto.Changeset{} = changeset) do

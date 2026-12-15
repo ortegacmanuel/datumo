@@ -37,6 +37,14 @@ defmodule Datumo.Live.AuthTemplatesTest do
     assert {:ok, _} = Code.string_to_quoted("defmodule R do" <> block <> "\nend")
     assert block =~ ~s(get "/reset/:token")
     refute A.router_block("ShopWeb", %{sign_up?: false, v2?: true}) =~ "/sign-up"
+
+    # The slices the account pages serve, for datumo.live.check.
+    assert A.slices(%{sign_up?: true, v2?: false}) == ["datumo.auth/Register account"]
+    assert "datumo.auth/Reset password" in A.slices(%{sign_up?: false, v2?: true})
+    refute "datumo.auth/Register account" in A.slices(%{sign_up?: false, v2?: true})
+
+    assert A.controller("ShopWeb", Shop.Model, %{sign_up?: true, v2?: false}) =~
+             ~s(def __datumo_live_slices__)
   end
 
   test "before sign-in: a fake account per access the model names, as datumo_auth's" do

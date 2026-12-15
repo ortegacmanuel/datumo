@@ -519,16 +519,28 @@ defmodule Datumo.GenChangeTest do
 
       assert m =~ "no model version 9"
 
+      assert {:error, [m]} =
+               Change.install_pack(ctx, Datumo.TestPack,
+                 settings: [subject: :s],
+                 access: [{"No such slice", :member}]
+               )
+
+      assert m =~ ~s(no slice "No such slice")
+
       model =
         change!(
           ctx,
-          Change.install_pack(ctx, Datumo.TestPack, version: 1, settings: [subject: :loan_id])
+          Change.install_pack(ctx, Datumo.TestPack,
+            version: 1,
+            settings: [subject: :loan_id],
+            access: [{"Request thing", :member}]
+          )
         )
 
       source = File.read!(ctx.model_file)
 
       assert source =~
-               "pack Datumo.TestPack, version: 1, hooks: #{ctx.namespace}.Packs.TestPack, subject: :loan_id"
+               "pack Datumo.TestPack,\n    version: 1,\n    hooks: #{ctx.namespace}.Packs.TestPack,\n    subject: :loan_id,\n    access: [\"Request thing\": :member]"
 
       # After the alias, before the chapters.
       assert source =~ ~r/alias .*\n\n?\s+pack Datumo.TestPack/

@@ -14,13 +14,16 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
     * `--set name=value`: a setting the pack takes, as its type says
       (repeat it for more); a list's items are comma-separated atoms
       (`--set roles=admin,member`).
+    * `--access "Title=role"`: serve one of the pack's slices (repeat it
+      for more), as `access:` on the pack line (`--access "Register
+      account=public"`).
     * `--hooks Module`: the hooks module (default `<App>.Packs.<Pack>`).
 
   The pack's package must be a dependency already.
   """
   use Mix.Task
 
-  @switches [version: :integer, set: :keep, hooks: :string]
+  @switches [version: :integer, set: :keep, access: :keep, hooks: :string]
 
   @impl true
   def run(args) do
@@ -54,10 +57,19 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
         end
       end
 
+    access =
+      for a <- Keyword.get_values(opts, :access) do
+        case String.split(a, "=", parts: 2) do
+          [title, role] when title != "" and role != "" -> {title, String.to_atom(role)}
+          _ -> Mix.raise(~s(--access is "Title=role", not #{inspect(a)}))
+        end
+      end
+
     Mix.DatumoGen.apply_change(
       Datumo.Gen.Change.install_pack(ctx, pack,
         version: opts[:version],
         settings: settings,
+        access: access,
         hooks: opts[:hooks]
       ),
       checklist(%{
