@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6 (unreleased)
+## 0.1.6 (2026-12-15)
 
   * `install --auth` writes a person's account pages beside sign-in, as the
     app's own `AccountController` and `AccountHTML`:

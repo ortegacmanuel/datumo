@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.65 (unreleased)
+## 0.7.65 (2026-12-15)
 
   * `datumo_new` 0.7.65: an app starts with pages. With Phoenix,
     `mix datumo.new` adds datumo_live and runs `mix datumo.live.install`
