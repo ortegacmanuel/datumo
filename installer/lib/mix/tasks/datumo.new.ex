@@ -108,7 +108,7 @@ defmodule Mix.Tasks.Datumo.New do
     phoenix? = Keyword.get(opts, :phoenix, true)
     live? = Keyword.get(opts, :live, phoenix?)
 
-    if (live? or opts[:auth]) and not phoenix?,
+    if (live? || opts[:auth]) && not phoenix?,
       do: Mix.raise("--live and --auth are pages: they need Phoenix (no --no-phoenix)")
 
     a =
