@@ -329,7 +329,6 @@ defmodule Datumo.Mail do
   defp outcome({:ok, _}), do: :ok
   defp outcome({:error, kind, _}), do: kind
 
-  @doc false
   # Each provider names its key differently; the app's config says
   # `api_key` for all of them.
   @key_names %{
