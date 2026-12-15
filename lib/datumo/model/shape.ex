@@ -19,6 +19,7 @@ defmodule Datumo.Model.Shape do
     say = &"#{inspect(module)}: #{&1}"
     returns = Keyword.get(opts, :returns)
     args = Keyword.get(opts, :args)
+    next_step = Keyword.get(opts, :next_step)
 
     returns_problems =
       cond do
@@ -55,8 +56,51 @@ defmodule Datumo.Model.Shape do
           {nil, [say.("`args:` is a keyword list (name: type), not #{inspect(args)}")]}
       end
 
-    {%{returns: if(returns in @returns, do: returns), args: args},
-     returns_problems ++ args_problems}
+    next_step_problems =
+      cond do
+        next_step == nil ->
+          []
+
+        not is_atom(next_step) ->
+          [say.("`next_step:` is a field's name, not #{inspect(next_step)}")]
+
+        fields == nil ->
+          [say.("`next_step: #{inspect(next_step)}` is one of its `fields:`, and it has none")]
+
+        fields[next_step] != :string ->
+          [say.("`next_step: #{inspect(next_step)}` is one of its `fields:`, of type :string")]
+
+        true ->
+          []
+      end
+
+    {%{
+       returns: if(returns in @returns, do: returns),
+       args: args,
+       next_step: if(next_step_problems == [], do: next_step)
+     }, returns_problems ++ args_problems ++ next_step_problems}
+  end
+
+  @doc """
+  A view's next steps in `value` (its rows, or its record): the values of
+  its `next_step:` field, without `nil`, in order, once each.
+  """
+  def next_steps(%Element{next_step: nil}, _value), do: []
+
+  def next_steps(%Element{next_step: field}, value) do
+    value
+    |> List.wrap()
+    |> Enum.flat_map(fn row ->
+      if is_map(row), do: List.wrap(fetch_value(row, field)), else: []
+    end)
+    |> Enum.uniq()
+  end
+
+  defp fetch_value(row, field) do
+    case fetch(row, field) do
+      {:ok, value} -> value
+      :error -> nil
+    end
   end
 
   @doc """

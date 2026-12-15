@@ -293,7 +293,8 @@ defmodule Datumo.Model do
               labels: nil,
               values: nil,
               returns: nil,
-              args: nil
+              args: nil,
+              next_step: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -430,6 +431,41 @@ defmodule Datumo.Model do
   parentheses.
   """
   def locals_without_parens, do: @locals_without_parens
+
+  @doc """
+  The next steps of the view `title` of the model `module`: the slices its
+  scenarios name in its `next_step:` field (`read_model/2`, «Its next
+  step»), in the order they first appear; `[]` when it has none. The
+  scenarios run once, in memory (they're pure), and the answer is kept.
+  """
+  def next_steps(module, title) when is_atom(module) do
+    key = {__MODULE__, :next_steps, module, title}
+
+    case :persistent_term.get(key, :none) do
+      :none ->
+        steps = find_next_steps(module, title)
+        :persistent_term.put(key, steps)
+        steps
+
+      steps ->
+        steps
+    end
+  end
+
+  defp find_next_steps(module, title) do
+    case Enum.find(slices(module.__datumo_model__()), fn {_, s} -> s.name == title end) do
+      {_, %Slice{read_model: %Element{next_step: field} = read_model} = slice}
+      when field != nil and slice.scenarios_module != nil ->
+        for scenario <- slice.scenarios,
+            {:ok, value} <- [Datumo.Model.Test.check(slice, scenario.name)],
+            step <- Datumo.Model.Shape.next_steps(read_model, value),
+            uniq: true,
+            do: step
+
+      _ ->
+        []
+    end
+  end
 
   @doc """
   The live slices of a model, flattened, each with its chapter name: every
@@ -718,6 +754,23 @@ defmodule Datumo.Model do
   checks its result against the shape: every declared field is there
   (atom or string keys), with a value of its type or `nil`. A row may hold
   more than the shape says; the shape is what may be shown.
+
+  ## Its next step
+
+  Since 0.7.64 a view may say which of its fields is a row's **next step**:
+  the title of the slice the row leads to now, given its state, or `nil`.
+
+      read_model CourseCatalogue.ReadModel,
+        returns: :list,
+        fields: [course_id: :string, title: :string, next_step: :string],
+        next_step: :next_step
+
+  A full course's row leads to "Join waitlist", the others' to "Enroll
+  student": what may be done depends on state, which `access` doesn't know,
+  so the view says it, and its scenarios show it (each value is checked to
+  be a slice of the model). The state changes the scenarios name are the
+  view's next steps (`Datumo.Model.next_steps/2`): a screen offers each one
+  only on the rows that lead to it. The decider still has the last word.
   """
   defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
 
@@ -1129,6 +1182,12 @@ defmodule Datumo.Model do
         do: Datumo.Menu.menu(__datumo_model__(), unquote(identity), actor, opts)
 
       @doc """
+      The next steps the view `title` may show on a row: the slices its
+      scenarios name in its `next_step:` field. See `Datumo.Model.next_steps/2`.
+      """
+      def next_steps(title), do: Datumo.Model.next_steps(__MODULE__, title)
+
+      @doc """
       The changeset of the state change `slice`'s command from a form's
       `params`, without its generated fields. See `Datumo.Entry.validate/3`.
       """
@@ -1500,7 +1559,8 @@ defmodule Datumo.Model do
         :values,
         :returns,
         :fields,
-        :args
+        :args,
+        :next_step
       ])
 
     {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
@@ -1763,7 +1823,8 @@ defmodule Datumo.Model do
        labels: words[:labels],
        values: words[:values],
        returns: shape[:returns],
-       args: shape[:args]
+       args: shape[:args],
+       next_step: shape[:next_step]
      },
      problems ++
        option_problems ++
@@ -2835,6 +2896,7 @@ defmodule Datumo.Model do
       |> put_some("values", values_to_map(e.values))
       |> put_some("returns", e.returns && to_string(e.returns))
       |> put_known("args", e.args && Enum.map(e.args, &field_to_map/1))
+      |> put_some("next_step", e.next_step && to_string(e.next_step))
 
   defp personal_to_map({field, opts}) do
     %{
@@ -3062,7 +3124,7 @@ defmodule Datumo.Model do
   defp element_from_map(map) do
     known!(
       map,
-      ~w(name label module tags fields generated optional personal labels values returns args),
+      ~w(name label module tags fields generated optional personal labels values returns args next_step),
       "an element"
     )
 
@@ -3081,7 +3143,8 @@ defmodule Datumo.Model do
       labels: words_from_map(map["labels"]),
       values: values_from_map(map["values"]),
       returns: returns_from_map(map["returns"]),
-      args: map["args"] && Enum.map(map["args"], &field_from_map/1)
+      args: map["args"] && Enum.map(map["args"], &field_from_map/1),
+      next_step: map["next_step"] && String.to_atom(map["next_step"])
     }
   end
 

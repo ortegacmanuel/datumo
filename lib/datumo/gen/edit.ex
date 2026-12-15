@@ -748,7 +748,7 @@ defmodule Datumo.Gen.Edit do
 
               kept =
                 for {k, v} <- List.flatten(rest),
-                    lit(k) not in [:returns, :fields, :args],
+                    lit(k) not in [:returns, :fields, :args, :next_step],
                     do: {k, v}
 
               {:ok, List.replace_at(list, i, {:read_model, meta, [module, kept ++ new]})}

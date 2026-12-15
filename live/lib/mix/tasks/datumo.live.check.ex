@@ -9,7 +9,10 @@ defmodule Mix.Tasks.Datumo.Live.Check do
       `config :<app>, Datumo.Live, without_page: ["Title", …]` (served only
       through the API, MCP or code);
     * a view's page reads a view that says its shape (`returns:`), so its
-      columns never depend on what's in the store (a warning).
+      columns never depend on what's in the store (a warning);
+    * when a view has a next step (`next_step:`), the app's
+      `ModelComponents` offers each row only its own (`Datumo.Live.offered?/2`,
+      written since datumo_live 0.1.5; a warning).
 
       mix datumo.live.check
 
@@ -31,7 +34,7 @@ defmodule Mix.Tasks.Datumo.Live.Check do
     pages =
       for m <- modules,
           Code.ensure_loaded?(m) and function_exported?(m, :__datumo_live__, 0),
-          %{model: model, slice: title} = m.__datumo_live__(),
+          %{model: model, slice: title} <- [m.__datumo_live__()],
           model == info.model,
           do: {title, m}
 
@@ -48,7 +51,7 @@ defmodule Mix.Tasks.Datumo.Live.Check do
       for {title, _} <- pages,
           %{type: :state_view, read_model: %{returns: nil}} <- [served[title]] do
         "#{inspect(title)}: its view doesn't say its shape; columns come from its first row (mix datumo.gen.shape)"
-      end
+      end ++ next_step_warnings(info, pages, served)
 
     Enum.each(warnings, &Mix.shell().info([:yellow, "warning: ", :reset, &1]))
 
@@ -61,6 +64,29 @@ defmodule Mix.Tasks.Datumo.Live.Check do
       errors ->
         Enum.each(errors, &Mix.shell().error/1)
         Mix.raise("datumo.live.check: #{length(errors)} problem(s)")
+    end
+  end
+
+  # A view with a next step, and components from before `offered?/2`: every
+  # row would offer every next step.
+  defp next_step_warnings(info, pages, served) do
+    components = Path.join(info.web_dir, "model_components.ex")
+
+    stepped =
+      for {title, _} <- pages,
+          %{type: :state_view, read_model: %{next_step: step}} when step != nil <- [served[title]],
+          do: title
+
+    if stepped != [] and File.exists?(components) and
+         not (File.read!(components) =~ "Datumo.Live.offered?") do
+      [
+        "#{components}: #{Enum.map_join(stepped, ", ", &inspect/1)} " <>
+          "#{if length(stepped) == 1, do: "has a next step", else: "have next steps"}, and " <>
+          "its rows' actions offer every one; add `:if={Datumo.Live.offered?(a, row)}` to the " <>
+          "row action's button (see datumo_live's CHANGELOG, 0.1.5)"
+      ]
+    else
+      []
     end
   end
 end

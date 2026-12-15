@@ -461,7 +461,9 @@ defmodule Datumo.Live.Templates do
                 {cell(@datumo, c, row)}
               </:col>
               <:action :let={row} :for={a <- @datumo.actions}>
-                <UI.button variant={:ghost} navigate={Datumo.Live.link(a, row)}>{a.label}</UI.button>
+                <UI.button :if={Datumo.Live.offered?(a, row)} variant={:ghost} navigate={Datumo.Live.link(a, row)}>
+                  {a.label}
+                </UI.button>
               </:action>
             </UI.table>
           <% @datumo.view == nil -> %>

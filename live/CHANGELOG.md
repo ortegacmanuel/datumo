@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.5 (unreleased)
+
+  * Row actions from any chapter: a state change is offered on a view's
+    rows when the actor may call it and the rows carry every id its command
+    takes (generated ones aside), the view's chapter first. Before, only the
+    view's chapter, and any one shared id was enough.
+  * A view's next step: the state changes its scenarios name as next steps
+    are offered only on the rows that lead to them
+    (`Datumo.Live.offered?/2`); the others on every row. In a list the next
+    step is each row's action, not a column.
+  * **An app from before**: its `ModelComponents` is its own; add
+    `:if={Datumo.Live.offered?(a, row)}` to the row action's button.
+    `mix datumo.live.check` warns when a view has a next step and the
+    components don't.
+  * `mix datumo.live.check` no longer crashes on the home page.
+
 ## 0.1.4 (2026-12-15)
 
   * Before sign-in, in development, fake accounts a click away: `mix

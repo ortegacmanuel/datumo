@@ -23,6 +23,9 @@ defmodule Datumo.Model.Test do
 
       @datumo_model_module Keyword.fetch!(opts, :model)
 
+      @datumo_steps for {_, s} <- Datumo.Model.slices(@datumo_model_module.__datumo_model__()),
+                        do: s.name
+
       setup_all do
         :ok = Datumo.Pack.register(@datumo_model_module)
         :ok = Datumo.Capability.register(@datumo_model_module)
@@ -36,7 +39,7 @@ defmodule Datumo.Model.Test do
             @datumo_scenario {slice, scenario.name}
             test Datumo.Model.Test.test_name(slice.name, scenario.name) do
               {slice, name} = @datumo_scenario
-              Datumo.Model.Test.run(slice, name, personal: @datumo_personal)
+              Datumo.Model.Test.run(slice, name, personal: @datumo_personal, steps: @datumo_steps)
             end
           end
         end
@@ -68,6 +71,15 @@ defmodule Datumo.Model.Test do
 
   defp fit(_graphemes, _room, acc), do: acc
 
+  # A next step that names no slice of the model (`steps:`, the titles).
+  defp unknown_steps(_read_model, _value, nil), do: []
+
+  defp unknown_steps(read_model, value, steps) do
+    for step <- Datumo.Model.Shape.next_steps(read_model, value), step not in steps do
+      "#{read_model.next_step} is #{inspect(step)}, which isn't a slice of the model"
+    end
+  end
+
   @doc "Runs one scenario of a slice; raises `ExUnit.AssertionError` when it fails."
   def run(%Datumo.Model.Slice{} = slice, name, opts \\ []) do
     case check(slice, name, opts) do
@@ -94,7 +106,9 @@ defmodule Datumo.Model.Test do
 
     shape =
       if scenario.action == :read,
-        do: Datumo.Model.Shape.problems(slice.read_model, run.value),
+        do:
+          Datumo.Model.Shape.problems(slice.read_model, run.value) ++
+            unknown_steps(slice.read_model, run.value, opts[:steps]),
         else: []
 
     cond do
@@ -108,7 +122,7 @@ defmodule Datumo.Model.Test do
       shape != [] ->
         {:error,
          "scenario: #{name}\n" <>
-           "the view doesn't fit the read model's shape in the model (`returns:`, `fields:`):\n" <>
+           "the view doesn't fit the read model's shape in the model (`returns:`, `fields:`, `next_step:`):\n" <>
            Enum.map_join(shape, "\n", &("  * " <> &1))}
 
       true ->

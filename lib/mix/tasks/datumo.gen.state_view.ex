@@ -13,7 +13,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
 
   The view's shape (see «Its shape» in `Datumo.Model.read_model/2`):
   `--returns list|one`, `--fields "book_id:string title:string"` (a row's
-  fields) and `--args "member_id:string"` (what a caller sends).
+  fields) and `--args "member_id:string"` (what a caller sends);
+  `--next-step next_step`, the field naming the slice a row leads to now
+  («Its next step»).
 
   The read model's functions raise `Datumo.NotWritten` until they're
   written, with one `apply_event/2` clause per event read. The draft scenario
@@ -34,7 +36,8 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
           access: :string,
           returns: :string,
           fields: :string,
-          args: :string
+          args: :string,
+          next_step: :string
         ]
       )
 
@@ -63,7 +66,7 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
       end
 
     shape =
-      case Datumo.Gen.parse_shape(opts[:returns], opts[:fields], opts[:args]) do
+      case Datumo.Gen.parse_shape(opts[:returns], opts[:fields], opts[:args], opts[:next_step]) do
         {:ok, shape} -> shape
         {:error, message} -> Mix.raise(message)
       end

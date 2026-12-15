@@ -180,7 +180,11 @@ defmodule Datumo.Live do
           end
       end
 
+    # A list's next step is each row's action, not a column.
+    step = if slice.read_model.returns == :list, do: slice.read_model.next_step
+
     for {name, type} <- fields,
+        name != step,
         do: %{name: name, label: Vocabulary.label(model, title, name), type: type}
   end
 
@@ -229,25 +233,53 @@ defmodule Datumo.Live do
   ## Actions and navigation
 
   @doc """
-  The state changes a view's rows lead to: those of the view's chapter that
-  `actor` may call (`can?`) and whose command takes an id the rows have
-  (`course_id`: a field named `id` or ending in `_id`).
-  Each is `%{title:, label:, path:, fields: [name]}`; `link/2` gives a row's
-  link, the form filled in from the row.
+  The state changes a view's rows lead to: those `actor` may call (`can?`)
+  whose command takes ids (`course_id`: a field named `id` or ending in
+  `_id`, not generated) and the rows have every one of them, from any
+  chapter, the view's own first.
+
+  Each is `%{title:, label:, path:, fields: [name], step: field | nil}`;
+  `link/2` gives a row's link, the form filled in from the row. When the
+  view declares a next step (`next_step:` on its read model), the state
+  changes its scenarios name as next steps carry `step:`, the field: each
+  is offered only on the rows that lead to it (`offered?/2`).
   """
   def actions(model, title, columns, actor) do
-    {chapter, _} = slice!(model, title)
+    {chapter, view} = slice!(model, title)
     names = MapSet.new(columns, & &1.name)
+    step = view.read_model && view.read_model.next_step
+    names = if step, do: MapSet.put(names, step), else: names
+    steps = if step, do: Model.next_steps(model, title), else: []
 
-    for {^chapter, %Slice{type: :state_change, access: access} = s} <-
-          Model.slices(model.__datumo_model__()),
+    slices =
+      model.__datumo_model__()
+      |> Model.slices()
+      |> Enum.sort_by(fn {c, _} -> c != chapter end)
+
+    for {_, %Slice{type: :state_change, access: access} = s} <- slices,
         access != nil,
         model.can?(s.name, actor),
-        shared = for(f <- fields(model, s.name), MapSet.member?(names, f.name), do: f.name),
-        Enum.any?(shared, &id?/1) do
-      %{title: s.name, label: label(s), path: path(s.name), fields: shared}
+        fields = fields(model, s.name),
+        ids = for(f <- fields, id?(f.name), do: f.name),
+        ids != [] and Enum.all?(ids, &MapSet.member?(names, &1)) do
+      %{
+        title: s.name,
+        label: label(s),
+        path: path(s.name),
+        fields: for(f <- fields, MapSet.member?(names, f.name), do: f.name),
+        step: if(s.name in steps, do: step)
+      }
     end
   end
+
+  @doc """
+  Whether a row offers `action`: always, unless it's one of the view's next
+  steps (`step:`), offered only on the rows whose next step it is.
+  """
+  def offered?(%{step: field, title: title}, row) when field != nil,
+    do: value(row, field) == title
+
+  def offered?(_action, _row), do: true
 
   # A field that names a thing (`course_id`, `id`): what makes a row's
   # action about that row rather than about something alike.

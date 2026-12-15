@@ -1,7 +1,7 @@
 defmodule Datumo.Auth.RoleHolders do
   @moduledoc """
   The accounts that have a role (args `%{role: "admin"}`): their ids,
-  sorted. "Is there an admin yet?" (`Datumo.Auth.invite_admin/3`).
+  sorted. "Is there an admin yet?" (`Datumo.Auth.invite_admin/2`).
   """
   @behaviour Datumo.StateView
 

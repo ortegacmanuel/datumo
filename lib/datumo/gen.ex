@@ -112,12 +112,22 @@ defmodule Datumo.Gen do
   title:string"`). `{:ok, shape}` (`nil` when none is given) or `{:error,
   message}`.
   """
-  def parse_shape(returns, fields, args) do
+  def parse_shape(returns, fields, args, next_step \\ nil) do
     with {:ok, returns} <- parse_returns(returns, fields, args),
          {:ok, fields} <- shape_fields(fields, "--fields"),
-         {:ok, args} <- shape_fields(args, "--args") do
-      {:ok, returns && %{returns: returns, fields: fields, args: args}}
+         {:ok, args} <- shape_fields(args, "--args"),
+         {:ok, next_step} <- next_step(next_step, fields) do
+      {:ok, returns && %{returns: returns, fields: fields, args: args, next_step: next_step}}
     end
+  end
+
+  # `--next-step field`: one of the fields, a string.
+  defp next_step(nil, _fields), do: {:ok, nil}
+
+  defp next_step(name, fields) do
+    if Enum.any?(fields || [], fn {f, t} -> to_string(f) == name and t == :string end),
+      do: {:ok, String.to_atom(name)},
+      else: {:error, "--next-step #{name} is one of the --fields, of type string"}
   end
 
   defp parse_returns(nil, nil, nil), do: {:ok, nil}
@@ -139,10 +149,11 @@ defmodule Datumo.Gen do
   @doc "A read model's shape as the options of its `read_model` line."
   def shape_opts(nil), do: ""
 
-  def shape_opts(%{returns: returns, fields: fields, args: args}) do
+  def shape_opts(%{returns: returns, fields: fields, args: args} = shape) do
     ", returns: #{inspect(returns)}" <>
       if(fields, do: ", fields: #{fields(fields, :model)}", else: "") <>
-      if(args, do: ", args: #{fields(args, :model)}", else: "")
+      if(args, do: ", args: #{fields(args, :model)}", else: "") <>
+      if(shape[:next_step], do: ", next_step: #{inspect(shape[:next_step])}", else: "")
   end
 
   ## Specs

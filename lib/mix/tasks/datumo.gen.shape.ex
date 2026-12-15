@@ -8,15 +8,18 @@ defmodule Mix.Tasks.Datumo.Gen.Shape do
         --fields "book_id:string title:string lent:boolean" --args "member_id:string"
 
   `--returns` is `list` (rows) or `one` (one record or nil); `--fields` a
-  row's fields; `--args` the parameters a caller sends. The view's
-  scenarios then check what it returns against it.
+  row's fields; `--args` the parameters a caller sends; `--next-step` the
+  field naming the slice a row leads to now (see «Its next step»). The
+  view's scenarios then check what it returns against it.
   """
   use Mix.Task
 
   @impl true
   def run(args) do
     {opts, argv} =
-      OptionParser.parse!(args, strict: [returns: :string, fields: :string, args: :string])
+      OptionParser.parse!(args,
+        strict: [returns: :string, fields: :string, args: :string, next_step: :string]
+      )
 
     title =
       case argv do
@@ -25,7 +28,7 @@ defmodule Mix.Tasks.Datumo.Gen.Shape do
       end
 
     shape =
-      case Datumo.Gen.parse_shape(opts[:returns], opts[:fields], opts[:args]) do
+      case Datumo.Gen.parse_shape(opts[:returns], opts[:fields], opts[:args], opts[:next_step]) do
         {:ok, nil} -> Mix.raise("--returns list|one is required")
         {:ok, shape} -> shape
         {:error, message} -> Mix.raise(message)

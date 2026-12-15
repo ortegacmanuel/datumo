@@ -101,6 +101,32 @@ landing. Outside development nobody is anyone: until people sign in, a
 deployed app serves only its `:public` slices (and the HTTP API to whoever
 holds the API token).
 
+### What a row leads to
+
+A view's rows offer the state changes the actor may call whose command
+takes ids the row has (every one of them), from any chapter: a course row
+offers "Enroll student", and "Join waitlist" from the Waitlist chapter.
+Whom the role can never let call something never sees it.
+
+What may be done *now* depends on state, which `access` doesn't know: a
+full course can't be enrolled in. The view says it, in a field holding
+the slice the row leads to:
+
+    mix datumo.gen.shape "Course catalogue" --returns list \
+      --fields "course_id:string title:string capacity:integer seated:integer next_step:string" \
+      --next-step next_step
+
+```elixir
+# the read model's project/2
+step = if course.seated < course.capacity, do: "Enroll student", else: "Join waitlist"
+Map.put(course, :next_step, step)
+```
+
+Its scenarios show it (each value is checked to be a slice of the model),
+and the slices they name are the view's next steps: each is offered only
+on the rows that lead to it; the other actions stay on every row. The
+decider still has the last word: two people may both see the last seat.
+
 ## 3. Sign-in
 
 When people need to sign in, three commands:

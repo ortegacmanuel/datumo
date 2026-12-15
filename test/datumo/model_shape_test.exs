@@ -148,7 +148,18 @@ defmodule Datumo.ModelShapeTest do
   describe "the generators" do
     test "gen.state_view writes the shape; gen.shape replaces it, other options kept" do
       {:ok, shape} = Datumo.Gen.parse_shape("list", "book_id:string title:string", nil)
-      assert shape == %{returns: :list, fields: [book_id: :string, title: :string], args: nil}
+
+      assert shape == %{
+               returns: :list,
+               fields: [book_id: :string, title: :string],
+               args: nil,
+               next_step: nil
+             }
+
+      {:ok, stepped} = Datumo.Gen.parse_shape("list", "book_id:string step:string", nil, "step")
+      assert stepped.next_step == :step
+      assert Datumo.Gen.shape_opts(stepped) =~ ", next_step: :step"
+      assert {:error, _} = Datumo.Gen.parse_shape("list", "book_id:string", nil, "step")
       assert {:error, _} = Datumo.Gen.parse_shape(nil, "a:string", nil)
       assert {:error, _} = Datumo.Gen.parse_shape("one", "a:string:tag", nil)
 

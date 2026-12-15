@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.64 (unreleased)
+
+  * A view may say a row's **next step**: `next_step: :field` on its read
+    model, a string field holding the title of the slice the row leads to
+    now (a full course's row: "Join waitlist"; the others: "Enroll
+    student"). What may be done depends on state, which `access` doesn't
+    know: the view says it and its scenarios show it, each value checked to
+    be a slice of the model. `Model.next_steps/2` (and `model.next_steps/1`)
+    are the slices its scenarios name. «Its next step» in `read_model/2`.
+  * `mix datumo.gen.state_view` and `mix datumo.gen.shape` take
+    `--next-step field`.
+  * `datumo_new` 0.7.64: depends on Datumo 0.7.64.
+
 ## 0.7.63 (2026-12-15)
 
   * An actor is an account from the first day: `mix datumo.new` writes an

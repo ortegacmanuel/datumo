@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 (unreleased)
+
+  * Docs: `Datumo.Auth.RoleHolders` points to `invite_admin/2`.
+
 ## 0.1.4 (2026-12-15)
 
   * `datumo_mail` is optional: model version 1 sends no mail and doesn't
