@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.7.59 (unreleased)
+## 0.7.59 (2026-12-15)
 
-The model's words: what a person reads for its fields and its refusals, said
-once in `model.ex`, the first of the core additions screens need.
+What a screen needs from the model, in core and without Phoenix: the
+model's words (labels, values, refusal messages), what each view returns,
+and `can?`, `validate` and `watch` on the entry point. No app has to
+change: every option is new and optional.
 
 - `vocabulary do … end` in the model: `label :field, "Words"` (with
   `values: [value: "Words"]` for an enum field) and `message :reason,
