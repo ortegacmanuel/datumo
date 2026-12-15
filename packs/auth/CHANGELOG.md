@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.4 (unreleased)
+## 0.1.4 (2026-12-15)
 
   * `datumo_mail` is optional: model version 1 sends no mail and doesn't
     need it (nor Swoosh). An app on version 2 adds it; without it, the

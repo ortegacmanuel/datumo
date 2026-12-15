@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.63 (unreleased)
+## 0.7.63 (2026-12-15)
 
   * An actor is an account from the first day: `mix datumo.new` writes an
     identity on `%{account_id:, roles:}` (datumo_auth's shape). An account
