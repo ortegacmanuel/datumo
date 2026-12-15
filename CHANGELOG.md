@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.60 (unreleased)
+## 0.7.60 (2026-12-15)
 
 - `mix datumo.dev` (the app's `mix dev`): the app as a named node and the
   IDE attached to it, in one command; `iex -S mix dev` for a shell too.
