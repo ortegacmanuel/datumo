@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.6 (2026-12-15)
+
+  * Change password: a current password that's given must be right, even
+    within 20 minutes of signing in (`{:error, :wrong_password}`, with its
+    words). Before, a wrong one was ignored then, and a form that asks for
+    it read as broken. Without one, the 20-minute rule is as it was.
+  * `Datumo.Auth.Password.verify/2`: a hash Argon2 can't read matches no
+    password instead of raising.
+
 ## 0.1.5 (2026-12-15)
 
   * Docs: `Datumo.Auth.RoleHolders` points to `invite_admin/2`.

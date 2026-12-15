@@ -166,7 +166,7 @@ defmodule Datumo.Auth.V2Test do
     assert {:error, :reauthenticate} =
              exec("Change password", %{password: @password, session_token: Token.new()}, actor)
 
-    assert {:error, :reauthenticate} =
+    assert {:error, :wrong_password} =
              exec("Change password", %{password: @password, current_password: "wrong one"}, actor)
 
     assert {:ok, _} =

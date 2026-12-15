@@ -35,6 +35,11 @@ defmodule Datumo.Auth.ChangePassword.Decider do
       account.status != "active" ->
         {:error, :unknown_account}
 
+      # A current password that's given must be right, fresh session or not:
+      # a form that asks for it and takes a wrong one reads as broken.
+      given?(cmd.current_password) and not right?(cmd.current_password, account) ->
+        {:error, :wrong_password}
+
       not sudo?(cmd, s) ->
         {:error, :reauthenticate}
 
@@ -71,9 +76,7 @@ defmodule Datumo.Auth.ChangePassword.Decider do
   # The current password, or a session of this account opened by signing in
   # less than 20 minutes ago and not revoked since.
   defp sudo?(cmd, %{account: account, sessions: sessions}) do
-    password? =
-      is_binary(cmd.current_password) and
-        match?({:ok, _}, Password.verify(cmd.current_password, account.password_hash))
+    password? = given?(cmd.current_password) and right?(cmd.current_password, account)
 
     session = cmd.session_fingerprint && Session.get(sessions, cmd.session_fingerprint)
 
@@ -85,4 +88,9 @@ defmodule Datumo.Auth.ChangePassword.Decider do
 
     password? or fresh?
   end
+
+  defp given?(password), do: is_binary(password) and password != ""
+
+  defp right?(password, account),
+    do: match?({:ok, _}, Password.verify(password, account.password_hash))
 end

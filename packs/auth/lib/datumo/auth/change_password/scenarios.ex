@@ -145,4 +145,34 @@ defmodule Datumo.Auth.ChangePassword.Scenarios do
 
     expect {:error, :reauthenticate}
   end
+
+  scenario "A wrong current password is refused, even signed in a few minutes ago" do
+    given [
+      %AccountRegistered{
+        account_id: "a1",
+        email: "ana@example.com",
+        password_hash: "$argon2id$x",
+        registered_at: "2026-12-01T00:00:00Z"
+      },
+      %SessionStarted{
+        account_id: "a1",
+        fingerprint: "s1",
+        started_at: "2026-12-14T10:00:00Z"
+      }
+    ]
+
+    decide %ChangePassword{
+      account_id: "a1",
+      current_password: "not the password at all",
+      session_fingerprint: "s1",
+      password_hash: "$argon2id$new",
+      fingerprint: "s2",
+      request_id: "r1",
+      locale: "es",
+      changed_at: "2026-12-14T10:10:00Z",
+      rule: %{session_days: 30, renew_after_days: 7, grace_seconds: 120}
+    }
+
+    expect {:error, :wrong_password}
+  end
 end

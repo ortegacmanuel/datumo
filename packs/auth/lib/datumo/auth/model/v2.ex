@@ -382,7 +382,8 @@ defmodule Datumo.Auth.Model.V2 do
 
       decider A.ChangePassword.Decider
 
-      refusals reauthenticate: "Sign in again to change your password."
+      refusals reauthenticate: "Sign in again to change your password.",
+               wrong_password: "That isn't your current password."
 
       event E.PasswordChanged,
         fields: [

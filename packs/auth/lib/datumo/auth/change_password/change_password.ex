@@ -3,7 +3,8 @@ defmodule Datumo.Auth.ChangePassword do
   The caller changes their own password. A sensitive command: it needs the
   current password, or a session opened by signing in (not renewed) less
   than 20 minutes ago (`session_token`, the caller's own). Otherwise
-  `{:error, :reauthenticate}`.
+  `{:error, :reauthenticate}`. A current password that's given must be
+  right even then: `{:error, :wrong_password}`.
 
   Then every other session ends, open reset links stop working, and a
   notice mail goes to the account ("Send account email"). With `token` (a

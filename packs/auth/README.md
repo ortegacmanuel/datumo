@@ -191,7 +191,8 @@ And two more hooks: `link(kind, token)`, the app's URL for the link, and
   ends every session of the account and keeps this device on a new one.
 - **Change password:** `Datumo.Auth.Plug.change_password(conn, current,
   new)`, with the current password, or within 20 minutes of signing in on
-  this device (`{:error, :reauthenticate}` otherwise). Other sessions end,
+  this device (`{:error, :reauthenticate}` otherwise). A current password
+  that's given must be right, even then (`{:error, :wrong_password}`). Other sessions end,
   open reset links stop working, a notice mail goes out.
 - **Password reset:** the answer is the same whether the email has an
   account or not, and a mail goes out only when it has. The link lasts an

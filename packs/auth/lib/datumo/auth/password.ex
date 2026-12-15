@@ -25,8 +25,12 @@ defmodule Datumo.Auth.Password do
   account erased, or none) costs what a real comparison does: the time
   doesn't tell which accounts exist.
   """
-  def verify(password, "$argon2" <> _ = hash) when is_binary(password),
-    do: if(Argon2.verify_pass(password, hash), do: {:ok, :current}, else: :error)
+  def verify(password, "$argon2" <> _ = hash) when is_binary(password) do
+    if Argon2.verify_pass(password, hash), do: {:ok, :current}, else: :error
+  rescue
+    # A hash Argon2 can't read (damaged) matches no password.
+    ArgumentError -> :error
+  end
 
   def verify(password, "$2" <> _ = hash) when is_binary(password) do
     if Code.ensure_loaded?(Bcrypt) and apply(Bcrypt, :verify_pass, [password, hash]),
