@@ -134,6 +134,27 @@ defmodule Datumo.GenChangeTest do
            """
   end
 
+  test "a pack line goes after the last alias, below the moduledoc and the use" do
+    source = """
+    defmodule Shelf.Model do
+      @moduledoc "The model."
+      use Datumo.Model, name: "Shelf"
+
+      alias Shelf.Slices
+
+      vocabulary do
+        message :nope, "No."
+      end
+    end
+    """
+
+    assert {:ok, edited} =
+             Datumo.Gen.Edit.add_pack(source, Datumo.Auth, "pack Datumo.Auth, version: 1")
+
+    assert edited =~ ~r/alias Shelf.Slices\n\s*pack Datumo.Auth, version: 1\n/
+    assert edited =~ ~r/@moduledoc "The model."\n\s*use Datumo.Model/
+  end
+
   test "an event: in the model and its module; the decider isn't touched", ctx do
     decider = File.read!(Path.join(folder(ctx, "lend_book"), "decider.ex"))
     {:ok, refused} = Gen.parse_element("LoanRefused book_id:string:tag reason:string")

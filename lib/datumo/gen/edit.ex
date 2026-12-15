@@ -809,12 +809,18 @@ defmodule Datumo.Gen.Edit do
             if Enum.any?(list, &pack_line?(&1, pack)) do
               {:error, "the model already brings in #{inspect(pack)}"}
             else
+              # After the last `use`/`alias`/`pack`/…, or after the
+              # module's leading attributes (`@moduledoc`) when it has none.
               at =
-                list
-                |> Enum.find_index(
-                  &(not match?({k, _, _} when k in [:use, :alias, :pack, :require, :import], &1))
-                )
-                |> Kernel.||(length(list))
+                case list
+                     |> Enum.with_index()
+                     |> Enum.filter(fn {node, _} ->
+                       match?({k, _, _} when k in [:use, :alias, :pack, :require, :import], node)
+                     end)
+                     |> List.last() do
+                  {_, i} -> i + 1
+                  nil -> Enum.find_index(list, &(not match?({:@, _, _}, &1))) || length(list)
+                end
 
               {:ok, List.insert_at(list, at, quoted(line))}
             end

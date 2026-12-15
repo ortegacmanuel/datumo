@@ -1059,7 +1059,8 @@ defmodule Datumo.Gen.Change do
         ])
 
       with [] <- problems,
-           {:ok, model} <- Edit.add_pack(File.read!(ctx.model_file), pack, line, ctx.lwp) do
+           {:ok, model} <- Edit.add_pack(File.read!(ctx.model_file), pack, line, ctx.lwp),
+           {:ok, model} <- add_pack_purposes(model, ctx, Datumo.Pack.version_model(spec, version)) do
         hooks_op =
           if spec.hooks != [] and not File.exists?(hooks_file),
             do: [{:write, hooks_file, hooks_source(hooks, spec)}],
@@ -1073,6 +1074,33 @@ defmodule Datumo.Gen.Change do
     else
       _ -> {:error, ["#{inspect(pack)} isn't a pack (use Datumo.Pack)"]}
     end
+  end
+
+  # The purposes the pack's events keep personal data for and the model
+  # doesn't declare yet: declared kept until the person asks
+  # (`erase: :on_request`), the rule for the app to change.
+  defp add_pack_purposes(source, ctx, version_model) do
+    declared = MapSet.new(ctx.model.purposes, & &1.name)
+
+    needed =
+      if version_model && Code.ensure_loaded?(version_model) &&
+           function_exported?(version_model, :__datumo_model__, 0),
+         do:
+           for(
+             {_type, fields} <- Datumo.Model.personal(version_model.__datumo_model__()),
+             {_field, %{purpose: purpose}} <- fields,
+             not MapSet.member?(declared, purpose),
+             uniq: true,
+             do: purpose
+           ),
+         else: []
+
+    Enum.reduce_while(needed, {:ok, source}, fn purpose, {:ok, source} ->
+      case Edit.add_purpose(source, "purpose #{inspect(purpose)}, erase: :on_request", ctx.lwp) do
+        {:ok, source} -> {:cont, {:ok, source}}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   defp hooks_source(module, spec) do

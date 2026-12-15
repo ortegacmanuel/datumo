@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+  * `mix datumo.live.install --auth`: people sign in, with datumo_auth in
+    the model. It writes the app's own `Actor` (the session's account),
+    the sign-in page (`SessionController`, `SessionHTML`), the bar at the
+    top (`AccountBar`: sign in or out), `Datumo.Auth.Plug` in the
+    `:browser` pipeline, and in development an account per role in
+    `config/dev.exs`, real accounts of the model a click away
+    (`/dev/as/<name>`, registered and given their roles the first time).
+    The pack line gets `session: "auth_token"` when it has no `session:`.
+
 ## 0.1.2 (2026-12-15)
 
   * The home is the model's (Datumo 0.7.61, now required): who it's for and

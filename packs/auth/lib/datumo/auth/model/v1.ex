@@ -36,6 +36,9 @@ defmodule Datumo.Auth.Model.V1 do
 
       decider A.RegisterAccount.Decider
 
+      refusals email_taken: "That email already has an account.",
+               account_exists: "That account exists already."
+
       event E.AccountRegistered,
         fields: [
           account_id: :string,
@@ -60,6 +63,8 @@ defmodule Datumo.Auth.Model.V1 do
         ]
 
       decider A.ImportAccount.Decider
+
+      refusals account_exists: "That account exists already."
 
       event E.AccountImported,
         fields: [
@@ -106,6 +111,8 @@ defmodule Datumo.Auth.Model.V1 do
 
       decider A.StartSession.Decider
 
+      refusals invalid_credentials: "That email and password don't match an account."
+
       event E.SessionStarted,
         fields: [account_id: :string, fingerprint: :string, started_at: :string],
         tags: ["datumo.auth.account": [:account_id], "datumo.auth.session": [:fingerprint]]
@@ -133,6 +140,10 @@ defmodule Datumo.Auth.Model.V1 do
 
       decider A.RenewSession.Decider
 
+      refusals not_due: "This session isn't due for renewal yet.",
+               already_renewed: "This session was renewed already.",
+               unknown_session: "There's no such session."
+
       event E.SessionRenewed,
         fields: [
           account_id: :string,
@@ -156,6 +167,8 @@ defmodule Datumo.Auth.Model.V1 do
         optional: [:token]
 
       decider A.EndSession.Decider
+
+      refusals unknown_session: "There's no such session."
 
       event E.SessionEnded,
         fields: [account_id: :string, fingerprint: :string, ended_at: :string],
@@ -188,6 +201,11 @@ defmodule Datumo.Auth.Model.V1 do
 
       decider A.IssueApiKey.Decider
 
+      refusals key_cannot_issue_keys: "An API key can't issue keys: sign in to issue one.",
+               name_required: "An API key needs a name.",
+               token_required: "An API key needs a token.",
+               token_repeated: "That token is in use already."
+
       event E.ApiKeyIssued,
         fields: [
           key_id: :string,
@@ -211,6 +229,9 @@ defmodule Datumo.Auth.Model.V1 do
         generated: [:account_id, :revoked_at]
 
       decider A.RevokeApiKey.Decider
+
+      refusals unknown_key: "There's no such API key.",
+               already_revoked: "That API key was revoked already."
 
       event E.ApiKeyRevoked,
         fields: [key_id: :string, account_id: :string, fingerprint: :string, revoked_at: :string],
@@ -245,6 +266,9 @@ defmodule Datumo.Auth.Model.V1 do
 
       decider A.GrantRole.Decider
 
+      refusals already_granted: "The account has that role already.",
+               unknown_account: "There's no such account."
+
       event E.RoleGranted,
         fields: [account_id: :string, role: :string, granted_at: :string],
         tags: ["datumo.auth.account": [:account_id]]
@@ -259,6 +283,9 @@ defmodule Datumo.Auth.Model.V1 do
         optional: [:account_id, :email]
 
       decider A.RevokeRole.Decider
+
+      refusals not_granted: "The account doesn't have that role.",
+               unknown_account: "There's no such account."
 
       event E.RoleRevoked,
         fields: [account_id: :string, role: :string, revoked_at: :string],

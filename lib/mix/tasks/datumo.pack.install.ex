@@ -12,7 +12,8 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
 
     * `--version N`: the pack's model version (default: its latest).
     * `--set name=value`: a setting the pack takes, as its type says
-      (repeat it for more).
+      (repeat it for more); a list's items are comma-separated atoms
+      (`--set roles=admin,member`).
     * `--hooks Module`: the hooks module (default `<App>.Packs.<Pack>`).
 
   The pack's package must be a dependency already.
@@ -76,10 +77,21 @@ defmodule Mix.Tasks.Datumo.Pack.Install do
 
     {name,
      case type do
-       :atom -> String.to_atom(value)
-       :integer -> String.to_integer(value)
-       :boolean -> value == "true"
-       _ -> value
+       :atom ->
+         String.to_atom(value)
+
+       :integer ->
+         String.to_integer(value)
+
+       :boolean ->
+         value == "true"
+
+       # `roles=admin,student`: atoms, as a pack's list settings take them.
+       :list ->
+         value |> String.split(",", trim: true) |> Enum.map(&String.to_atom(String.trim(&1)))
+
+       _ ->
+         value
      end}
   end
 

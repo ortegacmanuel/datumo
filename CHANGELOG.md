@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.62 (unreleased)
+
+  * `mix datumo.pack.install`: the `pack` line goes after the model's
+    `use` and `alias` lines, never above its `@moduledoc` (where `pack`
+    isn't defined yet); a list setting takes comma-separated atoms
+    (`--set roles=admin,student`), no longer a string; and the purposes the
+    pack's events keep personal data for are declared when the model
+    doesn't have them (`purpose :account, erase: :on_request`, the rule
+    yours to change).
+
 ## 0.7.61 (2026-12-15)
 
   * Actors in the model: `actors do actor :student, "Student", lanes: […],

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+  * Every refusal has English words (the slices' `refusals`), so an app
+    with a vocabulary passes `refusal_messages` without writing them; its
+    own `message`s still say them in its language.
+  * The scenario of an imported bcrypt hash is only there with
+    `bcrypt_elixir` among the app's dependencies (it's optional), so an app
+    that never imports one runs the pack's scenarios green.
+
 ## 0.1.2 (2026-12-15)
 
 Model version 2, for Datumo 0.7.58 and `datumo_mail` 0.1. An app on version

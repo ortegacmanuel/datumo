@@ -72,34 +72,39 @@ defmodule Datumo.Auth.StartSession.Scenarios do
     expect {:error, :invalid_credentials}
   end
 
-  scenario "An imported bcrypt hash signs in, and becomes Argon2id" do
-    given [
-      %AccountImported{
-        account_id: "a1",
+  # Only with bcrypt_elixir among the app's dependencies (it's optional):
+  # without it an imported bcrypt hash can't sign in, and an app that never
+  # imports one doesn't need it.
+  if Code.ensure_loaded?(Bcrypt) do
+    scenario "An imported bcrypt hash signs in, and becomes Argon2id" do
+      given [
+        %AccountImported{
+          account_id: "a1",
+          email: "ana@example.com",
+          password_hash: "$2b$04$JgfMR9BSqGOEBNjSRum6yu1Y7TG4n6Icxxwz0dN46F80.RFAUDrnG",
+          registered_at: "2026-03-01T09:00:00Z",
+          imported_from: "namu.UsuarioRegistrado"
+        }
+      ]
+
+      decide %StartSession{
         email: "ana@example.com",
-        password_hash: "$2b$04$JgfMR9BSqGOEBNjSRum6yu1Y7TG4n6Icxxwz0dN46F80.RFAUDrnG",
-        registered_at: "2026-03-01T09:00:00Z",
-        imported_from: "namu.UsuarioRegistrado"
+        password: "correct horse battery staple",
+        account_id: "a1",
+        fingerprint: "f1",
+        started_at: "2026-12-12T10:00:00Z"
       }
-    ]
 
-    decide %StartSession{
-      email: "ana@example.com",
-      password: "correct horse battery staple",
-      account_id: "a1",
-      fingerprint: "f1",
-      started_at: "2026-12-12T10:00:00Z"
-    }
-
-    expect {:ok,
-            [
-              %SessionStarted{account_id: "a1", fingerprint: "f1"},
-              %PasswordRehashed{
-                account_id: "a1",
-                password_hash: "$argon2id$" <> _,
-                rehashed_at: "2026-12-12T10:00:00Z"
-              }
-            ]}
+      expect {:ok,
+              [
+                %SessionStarted{account_id: "a1", fingerprint: "f1"},
+                %PasswordRehashed{
+                  account_id: "a1",
+                  password_hash: "$argon2id$" <> _,
+                  rehashed_at: "2026-12-12T10:00:00Z"
+                }
+              ]}
+    end
   end
 
   scenario "Once rehashed, the new hash is the one checked" do
