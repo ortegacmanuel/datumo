@@ -10,6 +10,9 @@ defmodule Mix.Tasks.Datumo.Ide do
       mix datumo.ide --node namu            # attach to `iex --sname namu -S mix phx.server`
       mix datumo.ide --node app@10.0.0.5 --cookie secret
 
+  `mix datumo.dev` starts the app and this IDE attached to it, in one
+  command.
+
   It prints a URL with a one-time token; open it. It listens only on
   `127.0.0.1` (default port 4040) and doesn't start the app. Keep it
   running while you work: the page recompiles the project and reloads when
@@ -36,7 +39,9 @@ defmodule Mix.Tasks.Datumo.Ide do
   @impl true
   def run(args) do
     {opts, _} =
-      OptionParser.parse!(args, strict: [port: :integer, node: :string, cookie: :string])
+      OptionParser.parse!(args,
+        strict: [port: :integer, node: :string, cookie: :string, exit_with_node: :boolean]
+      )
 
     unless Code.ensure_loaded?(Bandit) and Code.ensure_loaded?(Plug) do
       Mix.raise("mix datumo.ide needs :plug and :bandit in the app's deps")
@@ -56,8 +61,12 @@ defmodule Mix.Tasks.Datumo.Ide do
 
     if opts[:node] do
       case Datumo.IDE.Live.attach(opts[:node], config.model, opts[:cookie]) do
-        {:ok, node} -> Mix.shell().info("Attached to #{node} (read-only)")
-        {:error, message} -> Mix.raise(message)
+        {:ok, node} ->
+          Mix.shell().info("Attached to #{node} (read-only)")
+          if opts[:exit_with_node], do: exit_with(node)
+
+        {:error, message} ->
+          Mix.raise(message)
       end
     end
 
@@ -78,4 +87,16 @@ defmodule Mix.Tasks.Datumo.Ide do
   end
 
   defp iex_running?, do: Code.ensure_loaded?(IEx) and IEx.started?()
+
+  # `--exit-with-node` (what `mix datumo.dev` passes): the IDE stops when the
+  # app it's attached to does.
+  defp exit_with(node) do
+    spawn(fn ->
+      Node.monitor(node, true)
+
+      receive do
+        {:nodedown, ^node} -> System.halt(0)
+      end
+    end)
+  end
 end

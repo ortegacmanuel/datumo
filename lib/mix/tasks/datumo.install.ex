@@ -25,7 +25,8 @@ defmodule Mix.Tasks.Datumo.Install.Docs do
         `FACT_PATH` (or `/opt/<app>/data/fact_db`) in production.
       * The aliases: `datumo.setup` in `setup`, `test` and `phx.server`, so the
         store exists before anything reads it; `datumo.reset` first in `test`,
-        so every run starts from an empty store.
+        so every run starts from an empty store; `dev`, the app with the IDE
+        attached (`mix datumo.dev`).
       * `config :<app>, Datumo.Rules` with `model:`, what the Datumo tasks
         read, and `test/<app>/rules_test.exs`, the architecture rules
         (`Datumo.Rules`).
@@ -169,6 +170,7 @@ if Code.ensure_loaded?(Igniter) do
       |> Igniter.Project.TaskAliases.add_alias(:"phx.server", ["datumo.setup", "phx.server"],
         if_exists: {:prepend, "datumo.setup"}
       )
+      |> Igniter.Project.TaskAliases.add_alias(:dev, ["datumo.dev"], if_exists: :ignore)
     end
 
     defp rules(igniter, app, prefix) do

@@ -162,6 +162,8 @@ defmodule DatumoNew do
           test: ["datumo.reset", "datumo.setup", "test"],
           # The store exists before the server reads it.
           "phx.server": ["datumo.setup", "phx.server"],
+          # The app and the Datumo IDE attached to it.
+          dev: ["datumo.dev"],
     """
 
     with :ok <- absent(source, ~r/^\s+test: \[/m, "a `test` alias"),

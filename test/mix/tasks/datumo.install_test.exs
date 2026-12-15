@@ -60,6 +60,7 @@ defmodule Mix.Tasks.Datumo.InstallTest do
     # Prepended to the test alias that's there (this one, Phoenix's with Ecto).
     assert mix_exs =~ ~r/test: \[\s*"datumo.reset",\s*"datumo.setup",/
     assert mix_exs =~ ~s("phx.server": ["datumo.setup", "phx.server"])
+    assert mix_exs =~ ~s(dev: ["datumo.dev"])
     assert mix_exs =~ ~r/setup: \[[^\]]*"datumo.setup"/
     assert mix_exs =~ ~s({:fact, "~> 0.4.2"})
   end

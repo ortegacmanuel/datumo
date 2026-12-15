@@ -2,6 +2,10 @@
 
 ## 0.7.60 (unreleased)
 
+- `mix datumo.dev` (the app's `mix dev`): the app as a named node and the
+  IDE attached to it, in one command; `iex -S mix dev` for a shell too.
+  `mix datumo.ide --exit-with-node` stops the IDE when the app stops. New
+  apps get the `dev` alias (`datumo.new`, `datumo.install`).
 - The formatter rules Datumo exports (`import_deps: [:datumo]`) have the
   vocabulary's words (`vocabulary`, `label`, `message`, `refusals`) and
   `personal_adopted`: `mix format` no longer puts them in parentheses.
