@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-15)
 
   * `mix datumo.live.install --auth`: people sign in, with datumo_auth in
     the model. It writes the app's own `Actor` (the session's account),

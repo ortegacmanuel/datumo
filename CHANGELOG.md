@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.62 (unreleased)
+## 0.7.62 (2026-12-15)
 
   * `mix datumo.pack.install`: the `pack` line goes after the model's
     `use` and `alias` lines, never above its `@moduledoc` (where `pack`
