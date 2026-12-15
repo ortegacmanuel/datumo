@@ -650,6 +650,66 @@ defmodule Datumo.Gen.Change do
     |> errors()
   end
 
+  ## The vocabulary
+
+  @doc """
+  Says the words for a field (`{:label, field, text, values}`) or a reason
+  (`{:message, reason, text}`) in the model's vocabulary, or a slice's own
+  words for a refusal (`{:refusal, title, reason, text}`). A slice's refusal
+  must be one its scenarios expect.
+  """
+  def put_words(ctx, {:label, field, text, values}) do
+    values =
+      if values == [],
+        do: "",
+        else:
+          ", values: [" <>
+            Enum.map_join(values, ", ", fn {v, t} ->
+              Macro.inspect_atom(:key, v) <> " " <> inspect(t)
+            end) <>
+            "]"
+
+    vocabulary(ctx, "label #{inspect(field)}, #{inspect(text)}#{values}")
+  end
+
+  def put_words(ctx, {:message, reason, text}),
+    do: vocabulary(ctx, "message #{inspect(reason)}, #{inspect(text)}")
+
+  def put_words(ctx, {:refusal, title, reason, text}) do
+    with {:ok, s} <- live(ctx, title),
+         :ok <- decision(s),
+         :ok <- expected(s, reason),
+         {:ok, model} <-
+           Edit.put_refusal(File.read!(ctx.model_file), title, reason, text, ctx.lwp) do
+      {:ok, [{:write, ctx.model_file, model}]}
+    end
+    |> errors()
+  end
+
+  defp vocabulary(ctx, statement) do
+    with {:ok, model} <- Edit.put_vocabulary(File.read!(ctx.model_file), statement, ctx.lwp) do
+      {:ok, [{:write, ctx.model_file, model}]}
+    end
+    |> errors()
+  end
+
+  defp expected(slice, reason) do
+    expected = Model.expected_refusals(slice)
+
+    cond do
+      to_string(reason) in expected ->
+        :ok
+
+      expected == [] ->
+        {:error, "no scenario of #{slice.name} expects a refusal: write the scenario first"}
+
+      true ->
+        {:error,
+         "no scenario of #{slice.name} expects #{inspect(reason)} " <>
+           "(they expect #{Enum.map_join(expected, ", ", &(":" <> &1))})"}
+    end
+  end
+
   ## A scenario
 
   @doc """

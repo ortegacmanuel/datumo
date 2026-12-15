@@ -90,9 +90,7 @@ defmodule Datumo.Transport do
   @doc """
   The reasons a state change's scenarios expect its decider to refuse with.
   """
-  def refusals(%Slice{scenarios: scenarios}) do
-    for %{error: error} <- scenarios || [], error != nil, uniq: true, do: to_string(error)
-  end
+  def refusals(%Slice{} = slice), do: Datumo.Model.expected_refusals(slice)
 
   @doc """
   A view's args from the params the caller sent (string keys): the read

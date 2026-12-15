@@ -141,7 +141,11 @@ defmodule Datumo.CLITest do
     {0, _, _} = datumo(["call", "borrow-book", "book_id=b1"], as(url, "ana"))
 
     {1, out, _} = datumo(["call", "borrow-book", "book_id=b1"], as(url, "bea"))
-    assert Jason.decode!(out) == %{"error" => "book_already_lent"}
+
+    assert Jason.decode!(out) == %{
+             "error" => "book_already_lent",
+             "message" => "Book already lent"
+           }
 
     {1, out, _} = datumo(["call", "borrow-book"], as(url, "ana"))
     assert Jason.decode!(out)["errors"]["book_id"] == ["can't be blank"]

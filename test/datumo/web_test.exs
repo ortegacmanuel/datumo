@@ -75,7 +75,7 @@ defmodule Datumo.WebTest do
     assert post_json("/commands/borrow-book", %{book_id: "b1"}, "ana").status == 200
     conn = post_json("/commands/borrow-book", %{book_id: "b1"}, "bea")
     assert conn.status == 409
-    assert body(conn) == %{"error" => "book_already_lent"}
+    assert body(conn) == %{"error" => "book_already_lent", "message" => "Book already lent"}
   end
 
   test "a view: scoped by the actor; args from the query string" do

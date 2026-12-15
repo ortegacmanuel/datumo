@@ -31,6 +31,7 @@ defmodule Datumo.Rules do
   | `:reference_model` | `Datumo.Rules.ReferenceModel` — the model in code (`Datumo.Model`) matches the reference model |
   | `:retired_slices` | `Datumo.Rules.RetiredSlices` — a retired slice's folder keeps only its events |
   | `:frozen_events` | `Datumo.Rules.FrozenEvents` — deployed events don't change (the events lock); it can't be pending or off |
+  | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
 
   ## Options
 
@@ -71,7 +72,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.ScenarioShape,
     Datumo.Rules.ReferenceModel,
     Datumo.Rules.RetiredSlices,
-    Datumo.Rules.FrozenEvents
+    Datumo.Rules.FrozenEvents,
+    Datumo.Rules.RefusalMessages
   ]
 
   # A rule no app can set aside: a deployed event never changes.

@@ -667,6 +667,93 @@ defmodule Datumo.Gen.Edit do
   end
 
   @doc """
+  The model with `statement` (a `label` or a `message`, as source) in its
+  `vocabulary` block, in place of the one for the same word and name
+  (`label :due_on`) when there is one. A model without a vocabulary gets the
+  block before its first chapter.
+  """
+  def put_vocabulary(source, statement, lwp \\ []) do
+    node = quoted(statement)
+    {word, _, [name | _]} = node
+    same = fn s -> match?({^word, _, [_ | _]}, s) and lit(hd(elem(s, 2))) == lit(name) end
+
+    edit(
+      source,
+      fn ast ->
+        update_model(ast, fn list ->
+          {list, found} =
+            Enum.map_reduce(list, false, fn
+              {:vocabulary, meta, [opts]} = s, false ->
+                case do_body(opts) do
+                  {:ok, key, body} ->
+                    body = statements(body)
+
+                    body =
+                      case Enum.find_index(body, same) do
+                        nil -> body ++ [node]
+                        i -> List.replace_at(body, i, node)
+                      end
+
+                    {{:vocabulary, meta, [[{key, block(body)}]]}, true}
+
+                  :error ->
+                    {s, false}
+                end
+
+              s, found ->
+                {s, found}
+            end)
+
+          if found do
+            {:ok, list}
+          else
+            at = Enum.find_index(list, &match?({:chapter, _, _}, &1)) || length(list)
+            {:ok, List.insert_at(list, at, quoted("vocabulary do\n#{statement}\nend"))}
+          end
+        end)
+      end,
+      lwp
+    )
+  end
+
+  @doc """
+  The model with the slice's `refusals` saying `text` for `reason`: the
+  statement added, or its entry for `reason` replaced.
+  """
+  def put_refusal(source, title, reason, text, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        update_slice(ast, title, fn list ->
+          {words, list} =
+            case Enum.find_index(list, &(word(&1) == :refusals)) do
+              nil ->
+                {[], list}
+
+              i ->
+                {:refusals, _, [kw]} = Enum.at(list, i)
+                {plain(kw), List.delete_at(list, i)}
+            end
+
+          words =
+            if Keyword.has_key?(words, reason),
+              do: Keyword.replace!(words, reason, text),
+              else: words ++ [{reason, text}]
+
+          statement =
+            "refusals " <>
+              Enum.map_join(words, ", ", fn {k, v} ->
+                Macro.inspect_atom(:key, k) <> " " <> inspect(v)
+              end)
+
+          {:ok, list ++ [quoted(statement)]}
+        end)
+      end,
+      lwp
+    )
+  end
+
+  @doc """
   The model's source with a `pack` line, after its `use`, `alias` and
   other `pack` lines. Refuses a second line for the same pack.
   """

@@ -60,10 +60,14 @@ if Code.ensure_loaded?(Plug) do
     | 401 | no actor, and the slice isn't public |
     | 403 | the actor may not call the slice |
     | 404 | no slice with that slug, or not of that kind; or a view that reads `nil` (missing, or not the actor's) |
-    | 409 | the decider said no: `{"error": "<reason>"}` |
+    | 409 | the decider said no: `{"error": "<reason>", "message": "<words>"}` |
     | 422 | the params don't make a command: `{"errors": {"<field>": ["…"]}}` |
     | 429 | over the request limit (`rate_limit:`, see `Datumo.RateLimit`): `{"error": "rate_limited"}`, with `Retry-After` |
     | 503 | the store can't be reached |
+
+    An error the entry point or the decider gives also carries its
+    `"message"`: the words the model's vocabulary says for it
+    (`Datumo.Vocabulary.message/3`), so a client shows what a screen would.
     """
 
     @behaviour Plug
@@ -143,12 +147,14 @@ if Code.ensure_loaded?(Plug) do
             json(conn, 422, %{errors: Datumo.Transport.errors(cs)})
 
           {:error, reason} ->
-            error(conn, reason, actor)
+            error(conn, reason, actor, words(opts, slice, reason))
         end
       else
         :error -> missing(conn, opts, slug)
       end
     end
+
+    defp words(opts, slice, reason), do: Datumo.Vocabulary.message(opts.model, slice, reason)
 
     defp view(conn, opts, slug, actor) do
       with {:ok, slice} <- slice(opts, slug, :state_view) do
@@ -161,7 +167,7 @@ if Code.ensure_loaded?(Plug) do
              ) do
           {:error, reason}
           when reason in [:forbidden, :unknown_slice, :retired_slice, :store_unavailable] ->
-            error(conn, reason, actor)
+            error(conn, reason, actor, words(opts, slice, reason))
 
           nil ->
             json(conn, 404, %{error: "not_found"})
@@ -252,12 +258,17 @@ if Code.ensure_loaded?(Plug) do
       if actor == :system, do: raise(ArgumentError, "a request can't be :system"), else: actor
     end
 
-    defp error(conn, :forbidden, nil), do: json(conn, 401, %{error: "unauthorized"})
-    defp error(conn, :forbidden, _actor), do: json(conn, 403, %{error: "forbidden"})
-    defp error(conn, :unknown_slice, _), do: json(conn, 404, %{error: "unknown_slice"})
-    defp error(conn, :retired_slice, _), do: json(conn, 410, %{error: "retired_slice"})
-    defp error(conn, :store_unavailable, _), do: json(conn, 503, %{error: "store_unavailable"})
-    defp error(conn, reason, _), do: json(conn, 409, %{error: reason})
+    defp error(conn, reason, actor, message) do
+      {status, error} = status(reason, actor)
+      json(conn, status, %{error: error, message: message})
+    end
+
+    defp status(:forbidden, nil), do: {401, "unauthorized"}
+    defp status(:forbidden, _actor), do: {403, "forbidden"}
+    defp status(:unknown_slice, _), do: {404, "unknown_slice"}
+    defp status(:retired_slice, _), do: {410, "retired_slice"}
+    defp status(:store_unavailable, _), do: {503, "store_unavailable"}
+    defp status(reason, _), do: {409, reason}
 
     defp index(opts) do
       slices = Enum.sort(opts.slices)

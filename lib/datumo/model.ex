@@ -110,6 +110,37 @@ defmodule Datumo.Model do
   `access :public`); a slice without `access` can't be called this way. See
   `Datumo.Entry` and `Datumo.Identity`.
 
+  ## The vocabulary: labels and messages
+
+  The words a person reads for the model's data (since 0.7.59): what a field
+  is called, what each value of an enum field says, and what a refusal tells
+  whoever was refused. They're the domain's, so they're the model's, once,
+  where every screen, transport and tool reads them (`Datumo.Vocabulary`).
+
+      vocabulary do
+        label :due_on, "Due date"
+        label :format, "Format", values: [paperback: "Paperback", ebook: "E-book"]
+        message :book_already_lent, "Someone has this book already."
+        message :store_unavailable, "We can't save right now. Try again in a moment."
+      end
+
+  `label` names a field wherever it appears, in any command or view; a
+  command or a read model can say otherwise for its own fields
+  (`command LendBook.LendBook, labels: [due_on: "Return by"]`, and
+  `values:` likewise). `message` says a refusal's reason in words, for every
+  slice that refuses with it, and the entry point's own errors
+  (`:store_unavailable`, `:forbidden`, `:unknown_slice`, `:retired_slice`).
+  A slice can say its own with `refusals`:
+
+      state_change "Lend book" do
+        # …
+        refusals book_already_lent: "This copy is out; reserve it instead."
+      end
+
+  A slice's `refusals` name only reasons its scenarios expect. Once the model
+  declares a vocabulary, the `:refusal_messages` rule (`Datumo.Rules`) holds
+  that every reason a scenario expects has its words.
+
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
 
@@ -128,7 +159,8 @@ defmodule Datumo.Model do
             retired: [],
             purposes: [],
             packs: [],
-            personal_adopted: []
+            personal_adopted: [],
+            vocabulary: %Datumo.Model.Vocabulary{}
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -137,7 +169,8 @@ defmodule Datumo.Model do
           retired: [Datumo.Model.Retirement.t()],
           purposes: [Datumo.Model.Purpose.t()],
           packs: [Datumo.Pack.Use.t()],
-          personal_adopted: [%{type: String.t(), on: Date.t(), fields: [atom()] | nil}]
+          personal_adopted: [%{type: String.t(), on: Date.t(), fields: [atom()] | nil}],
+          vocabulary: Datumo.Model.Vocabulary.t()
         }
 
   defmodule Purpose do
@@ -219,7 +252,9 @@ defmodule Datumo.Model do
     which may be left out (`optional`), `[]` when none. An event with fields
     may carry its `personal` fields (`[{field, %{subject:, purpose:, forgotten:,
     unique:}}]`, in order); `nil` when it has none. A pack's element may carry
-    the app's `label`.
+    the app's `label`. A command or a read model may carry its fields'
+    `labels` (`[{field, text}]`) and its enum fields' `values`
+    (`[{field, [{value, text}]}]`), where it says them; `nil` otherwise.
     """
     defstruct name: nil,
               label: nil,
@@ -228,7 +263,9 @@ defmodule Datumo.Model do
               fields: nil,
               generated: nil,
               optional: nil,
-              personal: nil
+              personal: nil,
+              labels: nil,
+              values: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -250,6 +287,8 @@ defmodule Datumo.Model do
     slice (`Datumo.Pack`) carries `pack` (`%{name:, version:}`) and the app's
     `label`. `reads_purposes` names the purposes whose restricted values
     its read model may read (`Datumo.Store.Personal.restrict/3`).
+    `refusals` are the words for the reasons its decider refuses with
+    (`[{reason, text}]`, see `Datumo.Model.expected_refusals/1`).
     """
     defstruct name: nil,
               label: nil,
@@ -268,7 +307,8 @@ defmodule Datumo.Model do
               access: nil,
               status: nil,
               since: nil,
-              sunset: nil
+              sunset: nil,
+              refusals: []
 
     @type t :: %__MODULE__{}
   end
@@ -339,6 +379,11 @@ defmodule Datumo.Model do
     purpose: 2,
     pack: 1,
     pack: 2,
+    vocabulary: 1,
+    label: 2,
+    label: 3,
+    message: 2,
+    refusals: 1,
     # Datumo.Model.Scenarios
     scenario: 2,
     scenario: 3,
@@ -441,7 +486,12 @@ defmodule Datumo.Model do
           personal_purposes: 1,
           purpose: 2,
           pack: 1,
-          pack: 2
+          pack: 2,
+          vocabulary: 1,
+          label: 2,
+          label: 3,
+          message: 2,
+          refusals: 1
         ]
 
       @datumo_name Keyword.fetch!(unquote(opts), :name)
@@ -454,6 +504,8 @@ defmodule Datumo.Model do
       Module.register_attribute(__MODULE__, :datumo_purposes, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_packs, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_adopted, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_vocabulary, accumulate: true)
+      @datumo_in_vocabulary false
       @datumo_chapter nil
       @datumo_slice nil
       @datumo_produced_elsewhere []
@@ -807,6 +859,56 @@ defmodule Datumo.Model do
     end
   end
 
+  @doc """
+  The model's vocabulary (since 0.7.59): the words for its fields, their
+  values and its refusals, once for the whole model. Outside any chapter;
+  holds `label/2,3` and `message/2`. See «The vocabulary» above.
+  """
+  defmacro vocabulary(do: block) do
+    quote do
+      if @datumo_chapter, do: raise(ArgumentError, "vocabulary inside a chapter")
+      if @datumo_in_vocabulary, do: raise(ArgumentError, "vocabulary inside a vocabulary")
+
+      @datumo_in_vocabulary true
+      unquote(block)
+      @datumo_in_vocabulary false
+    end
+  end
+
+  @doc """
+  A field's words, inside `vocabulary`: `label :due_on, "Due date"`, and an
+  enum field's values, `label :format, "Format", values: [ebook: "E-book"]`.
+  """
+  defmacro label(field, text, opts \\ []) do
+    quote do
+      unless @datumo_in_vocabulary,
+        do: raise(ArgumentError, "label #{inspect(unquote(field))} outside the vocabulary")
+
+      @datumo_vocabulary {:label, unquote(field), unquote(text), unquote(opts)}
+    end
+  end
+
+  @doc """
+  A reason's words, inside `vocabulary`: what a person is told when a slice
+  refuses with it, or when the entry point does (`:store_unavailable`,
+  `:forbidden`, `:unknown_slice`, `:retired_slice`).
+  """
+  defmacro message(reason, text) do
+    quote do
+      unless @datumo_in_vocabulary,
+        do: raise(ArgumentError, "message #{inspect(unquote(reason))} outside the vocabulary")
+
+      @datumo_vocabulary {:message, unquote(reason), unquote(text)}
+    end
+  end
+
+  @doc """
+  The slice's own words for the reasons its decider refuses with (since
+  0.7.59), over the vocabulary's: `refusals book_already_lent: "…"`. Each
+  reason is one its scenarios expect.
+  """
+  defmacro refusals(messages), do: put(:refusals, messages)
+
   defp element(module, opts) do
     quote do: {:element, unquote(module), unquote(opts)}
   end
@@ -837,8 +939,10 @@ defmodule Datumo.Model do
     purposes = env.module |> Module.get_attribute(:datumo_purposes) |> Enum.reverse()
     packs = env.module |> Module.get_attribute(:datumo_packs) |> Enum.reverse()
     adopted = env.module |> Module.get_attribute(:datumo_adopted) |> Enum.reverse()
+    vocabulary = env.module |> Module.get_attribute(:datumo_vocabulary) |> Enum.reverse()
 
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs, adopted)
+    {model, problems} =
+      build(name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary)
 
     # A module the compiler calls `:unavailable` is in this build but couldn't
     # finish compiling: its file has the real error. Raising here would stop
@@ -868,7 +972,9 @@ defmodule Datumo.Model do
             Datumo.Model.__late_check__(
               module,
               unquote(
-                Macro.escape({name, chapters, elsewhere, retired, purposes, packs, adopted})
+                Macro.escape(
+                  {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary}
+                )
               ),
               unquote(stuck)
             )
@@ -959,10 +1065,11 @@ defmodule Datumo.Model do
   # compile: a cycle), the model is checked now, against the same declarations.
   def __late_check__(
         module,
-        {name, chapters, elsewhere, retired, purposes, packs, adopted},
+        {name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary},
         stuck
       ) do
-    {model, problems} = build(name, chapters, elsewhere, retired, purposes, packs, adopted)
+    {model, problems} =
+      build(name, chapters, elsewhere, retired, purposes, packs, adopted, vocabulary)
 
     problems =
       if problems == [] and model != module.__datumo_model__(),
@@ -979,8 +1086,18 @@ defmodule Datumo.Model do
     :ok
   end
 
-  def build(name, declared, elsewhere, retired \\ [], purposes \\ [], packs \\ [], adopted \\ []) do
+  def build(
+        name,
+        declared,
+        elsewhere,
+        retired \\ [],
+        purposes \\ [],
+        packs \\ [],
+        adopted \\ [],
+        vocabulary \\ []
+      ) do
     declared = Enum.map(declared, &with_events/1)
+    {vocabulary, vocabulary_problems} = Datumo.Model.Vocabulary.build(vocabulary)
 
     {pack_chapters, pack_uses, pack_problems} =
       Enum.reduce(packs, {[], [], []}, fn {module, opts}, {cs, us, ps} ->
@@ -1037,14 +1154,16 @@ defmodule Datumo.Model do
       produced_elsewhere: elsewhere,
       retired: retired,
       purposes: purposes,
-      packs: pack_uses
+      packs: pack_uses,
+      vocabulary: vocabulary
     }
 
     {adopted, adopted_problems} = Enum.map_reduce(adopted, [], &adoption/2)
     model = %{model | personal_adopted: adopted}
 
     {model,
-     adopted_problems ++
+     vocabulary_problems ++
+       adopted_problems ++
        adoption_problems(model) ++
        pack_problems ++
        problems ++
@@ -1228,14 +1347,26 @@ defmodule Datumo.Model do
     {slice, p0} = resolve_status(slice)
 
     {command, p1} =
-      resolve_element(slice.command, :struct, nil, [:name, :fields, :generated, :optional])
+      resolve_element(slice.command, :struct, nil, [
+        :name,
+        :fields,
+        :generated,
+        :optional,
+        :labels,
+        :values
+      ])
 
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
     {reads_purposes, p8} = reads_purposes(slice.read_model)
 
     {read_model, p4} =
-      resolve_element(slice.read_model, Datumo.StateView, slice.name, [:name, :reads_purposes])
+      resolve_element(slice.read_model, Datumo.StateView, slice.name, [
+        :name,
+        :reads_purposes,
+        :labels,
+        :values
+      ])
 
     {reads, p5} = slice.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
     {processor, p6} = resolve_element(slice.processor, :module, nil, [:name])
@@ -1252,8 +1383,60 @@ defmodule Datumo.Model do
     }
 
     {slice, p7} = resolve_scenarios(slice)
+    {slice, p9} = resolve_refusals(slice)
 
-    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8}
+    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9}
+  end
+
+  # A slice's own words for its refusals: reasons its scenarios expect.
+  defp resolve_refusals(%Slice{refusals: []} = slice), do: {slice, []}
+
+  defp resolve_refusals(%Slice{status: :retired} = slice), do: {slice, []}
+  defp resolve_refusals(%Slice{type: :state_view} = slice), do: {slice, []}
+
+  defp resolve_refusals(%Slice{refusals: refusals} = slice) do
+    if Datumo.Model.Vocabulary.words?(refusals) do
+      expected = expected_refusals(slice)
+
+      problems =
+        cond do
+          slice.scenarios == nil ->
+            [
+              "`refusals` needs the slice's scenarios: a reason no scenario expects " <>
+                "is a guess"
+            ]
+
+          true ->
+            for {reason, _} <- refusals,
+                to_string(reason) not in expected,
+                do:
+                  "`refusals` names #{inspect(reason)}, which no scenario of the slice expects" <>
+                    if(expected == [],
+                      do: "",
+                      else: " (they expect #{Enum.map_join(expected, ", ", &(":" <> &1))})"
+                    )
+        end
+
+      dups = Keyword.keys(refusals)
+
+      {slice,
+       problems ++
+         for(
+           r <- Enum.uniq(dups -- Enum.uniq(dups)),
+           do: "`refusals` says #{inspect(r)} twice"
+         )}
+    else
+      {%{slice | refusals: []},
+       ["`refusals` is a keyword list of reason: \"words\", not #{inspect(refusals)}"]}
+    end
+  end
+
+  @doc """
+  The reasons a slice's scenarios expect its decider to refuse with, as
+  strings, in order, each once.
+  """
+  def expected_refusals(%Slice{scenarios: scenarios}) do
+    for %{error: error} <- scenarios || [], error != nil, uniq: true, do: to_string(error)
   end
 
   # The purposes a read model may read while restricted (`read_model Mod,
@@ -1420,6 +1603,10 @@ defmodule Datumo.Model do
     {opts, option_problems} = options(module, opts, allowed)
     {fields, field_problems} = declared_fields(module, opts)
     {marks, mark_problems} = declared_marks(module, opts, fields, allowed)
+
+    {words, word_problems} =
+      Datumo.Model.Vocabulary.element_words(module, opts, fields, kind, problems == [])
+
     default = default || module |> Module.split() |> List.last()
 
     drift =
@@ -1432,8 +1619,10 @@ defmodule Datumo.Model do
        module: module,
        fields: fields,
        generated: marks[:generated],
-       optional: marks[:optional]
-     }, problems ++ option_problems ++ field_problems ++ mark_problems ++ drift}
+       optional: marks[:optional],
+       labels: words[:labels],
+       values: words[:values]
+     }, problems ++ option_problems ++ field_problems ++ mark_problems ++ word_problems ++ drift}
   end
 
   # A command's `generated:` and `optional:`: field names the model declares.
@@ -2030,7 +2219,8 @@ defmodule Datumo.Model do
           :processor,
           :todo,
           :scenarios_module,
-          :access
+          :access,
+          :refusals
         ],
         Map.get(s, key) not in [nil, []],
         do: "a retired slice keeps only what it `produces`, not `#{key}`"
@@ -2043,7 +2233,8 @@ defmodule Datumo.Model do
 
   defp shape_problems(%Slice{type: :state_view} = s) do
     missing(s, [:read_model, :reads]) ++
-      extra(s, [:command, :decider, :produces, :processor, :todo]) ++ access_problems(s)
+      extra(s, [:command, :decider, :produces, :processor, :todo, :refusals]) ++
+      access_problems(s)
   end
 
   defp shape_problems(%Slice{type: :automation} = s) do
@@ -2358,6 +2549,49 @@ defmodule Datumo.Model do
           |> put_some("fields", a[:fields] && Enum.map(a.fields, &to_string/1))
       )
     )
+    |> put_some("vocabulary", vocabulary_to_map(model.vocabulary))
+  end
+
+  defp vocabulary_to_map(%Datumo.Model.Vocabulary{labels: [], values: [], messages: []}),
+    do: nil
+
+  defp vocabulary_to_map(%Datumo.Model.Vocabulary{} = v) do
+    %{}
+    |> put_some("labels", words_to_map(v.labels))
+    |> put_some("values", values_to_map(v.values))
+    |> put_some("messages", words_to_map(v.messages))
+  end
+
+  defp words_to_map(nil), do: nil
+  defp words_to_map([]), do: nil
+  defp words_to_map(words), do: Map.new(words, fn {k, t} -> {to_string(k), t} end)
+
+  defp values_to_map(nil), do: nil
+  defp values_to_map([]), do: nil
+
+  defp values_to_map(values),
+    do: Map.new(values, fn {f, w} -> {to_string(f), words_to_map(w)} end)
+
+  defp words_from_map(nil), do: nil
+
+  defp words_from_map(map) when is_map(map),
+    do: map |> Enum.map(fn {k, t} -> {String.to_atom(k), t} end) |> Enum.sort()
+
+  defp values_from_map(nil), do: nil
+
+  defp values_from_map(map) when is_map(map),
+    do: map |> Enum.map(fn {f, w} -> {String.to_atom(f), words_from_map(w)} end) |> Enum.sort()
+
+  defp vocabulary_from_map(nil), do: %Datumo.Model.Vocabulary{}
+
+  defp vocabulary_from_map(map) do
+    known!(map, ~w(labels values messages), "the vocabulary")
+
+    %Datumo.Model.Vocabulary{
+      labels: words_from_map(map["labels"]) || [],
+      values: values_from_map(map["values"]) || [],
+      messages: words_from_map(map["messages"]) || []
+    }
   end
 
   defp pack_mark_to_map(nil), do: nil
@@ -2397,6 +2631,7 @@ defmodule Datumo.Model do
     |> put_some("status", s.status && to_string(s.status))
     |> put_some("since", s.since && Date.to_iso8601(s.since))
     |> put_some("sunset", s.sunset && Date.to_iso8601(s.sunset))
+    |> put_some("refusals", words_to_map(s.refusals))
   end
 
   defp scenario_to_map(%Scenario{} = s) do
@@ -2429,6 +2664,8 @@ defmodule Datumo.Model do
       |> put_some("generated", e.generated && Enum.map(e.generated, &to_string/1))
       |> put_some("optional", e.optional && Enum.map(e.optional, &to_string/1))
       |> put_some("personal", e.personal && Enum.map(e.personal, &personal_to_map/1))
+      |> put_some("labels", words_to_map(e.labels))
+      |> put_some("values", values_to_map(e.values))
 
   defp personal_to_map({field, opts}) do
     %{
@@ -2493,7 +2730,7 @@ defmodule Datumo.Model do
   def from_map(%{"datumo_model" => version} = map) when version in [1, 2] do
     known!(
       map,
-      ~w(datumo_model name produced_elsewhere retired chapters purposes packs personal_adopted),
+      ~w(datumo_model name produced_elsewhere retired chapters purposes packs personal_adopted vocabulary),
       "the model"
     )
 
@@ -2516,6 +2753,7 @@ defmodule Datumo.Model do
     %__MODULE__{
       name: map["name"],
       produced_elsewhere: map["produced_elsewhere"] || [],
+      vocabulary: vocabulary_from_map(map["vocabulary"]),
       packs:
         for p <- map["packs"] || [] do
           known!(p, ~w(name module version hooks except retired), "a pack")
@@ -2595,7 +2833,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access status since sunset),
+      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access status since sunset refusals),
       "a slice"
     )
 
@@ -2623,7 +2861,8 @@ defmodule Datumo.Model do
       access: map["access"] && String.to_atom(map["access"]),
       status: status_from_map(map["status"]),
       since: map["since"] && Date.from_iso8601!(map["since"]),
-      sunset: map["sunset"] && Date.from_iso8601!(map["sunset"])
+      sunset: map["sunset"] && Date.from_iso8601!(map["sunset"]),
+      refusals: words_from_map(map["refusals"]) || []
     }
   end
 
@@ -2648,7 +2887,12 @@ defmodule Datumo.Model do
   defp element_from_map(nil), do: nil
 
   defp element_from_map(map) do
-    known!(map, ~w(name label module tags fields generated optional personal), "an element")
+    known!(
+      map,
+      ~w(name label module tags fields generated optional personal labels values),
+      "an element"
+    )
+
     fields = map["fields"] && Enum.map(map["fields"], &field_from_map/1)
     marks = &(map[&1] && Enum.map(map[&1], fn name -> String.to_atom(name) end))
 
@@ -2660,7 +2904,9 @@ defmodule Datumo.Model do
       fields: fields,
       generated: marks.("generated") || if(fields, do: []),
       optional: marks.("optional") || if(fields, do: []),
-      personal: map["personal"] && Enum.map(map["personal"], &personal_from_map/1)
+      personal: map["personal"] && Enum.map(map["personal"], &personal_from_map/1),
+      labels: words_from_map(map["labels"]),
+      values: values_from_map(map["values"])
     }
   end
 

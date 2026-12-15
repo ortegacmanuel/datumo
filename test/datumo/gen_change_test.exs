@@ -465,6 +465,28 @@ defmodule Datumo.GenChangeTest do
     assert slice!(model, "Loans").reads == ["BookLent"]
   end
 
+  describe "put_words" do
+    test "a label and a message into the vocabulary; a refusal only for a reason a scenario expects",
+         ctx do
+      {:ok, [{:write, _, model}]} =
+        Change.put_words(ctx, {:label, :book_id, "Book", [paper: "Paper"]})
+
+      assert model =~ ~s|label :book_id, "Book", values: [paper: "Paper"]|
+      File.write!(ctx.model_file, model)
+
+      {:ok, [{:write, _, model}]} = Change.put_words(ctx, {:message, :book_lost, "Lost."})
+      assert model =~ ~s|message :book_lost, "Lost."|
+      assert model =~ ~s|label :book_id|
+
+      assert {:error, [message]} =
+               Change.put_words(ctx, {:refusal, "Lend book", :book_lost, "Lost."})
+
+      assert message =~ "no scenario of Lend book expects a refusal"
+
+      assert {:error, [_]} = Change.put_words(ctx, {:refusal, "Loans", :book_lost, "Lost."})
+    end
+  end
+
   describe "install_pack" do
     test "writes the pack line and the hooks to write; the model takes it in", ctx do
       assert {:error, [message]} = Change.install_pack(ctx, Datumo.TestPack)

@@ -24,8 +24,9 @@ defmodule Datumo.MCP do
 
   When the decider says no, the params don't make a command, the caller may
   not call the tool or the store can't be reached, the result is a tool
-  error (`isError: true`) with `{"error": reason}` (and `"errors"` by field
-  for bad params), so the agent can read it and try again. An unknown tool
+  error (`isError: true`) with `{"error": reason, "message": words}` (and
+  `"errors"` by field for bad params; the words are the model's vocabulary's,
+  `Datumo.Vocabulary.message/3`), so the agent can read it and try again. An unknown tool
   is a protocol error.
   """
 
@@ -177,7 +178,7 @@ defmodule Datumo.MCP do
 
   defp deprecated(%Slice{}), do: ""
 
-  defp call(model, %Slice{type: :state_change, name: name}, arguments, actor) do
+  defp call(model, %Slice{type: :state_change, name: name} = slice, arguments, actor) do
     case model.execute(name, arguments, actor) do
       {:ok, events} ->
         ok(%{"events" => Enum.map(events, &Datumo.Transport.event/1)})
@@ -186,7 +187,10 @@ defmodule Datumo.MCP do
         refused(%{"error" => "invalid_params", "errors" => Datumo.Transport.errors(cs)})
 
       {:error, reason} ->
-        refused(%{"error" => reason(reason, actor)})
+        refused(%{
+          "error" => reason(reason, actor),
+          "message" => Datumo.Vocabulary.message(model, slice, reason)
+        })
     end
   end
 
@@ -194,7 +198,10 @@ defmodule Datumo.MCP do
     case model.read(name, Datumo.Transport.view_args(slice, arguments), actor) do
       {:error, reason}
       when reason in [:forbidden, :unknown_slice, :retired_slice, :store_unavailable] ->
-        refused(%{"error" => reason(reason, actor)})
+        refused(%{
+          "error" => reason(reason, actor),
+          "message" => Datumo.Vocabulary.message(model, slice, reason)
+        })
 
       view ->
         ok(%{"view" => view})

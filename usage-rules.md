@@ -19,6 +19,7 @@ in `deps/datumo/usage-rules/`:
 | What | Who |
 |---|---|
 | `model.ex`, the command and event modules, `@derive`, the slice's files | the generators (`mix datumo.gen.*`, `datumo.deprecate`, `datumo.retire`) |
+| the model's words: field labels, enum value labels, refusal messages | `mix datumo.gen.words` (into `model.ex`'s `vocabulary` and a slice's `refusals`) |
 | `scenarios.ex` (the spec) | a person, or you only when asked |
 | the leaves: the bodies that raise `Datumo.NotWritten` | you |
 | a pack's hooks module, after `mix datumo.pack.install` | you |
@@ -61,6 +62,15 @@ when anything outside the slice's leaves changed.
   meaning. Record a new fact as a new event (`events.md`).
 - **Effects happen at the edge**: in an automation's processor, before it
   returns its command, never in a decider.
+
+## Words a person reads
+
+A field's label, an enum value's and a refusal's message are the model's
+(`vocabulary`, a slice's `refusals`), never a screen's: read them with
+`Datumo.Vocabulary.label/3`, `values/3` and `message/3`. The web and MCP
+errors already carry the message. A new refusal in a scenario needs its
+words: `mix datumo.gen.words refusal "<slice>" <reason> "…"`, or `message`
+for words every slice shares.
 
 ## Checks
 

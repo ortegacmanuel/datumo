@@ -214,6 +214,7 @@ defmodule Datumo.Pack do
                     command: label(s.command, labels, ns),
                     produces: Enum.map(s.produces, &label(&1, labels, ns))
                 }
+                |> with_vocabulary(pm.vocabulary)
                 |> retire(retired)
               end
         }
@@ -231,6 +232,48 @@ defmodule Datumo.Pack do
 
     {chapters, use, problems}
   end
+
+  # The pack's vocabulary, carried onto each of its slices: its command's
+  # fields' words and the messages for the reasons its scenarios expect, under
+  # what the slice says itself. The app's vocabulary goes over both
+  # (`Datumo.Vocabulary`).
+  defp with_vocabulary(%Slice{} = s, %Model.Vocabulary{} = v) do
+    expected = Model.expected_refusals(s)
+
+    refusals =
+      s.refusals ++
+        for {reason, text} <- v.messages,
+            to_string(reason) in expected,
+            not Keyword.has_key?(s.refusals, reason),
+            do: {reason, text}
+
+    %{s | refusals: refusals, command: element_vocabulary(s.command, v)}
+  end
+
+  defp element_vocabulary(%Element{module: module} = e, v)
+       when is_atom(module) and module != nil do
+    fields =
+      cond do
+        is_list(e.fields) ->
+          Keyword.keys(e.fields)
+
+        Code.ensure_loaded?(module) and function_exported?(module, :__struct__, 0) ->
+          module.__struct__() |> Map.from_struct() |> Map.keys()
+
+        true ->
+          []
+      end
+
+    pick = fn own, words ->
+      own = own || []
+      extra = for {f, w} <- words, f in fields, not Keyword.has_key?(own, f), do: {f, w}
+      if own ++ extra == [], do: nil, else: own ++ extra
+    end
+
+    %{e | labels: pick.(e.labels, v.labels), values: pick.(e.values, v.values)}
+  end
+
+  defp element_vocabulary(e, _v), do: e
 
   # A read model's or processor's name, in the namespace too: an automation's
   # `todo` names its view by it, and two packs' processors mustn't collide.

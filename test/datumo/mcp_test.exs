@@ -99,7 +99,11 @@ defmodule Datumo.MCPTest do
 
       result = call_tool("borrow-book", %{"book_id" => "b1"}, %{member_id: "bea"})
       assert result["isError"]
-      assert result["structuredContent"] == %{"error" => "book_already_lent"}
+
+      assert result["structuredContent"] == %{
+               "error" => "book_already_lent",
+               "message" => "Book already lent"
+             }
 
       result = call_tool("borrow-book", %{})
       assert result["isError"]
@@ -107,7 +111,11 @@ defmodule Datumo.MCPTest do
 
       result = call_tool("borrow-book", %{"book_id" => "b2"}, nil)
       assert result["isError"]
-      assert result["structuredContent"] == %{"error" => "unauthorized"}
+
+      assert result["structuredContent"] == %{
+               "error" => "unauthorized",
+               "message" => "You aren't allowed to do this."
+             }
     end
 
     test "unknown tools and slices without access are protocol errors" do

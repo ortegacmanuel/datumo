@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.59 (unreleased)
+
+The model's words: what a person reads for its fields and its refusals, said
+once in `model.ex`, the first of the core additions screens need.
+
+- `vocabulary do … end` in the model: `label :field, "Words"` (with
+  `values: [value: "Words"]` for an enum field) and `message :reason,
+  "Words"`. A command or a read model may say its own with `labels:` and
+  `values:`; a slice its own refusals with `refusals reason: "Words"`, each
+  a reason its scenarios expect (checked when the model compiles).
+- `Datumo.Vocabulary.label/3`, `value/4`, `values/3` and `message/3`: the
+  slice's words, then the vocabulary's, then Datumo's English for the entry
+  point's errors, then the name made readable. A pack's words are its
+  defaults; the app's vocabulary says them in its language.
+- The web API's and MCP's errors carry `"message"` next to `"error"`.
+- The `:refusal_messages` rule: once the model has a vocabulary, every
+  refusal a state change's scenarios expect has its words (pending: slice
+  names).
+- `mix datumo.gen.words label|message|refusal …` writes them into
+  `model.ex`.
+- `to_map/1` and `from_map/1` carry the vocabulary, elements' `labels` and
+  `values`, and slices' `refusals`. `Datumo.Model.expected_refusals/1`.
+
 ## 0.7.58 (2026-12-14)
 
 The deploy recipe knows the app's capabilities and packs.
