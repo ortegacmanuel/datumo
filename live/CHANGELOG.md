@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 (2026-12-15)
+
+  * Requires `datumo ~> 0.7.64`: since 0.1.5 a view's row actions read its
+    next step (`Datumo.Model.next_steps/2`, Datumo 0.7.64), which 0.1.5 to
+    0.1.7 allowed an older Datumo without.
+
 ## 0.1.7 (2026-12-15)
 
   * `datumo.live.check` counts the slices the account pages serve: the
