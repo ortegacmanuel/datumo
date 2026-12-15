@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.65 (unreleased)
+
+  * `datumo_new` 0.7.65: an app starts with pages. With Phoenix,
+    `mix datumo.new` adds datumo_live and runs `mix datumo.live.install`
+    (`--no-live` to leave them out). `--auth admin,member` starts it with
+    sign-in too: datumo_auth (model version 2, these roles) and datumo_mail,
+    the account pages, the slices they call served, and only the hooks
+    that are the app's left to write (`mix datumo.check` names them).
+  * «People and sign-in»: signing up, version 2's pages, and starting
+    with `--auth`.
+
 ## 0.7.64 (2026-12-15)
 
   * A view may say a row's **next step**: `next_step: :field` on its read

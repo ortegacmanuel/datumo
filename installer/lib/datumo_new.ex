@@ -32,6 +32,9 @@ defmodule DatumoNew do
       ci: Keyword.fetch!(opts, :ci),
       agents: Keyword.get(opts, :agents, true),
       datumo_dep: datumo_dep(opts[:datumo_path]),
+      live: Keyword.get(opts, :live, false),
+      auth: opts[:auth],
+      extra_deps: extra_deps(opts),
       elixir: System.version() |> Version.parse!() |> then(&"#{&1.major}.#{&1.minor}"),
       otp: System.otp_release()
     }
@@ -39,6 +42,44 @@ defmodule DatumoNew do
 
   defp datumo_dep(nil), do: ~s|{:datumo, "~> #{@version}"}|
   defp datumo_dep(path), do: ~s|{:datumo, path: #{inspect(Path.expand(path))}, override: true}|
+
+  # datumo_live (`--live`), datumo_auth and datumo_mail (`--auth`): from Hex,
+  # or beside Datumo with `--datumo-path`.
+  defp extra_deps(opts) do
+    path = opts[:datumo_path] && Path.expand(opts[:datumo_path])
+
+    dep = fn name, dir, version ->
+      if path,
+        do: ~s|{:#{name}, path: #{inspect(Path.join(path, dir))}}|,
+        else: ~s|{:#{name}, "#{version}"}|
+    end
+
+    live =
+      if opts[:live] || opts[:auth],
+        do: [
+          {"Pages over the model, and who is calling.", dep.(:datumo_live, "live", "~> 0.1.6")}
+        ],
+        else: []
+
+    auth =
+      if opts[:auth],
+        do: [
+          {"Accounts, sign-in, sessions and roles, as slices of the model.",
+           dep.(:datumo_auth, "packs/auth", "~> 0.1.5")},
+          {"Sending mail (invitations, password resets).",
+           dep.(:datumo_mail, "capabilities/mail", "~> 0.1")}
+        ],
+        else: []
+
+    live ++ auth
+  end
+
+  @doc "The extra dependencies' lines, each with its comment."
+  def extra_deps_lines(a, indent) do
+    Enum.map_join(a.extra_deps, "", fn {comment, dep} ->
+      "#{indent}# #{comment}\n#{indent}#{dep},\n"
+    end)
+  end
 
   @doc "Renders the template `name` with `assigns`."
   def render(name, assigns) do
@@ -149,7 +190,7 @@ defmodule DatumoNew do
         [
           # The framework: the model, its slices, scenarios, transports.
           #{a.datumo_dep},
-          # The event store: files, no database.
+    #{extra_deps_lines(a, "      ")}          # The event store: files, no database.
           {:fact, "~> 0.4.2"},
           # Commands are Ecto embedded schemas, and forms over them: cast and
           # validated, no database.

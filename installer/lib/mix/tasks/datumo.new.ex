@@ -33,6 +33,16 @@ defmodule Mix.Tasks.Datumo.New do
     * The deploy recipe (`mix datumo.gen.deploy`, with Phoenix): a VPS
       prepared once with `mix datumo.deploy.setup`, then every push to
       `main` deploys (`--no-deploy`).
+    * Pages over the model (datumo_live, with Phoenix; `--no-live`): its
+      design system, a page per slice (`mix datumo.live.gen.page`), a
+      home per actor, and fake accounts in development before anyone
+      signs in.
+
+  Sign-in, when the app is ready for it or from the start:
+
+    * `--auth admin,member`: datumo_auth with these roles (model version 2)
+      and datumo_mail: accounts, sign-in, invitations, password resets,
+      the account pages. Datumo's guide «People and sign-in».
 
   Other options:
 
@@ -57,6 +67,8 @@ defmodule Mix.Tasks.Datumo.New do
     agents: :boolean,
     install: :boolean,
     deploy: :boolean,
+    live: :boolean,
+    auth: :string,
     datumo_path: :string
   ]
 
@@ -93,6 +105,12 @@ defmodule Mix.Tasks.Datumo.New do
       Mix.raise("#{path} exists and isn't empty")
     end
 
+    phoenix? = Keyword.get(opts, :phoenix, true)
+    live? = Keyword.get(opts, :live, phoenix?)
+
+    if (live? or opts[:auth]) and not phoenix?,
+      do: Mix.raise("--live and --auth are pages: they need Phoenix (no --no-phoenix)")
+
     a =
       DatumoNew.assigns(
         app: app,
@@ -102,6 +120,8 @@ defmodule Mix.Tasks.Datumo.New do
         mcp: Keyword.get(opts, :mcp, true),
         ci: Keyword.get(opts, :ci, true),
         agents: Keyword.get(opts, :agents, true),
+        live: live?,
+        auth: opts[:auth],
         datumo_path: opts[:datumo_path]
       )
 
@@ -116,7 +136,7 @@ defmodule Mix.Tasks.Datumo.New do
       end
 
     deploy? = a.phoenix and Keyword.get(opts, :deploy, true)
-    if installed?, do: install(path, deploy?)
+    if installed?, do: install(path, deploy?, a)
     next_steps(path, a, installed?, deploy?)
   end
 
@@ -183,8 +203,24 @@ defmodule Mix.Tasks.Datumo.New do
     end
   end
 
-  defp install(path, deploy?) do
-    for args <- [["deps.get"], ["format"]] ++ if(deploy?, do: [["datumo.gen.deploy"]], else: []) do
+  defp install(path, deploy?, a) do
+    steps =
+      [["deps.get"]] ++
+        if(a.auth,
+          do: [
+            ["datumo.capability.install", "Datumo.Mail"],
+            ["datumo.pack.install", "Datumo.Auth", "--version", "2", "--set", "roles=" <> a.auth]
+          ],
+          else: []
+        ) ++
+        cond do
+          a.auth -> [["datumo.live.install", "--auth"]]
+          a.live -> [["datumo.live.install"]]
+          true -> []
+        end ++
+        [["format"]] ++ if(deploy?, do: [["datumo.gen.deploy"]], else: [])
+
+    for args <- steps do
       Mix.shell().info([:green, "* running ", :reset, "mix #{Enum.join(args, " ")}"])
 
       case System.cmd("mix", args, cd: path, stderr_to_stdout: true) do
@@ -221,7 +257,47 @@ defmodule Mix.Tasks.Datumo.New do
           --command "AddBook book_id:string title:string" \\
           --event "BookAdded book_id:string:tag title:string" \\
           --access member
-    #{deploy}
+    #{pages(a, installed?)}#{deploy}
     """)
+  end
+
+  defp pages(a, installed?) do
+    install =
+      cond do
+        installed? ->
+          ""
+
+        a.auth ->
+          "\n    First: mix datumo.capability.install Datumo.Mail, mix datumo.pack.install Datumo.Auth --version 2 --set roles=#{a.auth}, mix datumo.live.install --auth.\n"
+
+        a.live ->
+          "\n    First: mix datumo.live.install.\n"
+
+        true ->
+          ""
+      end
+
+    cond do
+      a.auth ->
+        install <>
+          """
+
+              and its page: mix datumo.live.gen.page "Add book". People sign in
+              at /sign-in (in development, the bar at the top); the pack's hooks
+              to write are in lib/#{a.app}/packs/auth.ex (mix datumo.check names them).
+          """
+
+      a.live ->
+        install <>
+          """
+
+              and its page: mix datumo.live.gen.page "Add book". In development,
+              act as anyone from the bar at the top; sign-in comes later
+              (Datumo's guide «People and sign-in»).
+          """
+
+      true ->
+        ""
+    end
   end
 end

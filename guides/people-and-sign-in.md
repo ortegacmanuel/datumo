@@ -9,6 +9,10 @@ An app gets there in three steps, each one when it's ready for it:
 3. **Sign-in**: datumo_auth, real accounts. Nothing from steps 1 and 2
    changes.
 
+A new app can start at any of them: `mix datumo.new shop` has pages
+(step 2), and `mix datumo.new shop --auth admin,member` has sign-in from
+the first command (step 3, with invitations and password resets).
+
 The examples are [Courses](building-courses.md): students enroll, an
 administrator opens courses, anyone sees the catalogue.
 

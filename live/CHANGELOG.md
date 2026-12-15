@@ -18,6 +18,11 @@
     ready: sign in"). The bar has an "Account" link with version 2, and
     shows who is signed in on controller pages too (the root layout passes
     `assigns[:datumo_auth]`).
+  * With model version 2, `install --auth` serves the slices the account
+    pages call (`access:` on the pack line: "Accept invitation", "Request
+    password reset", "Reset password" `:public`; "Change password",
+    "Revoke sessions" `:signed_in`), when the pack line doesn't say, and
+    writes the `link/2` hook while it's still the stub.
   * **An app from before** keeps its sign-in page and bar (they're its
     own): delete `session_html.ex` and `account_bar.ex` before `mix
     datumo.live.install --auth` to have them written again, and add

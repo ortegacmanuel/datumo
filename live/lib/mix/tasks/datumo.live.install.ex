@@ -133,6 +133,8 @@ defmodule Mix.Tasks.Datumo.Live.Install do
           "auth_token"
       end
 
+    served = serve_account_slices(info, model, use)
+
     # A development account per actor that is one of the pack's roles, or
     # per role when the model declares no such actor.
     roles = use.settings[:roles] || []
@@ -146,7 +148,64 @@ defmodule Mix.Tasks.Datumo.Live.Install do
 
     sign_up? = (use.settings[:sign_up] != :invite_only and register) && register.access == :public
 
-    %{key: key, accounts: accounts, version: use.version, sign_up?: sign_up? == true}
+    %{
+      key: key,
+      accounts: accounts,
+      version: use.version,
+      sign_up?: sign_up? == true,
+      served: served
+    }
+  end
+
+  # The pack's slices the account pages call, with no `access` yet: served
+  # on the pack line (version 2's), so the pages work as written. Sign-up
+  # stays the app's choice ("Register account").
+  @account_access [
+    {"Accept invitation", ":public"},
+    {"Request password reset", ":public"},
+    {"Reset password", ":public"},
+    {"Change password", ":signed_in"},
+    {"Revoke sessions", ":signed_in"}
+  ]
+
+  defp serve_account_slices(info, model, use) do
+    access =
+      for {_, sl} <- Datumo.Model.slices(model),
+          "datumo.auth/" <> name <- [sl.name],
+          into: %{},
+          do: {name, sl.access}
+
+    missing =
+      for {name, level} <- @account_access,
+          use.version >= 2 and Map.has_key?(access, name) and access[name] == nil,
+          do: {name, level}
+
+    if missing != [] do
+      file = info.model.module_info(:compile)[:source] |> to_string()
+      entries = Enum.map_join(missing, ", ", fn {name, level} -> "#{inspect(name)}: #{level}" end)
+
+      App.update(file, fn source ->
+        {:ok, source} =
+          Datumo.Gen.Edit.update_pack(source, Datumo.Auth, fn opts ->
+            new = Datumo.Gen.Edit.quoted("[" <> entries <> "]")
+
+            case Keyword.fetch(opts, :access) do
+              {:ok, list} when is_list(list) ->
+                {:ok, Keyword.put(opts, :access, list ++ new)}
+
+              {:ok, {:__block__, m, [list]}} ->
+                {:ok, Keyword.put(opts, :access, {:__block__, m, [list ++ new]})}
+
+              :error ->
+                {:ok, opts ++ [access: new]}
+            end
+          end)
+
+        source
+      end)
+    end
+
+    Enum.map(missing, &elem(&1, 0))
   end
 
   # Who is calling: Actor, DevSessionController and AccountBar. Before
@@ -278,12 +337,43 @@ defmodule Mix.Tasks.Datumo.Live.Install do
 
     if pages.sign_up?, do: Mix.shell().info("Anyone may create an account at /sign-up.")
 
+    if auth.served != [] do
+      Mix.shell().info(
+        "Served for the account pages (the pack line's access:): " <> Enum.join(auth.served, ", ")
+      )
+    end
+
+    if pages.v2? and wire_link(info) do
+      Mix.shell().info("The pack's link/2 hook now makes the account pages' links.")
+    end
+
     if pages.v2? do
       Mix.shell().info("""
       Model version 2: /account (a new password, signing out everywhere),
       /forgot-password, and the pages a mail's link leads to. In the pack's
       hooks: `def link(kind, token), do: #{info.web}.AccountController.link(kind, token)`.
       """)
+    end
+  end
+
+  # The pack's `link/2` hook, while it's still the stub pack.install wrote:
+  # the account pages' links.
+  defp wire_link(info) do
+    hooks = Path.join(["lib", info.app, "packs", "auth.ex"])
+    stub = ~s|def link(_arg1, _arg2),\n    do: raise(Datumo.NotWritten, "link/2")|
+
+    if File.exists?(hooks) and File.read!(hooks) =~ stub do
+      App.update(hooks, fn source ->
+        String.replace(
+          source,
+          stub,
+          "def link(kind, token), do: #{info.web}.AccountController.link(kind, token)"
+        )
+      end)
+
+      true
+    else
+      false
     end
   end
 
