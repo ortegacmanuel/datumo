@@ -689,10 +689,12 @@ defmodule Datumo.Gen.Change do
   @doc """
   Declares an actor (`Datumo.Model.Actor`): `{name, label, lanes, home}`,
   `home` `nil` or `%{views: [title], actions: [title]}`. An actor with the
-  same name is replaced. Its home's slices must be served views and state
-  changes of the model.
+  same name is replaced; without a `home` it keeps the one it had. Its
+  home's slices must be served views and state changes of the model.
   """
   def put_actor(ctx, {name, label, lanes, home}) do
+    # Re-declared without a home: the one the model gives it stays.
+    home = home || Enum.find_value(ctx.model.actors, &(&1.name == name && &1.home))
     served = Map.new(Model.slices(ctx.model), fn {_, s} -> {s.name, s} end)
 
     problems =

@@ -15,7 +15,8 @@ defmodule Mix.Tasks.Datumo.Gen.Actor do
   them its home is the default (`Datumo.Menu`). The block goes before the
   first chapter when the model has none; the order actors are declared in
   is the order a person is matched in. An actor already declared is
-  replaced.
+  replaced, keeping its home when the call says none (so a build kit can
+  re-declare actors from the board without undoing the app's homes).
   """
   use Mix.Task
 
