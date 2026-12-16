@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.68 (2026-12-16)
+
+  * `mix datumo.check`: a served view whose read model has `scope/1` no
+    longer asks for `args/1`. The scope gives it its arguments from the
+    caller, whatever the request carries, so the warning was a false
+    alarm (NAMU had ten), and the real ones were lost among them.
+
 ## 0.7.67 (2026-12-15)
 
   * `mix datumo.capability.install`: other apps' config (`also:`, e.g.

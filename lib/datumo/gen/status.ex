@@ -237,11 +237,17 @@ defmodule Datumo.Gen.Status do
   date, atom keys) and its read model has no `args/1` to turn the params
   into that, the scenarios pass while the endpoint answers wrongly. One
   message for the slice, or `[]`.
+
+  A read model with `scope/1` takes its arguments from the caller
+  (`Datumo.Entry`: the scope replaces a bare value and is merged over a
+  map), whatever the request carries, so it gets no message: the check
+  can't know which keys the scope fills, and the scope is the app's word.
   """
   def served_args(%Slice{type: :state_view, access: access, read_model: %{module: rm}} = s)
       when access != nil and is_atom(rm) and rm != nil do
     with {:module, _} <- Code.ensure_loaded(rm),
          false <- Datumo.Exported.exported?(rm, :args, 1),
+         false <- Datumo.Exported.exported?(rm, :scope, 1),
          [{name, input} | _] <- unreachable_reads(s) do
       [
         "scenario #{inspect(name)} reads it with #{inspect(input)}, but served it gets the " <>

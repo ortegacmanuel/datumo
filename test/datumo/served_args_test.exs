@@ -15,6 +15,11 @@ defmodule Datumo.ServedArgsTest do
     def args(_params), do: nil
   end
 
+  defmodule Scoped do
+    def query(_), do: []
+    def scope(actor), do: actor[:member_id]
+  end
+
   defmodule ById do
     def __datumo_scenarios__,
       do: %{slice: "Loans", scenarios: [%{name: "by id", action: :read}]}
@@ -53,5 +58,9 @@ defmodule Datumo.ServedArgsTest do
     assert Status.served_args(view(Bare, ByParams)) == []
     assert Status.served_args(view(Bare, ById, nil)) == []
     assert Status.served_args(%{view(Bare, ById) | type: :state_change}) == []
+  end
+
+  test "a view whose scope gives its arguments, from the caller, needs nothing" do
+    assert Status.served_args(view(Scoped, ById)) == []
   end
 end
