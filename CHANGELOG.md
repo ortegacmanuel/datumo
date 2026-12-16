@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.69 (2026-12-16)
+
+  * The guard that keeps personal data out of a store that doesn't protect
+    it (`:personal_data_unprotected`) now loads the event's implementation
+    before asking whether it has personal fields. In dev and test, where a
+    module loads when first used, the first such event of a run could be
+    written in the clear to a plain store. A release loads every module at
+    start, and an app writes through `Datumo.Store.Personal`, so production
+    wasn't affected. `mix datumo.check` loads the model the same way before
+    checking its capabilities.
+
 ## 0.7.68 (2026-12-16)
 
   * `mix datumo.check`: a served view whose read model has `scope/1` no

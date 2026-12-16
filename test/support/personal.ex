@@ -41,6 +41,31 @@ defmodule Datumo.Personal.Test.Decider do
     do: {:ok, [%UserRegistered{user_id: c.user_id, name: c.name, email: c.email}]}
 end
 
+# An event no other test touches, so a test can unload its Datumo.Event
+# implementation (as when nothing has used it yet in a dev or test VM).
+defmodule Datumo.Personal.Test.LateRegistered do
+  @moduledoc false
+  @derive {Datumo.Event, type: "LateRegistered", tags: [:user_id], personal: [:email]}
+  defstruct [:user_id, :email]
+end
+
+defmodule Datumo.Personal.Test.LateDecider do
+  @moduledoc false
+  use Datumo.StateChange
+
+  alias Datumo.Personal.Test.{LateRegistered, Register}
+
+  @impl true
+  def query(%Register{user_id: id}), do: Datumo.Query.tags(["late:#{id}"])
+  @impl true
+  def initial_state, do: nil
+  @impl true
+  def apply_event(_state, %{"event_data" => data}), do: data
+  @impl true
+  def execute(%Register{} = c, _state),
+    do: {:ok, [%LateRegistered{user_id: c.user_id, email: c.email}]}
+end
+
 defmodule Datumo.Personal.Test.Emails do
   @moduledoc false
   @behaviour Datumo.StateView

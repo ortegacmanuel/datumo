@@ -36,7 +36,7 @@ defmodule Mix.Tasks.Datumo.Check do
   end
 
   defp capability_problems(%{model: module, app: app}) when is_atom(module) and module != nil do
-    if function_exported?(module, :__datumo_model__, 0),
+    if Datumo.Exported.exported?(module, :__datumo_model__, 0),
       do: Datumo.Capability.problems(module, app),
       else: []
   end

@@ -262,6 +262,27 @@ defmodule Datumo.StorePersonalTest do
     assert Personal.over(T.Model, inner) == store
   end
 
+  test "an event whose implementation isn't loaded yet is still seen as personal", %{
+    inner: inner
+  } do
+    # In dev and test a module loads when first used: the guard must load it,
+    # or the first such event of a run is written in the clear.
+    impl = Datumo.Event.impl_for(%T.LateRegistered{})
+    :code.delete(impl)
+    :code.purge(impl)
+    refute :erlang.module_loaded(impl)
+
+    cmd = %T.Register{user_id: "u1", email: "ana@example.com"}
+
+    assert {:error, :personal_data_unprotected} =
+             ExUnit.CaptureLog.with_log(fn ->
+               Datumo.Decide.execute(inner, T.LateDecider, cmd)
+             end)
+             |> elem(0)
+
+    assert Datumo.Store.read(inner, types(["LateRegistered"])) == []
+  end
+
   test "a scenario refuses another subject's unique value, as the store does" do
     personal = Datumo.Model.personal(T.Model.__datumo_model__())
     given = Datumo.Scenario.given([%T.UserRegistered{user_id: "u1", email: "ana@example.com"}])

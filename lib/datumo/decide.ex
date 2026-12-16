@@ -86,7 +86,7 @@ defmodule Datumo.Decide do
     personal =
       for event <- events,
           impl = Datumo.Event.impl_for(event),
-          impl != nil and function_exported?(impl, :spec, 0),
+          impl != nil and Datumo.Exported.exported?(impl, :spec, 0),
           Map.get(impl.spec(), :personal, []) != [],
           do: impl.spec().type
 
