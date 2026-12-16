@@ -55,6 +55,12 @@ Each slice of the board becomes a small module that Datumo runs:
 The opinions are deliberate: one store (FACT), DCB instead of aggregates,
 folding on read, Ecto changesets for input. No database server.
 
+Slices are replaced, not amended. When a need changes, the slice that no
+longer fits gives way to a new one: deleted if it never reached production,
+retired (its events kept) if it did. Packs follow the same rule: a feature
+that isn't the pack's is the app's own slices, not a new option in the pack.
+[The Datumo Way](guides/the-datumo-way.md) says why and how.
+
 Slices never name the store: they query with `Datumo.Query`, and every read
 and append goes through `Datumo.Store`. FACT is the store Datumo supports;
 the behaviour exists so another one can be added if FACT ever reaches a

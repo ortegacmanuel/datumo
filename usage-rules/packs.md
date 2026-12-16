@@ -45,6 +45,27 @@ hooks module. Change the line by hand after that: it is the app's.
   into `model.ex` (its name kept) and its leaves into the app, and leaves
   it out of the pack with `except:`. Its events stay the pack's.
 
+## Use, supersede or eject
+
+Decide per feature whether it is the same thing the pack does. A different
+actor, scope, lifecycle, or the app's own words and rules make it a
+different thing.
+
+- **Same thing: use it.** Settings and hooks adjust the questions the pack
+  already asks. Never add a hook, a setting or a `context` key to make a
+  pack do a different thing.
+- **Different thing: supersede it.** Model the app's own slices with the
+  app's own events; leave the pack's slices out (`except:`) if they're no
+  longer used. The app may still call the pack's building blocks (an
+  account, a session, `Datumo.Auth.Link` for a link token).
+- **Eject** only to change the pack's own behaviour for this app: the copy
+  keeps the pack's events and loses its fixes.
+- A new pack, or a new pack version, is for when a second app needs the
+  same thing.
+
+A pack's free-form fields (`context`) carry ids back to the app's records.
+Business facts go in the app's events.
+
 ## How the app and the pack talk
 
 A pack never names an app's events or modules. The app:

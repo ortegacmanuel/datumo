@@ -62,6 +62,10 @@ when anything outside the slice's leaves changed.
   meaning. Record a new fact as a new event (`events.md`).
 - **Effects happen at the edge**: in an automation's processor, before it
   returns its command, never in a decider.
+- **Replace, don't amend.** A slice that no longer fits isn't given options
+  or branches for a second need: a new slice is made for it, and the old
+  one is deleted (never deployed) or deprecated and retired (deployed). A
+  pack's slice is superseded the same way, not stretched (`packs.md`).
 
 ## Words a person reads
 

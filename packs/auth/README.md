@@ -175,9 +175,18 @@ And two more hooks: `link(kind, token)`, the app's URL for the link, and
   chooses their own password. The invitation may carry roles (only those
   the inviter could grant) and the app's `context`, a map that comes back
   in `InvitationAccepted` for the app's own automation ("add them to team
-  7"). The link lasts 72 hours; inviting again sends a new one and voids
-  the old. A withdrawn invitation's email is forgotten soon after, so the
-  address is free again.
+  7"). Keep ids in it, nothing more: the facts are the app's events. The
+  link lasts 72 hours; inviting again sends a new one and voids the old,
+  but an email pending for another `context` is refused
+  (`:invited_elsewhere`) while its link is open. A withdrawn invitation's
+  email is forgotten soon after, so the address is free again.
+- **These invitations are the app's to people** (an admin brings someone
+  in). An invitation into the app's own group (a person invited by a
+  company into that company, with its own rules, list and withdrawal) is a
+  different thing: model it as the app's own slices and events, using the
+  pack for the account, the session and the link token
+  (`Datumo.Auth.Link`). See "Packs: use, supersede, eject" in
+  [The Datumo Way](https://hexdocs.pm/datumo/the-datumo-way.html).
 - **The first admin**, without a password in any shell:
 
   ```sh

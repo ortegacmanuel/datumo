@@ -88,6 +88,59 @@ and tags are frozen: `mix datumo.freeze` records them at each deploy, and
 new event type; the old one is retired in the model when nothing produces it.
 No upcasters, no rewriting the store.
 
+## Replace, don't amend
+
+When what an app needs changes, its slices don't grow options: the slice
+that no longer fits is replaced by a new one that matches what's needed
+now, and the old one goes. It is the Event Modeling way: a slice built
+badly is "just replaced" (Adam Dymitruk), and a change to a slice already
+built is a new slice (Martin Dilger). Duplication between slices is cheaper
+than a slice bent to serve two needs.
+
+- **Not deployed yet**: the slice is deleted, its entry in `model.ex` and
+  its folder. Nothing of it is frozen, so nothing remembers it.
+- **Deployed**: the new slice is added beside it, and the old one is
+  deprecated, then retired (`mix datumo.deprecate`, `mix datumo.retire`).
+  Retired, it's a tombstone: its name is reserved and its events stay
+  readable, because they're facts on disk.
+- **A new fact is a new event**, never a changed one (above).
+
+Datumo is built so this is cheap. Slices share no code, so deleting one
+touches nothing else; the generators make a new one in a command; the
+scenarios say what the new one must do before it's written; retiring keeps
+the history without keeping the code alive.
+
+The same holds for packs: a pack's slice that doesn't fit is superseded
+(below), not stretched.
+
+## Packs: use, supersede, eject
+
+A pack (`Datumo.Pack`) brings a whole capability into the model through one
+line: accounts and sign-in, erasure. Building on one is a choice made per
+feature, and the question is whether the feature is **the same thing** the
+pack does, or a different thing that looks like it. A different actor, a
+different scope, a different lifecycle, or the app's own vocabulary and
+rules make it a different thing.
+
+- **Use it** when it is the same thing. Its settings and hooks adjust the
+  questions it already asks (who may invite, who may register). A hook
+  never adds a new actor, scope or lifecycle: that's a different thing.
+- **Supersede it** when the app needs a different thing: leave the pack's
+  slices out with `except:` (or don't serve them), and model the app's own
+  slices, with the app's own events. The pack's events stay readable. The
+  app keeps using the pack's building blocks where they fit (an account, a
+  session, a link token): what the feature means is the app's.
+- **Eject a slice** (`mix datumo.pack.eject`) only to change the pack's own
+  behaviour for this app. The copy keeps the pack's events and stops
+  receiving its fixes, so it is the last resort.
+- **Ask for a new pack, or a new pack version,** when a second app needs the
+  same thing, not before. One app's need is the app's slices.
+
+A pack's free-form fields (`context` in datumo_auth) carry ids that link
+back to the app's own records, nothing more. The business facts are the
+app's events: the pack can't check or version what's inside a map it only
+carries.
+
 ## Generators write; you write the leaves
 
 Everything that follows from the model is generated: the model's entry, the
