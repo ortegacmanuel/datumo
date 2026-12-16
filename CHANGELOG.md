@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.70 (2026-12-16)
+
+  * `:slice_isolation` recognises a slice's own modules when its title has
+    a word in capitals. The generators name the module from the title
+    (`TODO · Invitaciones` → `TODOInvitaciones`) and the folder from the
+    module (`todo_invitaciones`); the rule rebuilt the name from the folder
+    (`TodoInvitaciones`), so it reported the slice's own read model as
+    another slice's code. It now matches the folder against the module's
+    underscored name.
+
 ## 0.7.69 (2026-12-16)
 
   * The guard that keeps personal data out of a store that doesn't protect

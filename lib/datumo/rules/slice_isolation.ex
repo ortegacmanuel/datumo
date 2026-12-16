@@ -31,7 +31,7 @@ defmodule Datumo.Rules.SliceIsolation do
         not String.ends_with?(Path.basename(file), "scenarios.ex"),
         slice = Rules.slice_of(file),
         ref <- references(File.read!(file), config.namespace),
-        not allowed?(ref, Macro.camelize(slice), Path.basename(file), config),
+        not allowed?(ref, slice, Path.basename(file), config),
         uniq: true,
         do: {slice, "#{Rules.relative(config, file)}: names #{ref}"}
   end
@@ -39,11 +39,20 @@ defmodule Datumo.Rules.SliceIsolation do
   defp allowed?(ref, own, file, config) do
     # `references/2` only returns names under the namespace, which may itself
     # have dots (`Acme.Shop`): strip it whole, then look at what follows.
+    # A slice's own module is the one its folder was made from: the folder is
+    # `Macro.underscore` of the module (`Datumo.Gen`), which doesn't come back
+    # through `Macro.camelize` when the title has a word in capitals
+    # (`TODOInvitaciones` → `todo_invitaciones` → `TodoInvitaciones`).
     case ref |> String.replace_prefix(config.namespace <> ".", "") |> String.split(".") do
-      ["Slices", ^own | _] -> true
-      ["Slices", _other, "Context"] -> file == "processor.ex"
-      ["Slices" | _] -> false
-      [first | _] = path -> first in config.shared or Enum.join(path, ".") in config.domain
+      ["Slices", slice | rest] ->
+        cond do
+          Macro.underscore(slice) == own -> true
+          rest == ["Context"] -> file == "processor.ex"
+          true -> false
+        end
+
+      [first | _] = path ->
+        first in config.shared or Enum.join(path, ".") in config.domain
     end
   end
 

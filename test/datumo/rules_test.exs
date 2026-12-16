@@ -99,6 +99,21 @@ defmodule Datumo.RulesTest do
            ]
   end
 
+  test "slice_isolation: a slice titled with a word in capitals names its own modules",
+       %{root: root, config: config} do
+    # "TODO · Books to return" → TODOBooksToReturn → todo_books_to_return,
+    # which Macro.camelize makes TodoBooksToReturn.
+    write(root, "lib/shop/slices/todo_books_to_return/read_model.ex", """
+    defmodule Datumo.Lending.Slices.TODOBooksToReturn.ReadModel do
+      def x, do: {Datumo.Lending.Slices.TODOBooksToReturn.Row, Datumo.Lending.Slices.LendBook.Row}
+    end
+    """)
+
+    assert run(config, :slice_isolation) == [
+             "lib/shop/slices/todo_books_to_return/read_model.ex: names Datumo.Lending.Slices.LendBook.Row"
+           ]
+  end
+
   test "domain_purity: a domain module that folds, reads the store or the clock",
        %{root: root, config: config} do
     write(root, "lib/shop/catalogue.ex", """
