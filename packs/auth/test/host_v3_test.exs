@@ -77,4 +77,48 @@ defmodule Datumo.Auth.V3Test do
     {:ok, _} = exec("Withdraw invitation", %{account_id: bea.account_id}, admin)
     assert pending(admin) == []
   end
+
+  defp link(kind, token),
+    do: HostV3.Model.read("datumo.auth/Account link", %{kind: kind, token: token}, nil)
+
+  defp mail_token(store, to, path) do
+    {_, mails} = Datumo.Mail.Test.run(automation("Send account email"), store)
+    mails |> Enum.filter(&(&1.to == [{"", to}])) |> List.last() |> Datumo.Mail.Test.token(path)
+  end
+
+  test "account link: open until used, void after, read by anyone without spending it", %{
+    store: store
+  } do
+    admin = admin()
+
+    # An invitation: open, withdrawn (void); sent again (open), accepted.
+    {:ok, _} = exec("Invite account", %{email: "ana@example.com"}, admin)
+    first = token(store, "ana@example.com")
+    assert %{state: "open", expires_at: at} = link("invitation", first)
+    assert is_binary(at)
+    assert %{state: "open"} = link("invitation", first)
+
+    [%{account_id: ana}] = pending(admin)
+    {:ok, _} = exec("Withdraw invitation", %{account_id: ana}, admin)
+    assert %{state: "void"} = link("invitation", first)
+
+    assert {:error, :invalid_link} =
+             exec("Accept invitation", %{token: first, password: @password})
+
+    {:ok, _} = exec("Invite account", %{email: "bea@example.com"}, admin)
+    bea = token(store, "bea@example.com")
+    {:ok, _} = exec("Accept invitation", %{token: bea, password: @password})
+    assert %{state: "accepted"} = link("invitation", bea)
+
+    # A reset: open, used (void); a token no link has, nil.
+    {:ok, _} = exec("Request password reset", %{email: "bea@example.com"})
+    reset = mail_token(store, "bea@example.com", "/reset/")
+    assert %{state: "open"} = link("reset", reset)
+    {:ok, _} = exec("Reset password", %{token: reset, password: "another " <> @password})
+    assert %{state: "void"} = link("reset", reset)
+    assert {:error, :invalid_link} = exec("Reset password", %{token: reset, password: @password})
+
+    assert link("reset", Datumo.Auth.Token.new()) == nil
+    assert link("invitation", reset) == nil
+  end
 end

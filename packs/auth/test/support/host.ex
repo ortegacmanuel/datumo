@@ -105,7 +105,7 @@ defmodule HostV2.Model do
   end
 end
 
-# The same app on model version 3: version 2, and "Pending invitations".
+# The same app on model version 3: version 2, "Pending invitations" and "Account link".
 defmodule HostV3 do
   @moduledoc false
   def store, do: :persistent_term.get({__MODULE__, :store})
@@ -135,6 +135,7 @@ defmodule HostV3.Model do
       "Accept invitation": :public,
       "Withdraw invitation": :admin,
       "Pending invitations": :admin,
+      "Account link": :public,
       "Change password": :signed_in,
       "Request password reset": :public,
       "Reset password": :public

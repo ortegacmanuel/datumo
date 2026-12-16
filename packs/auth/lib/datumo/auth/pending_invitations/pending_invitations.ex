@@ -21,26 +21,43 @@ defmodule Datumo.Auth.PendingInvitations do
       )
 
   @impl true
-  def initial_state, do: %{}
+  def initial_state, do: %{rows: %{}, n: 0}
 
   @impl true
-  def apply_event(s, %{"event_type" => "datumo.auth.InvitationSent", "event_data" => d}),
+  # `n`: the order they came in, for two sent in the same second.
+  def apply_event(%{rows: rows, n: n}, %{
+        "event_type" => "datumo.auth.InvitationSent",
+        "event_data" => d
+      }),
+      do: %{
+        rows:
+          Map.put(
+            rows,
+            d["account_id"],
+            {n,
+             %{
+               account_id: d["account_id"],
+               invitation_id: d["invitation_id"],
+               email: d["email"],
+               roles: d["roles"] || [],
+               invited_at: d["invited_at"],
+               expires_at: d["expires_at"]
+             }}
+          ),
+        n: n + 1
+      }
+
+  def apply_event(s, %{"event_type" => t, "event_data" => d})
+      when t in ~w(datumo.auth.InvitationAccepted datumo.auth.InvitationWithdrawn),
+      do: %{s | rows: Map.delete(s.rows, d["account_id"])}
+
+  def apply_event(s, _record), do: s
+
+  @impl true
+  def project(%{rows: rows}, _args),
     do:
-      Map.put(s, d["account_id"], %{
-        account_id: d["account_id"],
-        invitation_id: d["invitation_id"],
-        email: d["email"],
-        roles: d["roles"] || [],
-        invited_at: d["invited_at"],
-        expires_at: d["expires_at"]
-      })
-
-  def apply_event(s, %{"event_type" => "datumo.auth.InvitationAccepted", "event_data" => d}),
-    do: Map.delete(s, d["account_id"])
-
-  def apply_event(s, %{"event_type" => "datumo.auth.InvitationWithdrawn", "event_data" => d}),
-    do: Map.delete(s, d["account_id"])
-
-  @impl true
-  def project(s, _args), do: s |> Map.values() |> Enum.sort_by(& &1.invited_at, :desc)
+      rows
+      |> Map.values()
+      |> Enum.sort_by(fn {n, row} -> {row.invited_at, n} end, :desc)
+      |> Enum.map(&elem(&1, 1))
 end

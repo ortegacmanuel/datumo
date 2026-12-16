@@ -1,9 +1,11 @@
 defmodule Datumo.Auth.Model.V3 do
   @moduledoc """
-  The auth pack's model, version 3: version 2, and "Pending invitations",
-  the invitations not accepted or withdrawn yet (for the screen that
-  invites, to show them and invite again or withdraw). No new event; an
-  app moves with `pack Datumo.Auth, version: 3, …`.
+  The auth pack's model, version 3: version 2, and two views. "Pending
+  invitations", the invitations not accepted or withdrawn yet (for the
+  screen that invites, to show them and invite again or withdraw). "Account
+  link", what a mailed link is worth now (for the page it opens, to show
+  the form only when the link works). No new event; an app moves with
+  `pack Datumo.Auth, version: 3, …`.
   """
   use Datumo.Model, name: "Auth"
 
@@ -188,6 +190,23 @@ defmodule Datumo.Auth.Model.V3 do
       read_model A.PendingInvitations
       reads [E.InvitationSent, E.InvitationAccepted, E.InvitationWithdrawn]
       scenarios A.PendingInvitations.Scenarios
+    end
+
+    state_view "Account link" do
+      read_model A.AccountLink
+
+      reads [
+        E.AccountRegistered,
+        E.AccountImported,
+        E.InvitationSent,
+        E.InvitationAccepted,
+        E.InvitationWithdrawn,
+        E.PasswordResetRequested,
+        E.PasswordReset,
+        E.PasswordChanged
+      ]
+
+      scenarios A.AccountLink.Scenarios
     end
 
     state_view "Invitations to forget" do

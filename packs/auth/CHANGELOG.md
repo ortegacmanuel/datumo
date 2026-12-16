@@ -8,6 +8,11 @@
     list them, invite again or withdraw. No new event; versions 1 and 2
     are unchanged. Move with `version: 3` and give the view an access
     (e.g. `"Pending invitations": :admin`).
+  * Model version 3 also has "Account link": what a mailed link (a reset,
+    an invitation) is worth now, `"open"` until it expires, `"void"` or
+    `"accepted"`, read without spending it. The page a link opens shows
+    the form only when it works, instead of a form that a used or withdrawn
+    link would only refuse on submit. Give it `:public` access.
 
   * Change password: a current password that's given must be right, even
     within 20 minutes of signing in (`{:error, :wrong_password}`, with its

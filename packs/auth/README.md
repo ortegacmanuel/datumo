@@ -226,12 +226,18 @@ and "Revoke API key" for each of its keys.
 invitations not accepted or withdrawn yet, the most recent first, a row
 `%{account_id:, invitation_id:, email:, roles:, invited_at:, expires_at:}`
 each. An expired one stays until it's withdrawn or sent again (the screen
-can say it expired). No new event. Give it an access when you move:
+can say it expired). And **Account link**: asked with `%{kind: "reset" |
+"invitation", token: …}`, what that mailed link is worth now,
+`%{kind:, state:, expires_at:}` with `state` `"open"` (until `expires_at`),
+`"void"` (used, replaced by a newer link, a withdrawn invitation) or
+`"accepted"`, or `nil` for a token no link has. Reading it spends nothing,
+so the page a link opens can show the form only when it works. No new
+event. Give them an access when you move:
 
 ```elixir
 pack Datumo.Auth,
   version: 3,
-  access: [..., "Pending invitations": :admin]
+  access: [..., "Pending invitations": :admin, "Account link": :public]
 ```
 
 ## Not yet

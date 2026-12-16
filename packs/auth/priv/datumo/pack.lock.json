@@ -2670,6 +2670,21 @@
               "type": "state_view"
             },
             {
+              "name": "Account link",
+              "read_model": "Account link",
+              "reads": [
+                "datumo.auth.AccountRegistered",
+                "datumo.auth.AccountImported",
+                "datumo.auth.InvitationSent",
+                "datumo.auth.InvitationAccepted",
+                "datumo.auth.InvitationWithdrawn",
+                "datumo.auth.PasswordResetRequested",
+                "datumo.auth.PasswordReset",
+                "datumo.auth.PasswordChanged"
+              ],
+              "type": "state_view"
+            },
+            {
               "name": "Invitations to forget",
               "read_model": "Invitations to forget",
               "reads": [
