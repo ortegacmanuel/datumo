@@ -43,9 +43,9 @@ defmodule Datumo.Auth.InviteAccount.Scenarios do
         email: "ana@example.com",
         fingerprint: "f0",
         roles: [],
-        context: %{},
+        context: %{"team" => "t7"},
         locale: "es",
-        expires_at: "2026-12-10T10:00:00Z",
+        expires_at: "2026-12-17T09:00:00Z",
         invited_by: %{"system" => true},
         invited_at: "2026-12-07T10:00:00Z"
       }
@@ -128,5 +128,70 @@ defmodule Datumo.Auth.InviteAccount.Scenarios do
     }
 
     expect {:error, :invitation_being_withdrawn}
+  end
+
+  scenario "Pending for someone else: the invitation stays theirs" do
+    given [
+      %InvitationSent{
+        account_id: "a1",
+        invitation_id: "i0",
+        email: "ana@example.com",
+        fingerprint: "f0",
+        roles: [],
+        context: %{"team" => "t7"},
+        locale: "es",
+        expires_at: "2026-12-16T10:00:00Z",
+        invited_by: %{"system" => true},
+        invited_at: "2026-12-13T10:00:00Z"
+      }
+    ]
+
+    decide %InviteAccount{
+      account_id: "a1",
+      invitation_id: "i1",
+      email: "ana@example.com",
+      fingerprint: "f1",
+      roles: [],
+      context: %{"team" => "t9"},
+      locale: "es",
+      expires_at: "2026-12-17T10:00:00Z",
+      invited_by: %{"system" => true},
+      invited_at: "2026-12-14T10:00:00Z"
+    }
+
+    expect {:error, :invited_elsewhere}
+  end
+
+  scenario "Pending for someone else, its link expired: invited anew" do
+    given [
+      %InvitationSent{
+        account_id: "a1",
+        invitation_id: "i0",
+        email: "ana@example.com",
+        fingerprint: "f0",
+        roles: [],
+        context: %{"team" => "t7"},
+        locale: "es",
+        expires_at: "2026-12-10T10:00:00Z",
+        invited_by: %{"system" => true},
+        invited_at: "2026-12-07T10:00:00Z"
+      }
+    ]
+
+    decide %InviteAccount{
+      account_id: "a1",
+      invitation_id: "i1",
+      email: "ana@example.com",
+      fingerprint: "f1",
+      roles: [],
+      context: %{"team" => "t9"},
+      locale: "es",
+      expires_at: "2026-12-17T10:00:00Z",
+      invited_by: %{"system" => true},
+      invited_at: "2026-12-14T10:00:00Z"
+    }
+
+    expect {:ok,
+            [%InvitationSent{account_id: "a1", invitation_id: "i1", context: %{"team" => "t9"}}]}
   end
 end

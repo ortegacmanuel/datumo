@@ -109,7 +109,8 @@ defmodule Datumo.Auth.Model.V2 do
 
       refusals account_exists: "That account exists already.",
                invitation_being_withdrawn:
-                 "That invitation is being withdrawn: invite again in a moment."
+                 "That invitation is being withdrawn: invite again in a moment.",
+               invited_elsewhere: "That email has a pending invitation from someone else."
 
       event E.InvitationSent,
         fields: [

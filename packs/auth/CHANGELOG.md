@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.7 (2026-12-16)
+
+  * Invite account: an email with a pending invitation for someone else
+    (another `context`: a team, a company) is refused,
+    `{:error, :invited_elsewhere}`, while its link is open. Before, inviting
+    it again took the invitation over with the new caller's context, so
+    whoever invited last got the person. Invited again with the same
+    context (or none, as before), or once the link expired: a new link, as
+    before. Versions 2 and 3; the lock is unchanged (a refusal, not a
+    field). An app that sends no `context` sees no change.
+
 ## 0.1.6 (2026-12-15)
 
   * Model version 3: version 2, and "Pending invitations", the
