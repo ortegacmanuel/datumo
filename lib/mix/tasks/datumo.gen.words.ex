@@ -49,7 +49,7 @@ defmodule Mix.Tasks.Datumo.Gen.Words do
   end
 
   defp atom(name) do
-    if name =~ ~r/^[a-z_][a-zA-Z0-9_]*[?!]?$/,
+    if Mix.DatumoGen.snake_name?(name, true),
       do: String.to_atom(name),
       else: Mix.raise("#{inspect(name)} isn't a field or reason name (snake_case)")
   end

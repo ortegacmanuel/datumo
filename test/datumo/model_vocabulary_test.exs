@@ -341,6 +341,23 @@ defmodule Datumo.ModelVocabularyTest do
     end
     """
 
+    test "a name in any script, as Elixir writes it unquoted" do
+      assert Mix.DatumoGen.snake_name?("due_on")
+      assert Mix.DatumoGen.snake_name?("direccion_ya_añadida")
+      assert Mix.DatumoGen.snake_name?("book_lent?", true)
+      refute Mix.DatumoGen.snake_name?("book_lent?")
+      refute Mix.DatumoGen.snake_name?("Due")
+      refute Mix.DatumoGen.snake_name?("due-on")
+      refute Mix.DatumoGen.snake_name?("1st")
+      refute Mix.DatumoGen.snake_name?("")
+
+      {:ok, source} =
+        Edit.put_vocabulary(@source, ~s|message :direccion_ya_añadida, "Ya tiene dirección."|)
+
+      assert source =~ ~s|message :direccion_ya_añadida, "Ya tiene dirección."|
+      assert {:ok, _} = Code.string_to_quoted(source)
+    end
+
     test "a vocabulary block before the first chapter, then words put in it, replaced by name" do
       {:ok, source} = Edit.put_vocabulary(@source, ~s|label :due_on, "Due"|)
       {:ok, source} = Edit.put_vocabulary(source, ~s|message :book_lost, "Lost."|)

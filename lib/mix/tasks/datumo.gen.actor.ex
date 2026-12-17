@@ -48,7 +48,7 @@ defmodule Mix.Tasks.Datumo.Gen.Actor do
   end
 
   defp atom(name) do
-    if name =~ ~r/^[a-z_][a-zA-Z0-9_]*$/,
+    if Mix.DatumoGen.snake_name?(name),
       do: String.to_atom(name),
       else: Mix.raise("#{inspect(name)} isn't an access name (snake_case)")
   end

@@ -471,7 +471,7 @@ defmodule Datumo.Gen.Change do
 
     paths =
       for {name, list} <- tags, path <- list do
-        if path =~ ~r/\A[a-z_][a-zA-Z0-9_]*\z/,
+        if path =~ ~r/\A[\p{Ll}_][\p{L}\p{N}_]*\z/u,
           do: {name, [String.to_atom(path)]},
           else: :nested
       end

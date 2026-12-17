@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.71 (2026-12-17)
+
+  * The generators take a name as Elixir writes it unquoted, in any script:
+    `mix datumo.gen.words message direccion_ya_añadida "…"` and
+    `mix datumo.gen.actor` with an accented access name. Before, only ASCII
+    letters passed, though the model and its deciders already used such
+    names. The tags' paths in the pack lock read them the same way.
+
 ## 0.7.70 (2026-12-16)
 
   * `:slice_isolation` recognises a slice's own modules when its title has

@@ -5,6 +5,14 @@ defmodule Mix.DatumoGen do
 
   alias Datumo.Gen
 
+  # A field's, a reason's or an access's name, as Elixir writes it unquoted
+  # (`:due_on`, `:direccion_ya_añadida`): a lowercase letter or `_`, then
+  # letters, digits and `_`, in any script.
+  def snake_name?(name, suffix \\ false) do
+    tail = if suffix, do: "[?!]?", else: ""
+    name =~ Regex.compile!("^[\\p{Ll}_][\\p{L}\\p{N}_]*" <> tail <> "$", "u")
+  end
+
   def setup do
     config = Mix.Tasks.Datumo.Validate.config()
     module = config.model
