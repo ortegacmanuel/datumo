@@ -39,8 +39,11 @@ defmodule Datumo.Live.Page do
 
   Both are leaves: write them in the page. `@datumo` also has `:model`,
   `:title`, `:label`, `:kind`, `:chapter`, `:nav` (`Datumo.Live.nav/3`),
-  `:allowed?` (whether the actor may call the slice at all) and `:fields`
-  (a state change's, `Datumo.Live.fields/2`).
+  `:allowed?` (whether the actor may call the slice at all), `:fields`
+  (a state change's, `Datumo.Live.fields/2`), `:caller` (who is calling,
+  `socket.assigns.actor`) and `:here` (the page's path and query): what an
+  app's shell needs to draw its own frame around the page, an account menu
+  or the section it's in.
   """
 
   defmacro __using__(opts) do
@@ -102,6 +105,7 @@ defmodule Datumo.Live.Page do
       label: Live.label(slice),
       kind: slice.type,
       chapter: Live.chapter_label(model, chapter),
+      caller: actor,
       nav: Live.nav(socket.router, model, actor),
       allowed?: model.can?(title, actor),
       forbidden: Live.message(model, title, :forbidden),

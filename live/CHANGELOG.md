@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11 (2026-12-17)
+
+  * A page's and a home's `@datumo` say who is calling (`:caller`, the
+    socket's `:actor`), and document where the page is (`:here`, its path
+    and query, there since 0.1.1): what an app's shell needs to draw its own
+    frame around a page (an account menu, the section it's in) without
+    each page passing more than `@datumo`.
+
 ## 0.1.10 (2026-12-17)
 
   * `mix datumo.live.gen.page --in <session>` finds a `live_session` whose

@@ -16,7 +16,9 @@ defmodule Datumo.Live.Home do
   date (`Model.watch`), each with the actions its rows lead to (back here
   after); `@datumo.actions` the state changes that aren't about a row
   ("Open course"). Nobody signed in: the `:public` slices, the app's
-  landing.
+  landing. `@datumo.actor` is who the home is for (`:clerk`);
+  `@datumo.caller` who is calling and `@datumo.here` the home's path, as on
+  a page (`Datumo.Live.Page`).
 
   ## What's on it
 
@@ -103,6 +105,7 @@ defmodule Datumo.Live.Home do
       kind: :home,
       chapter: menu.label,
       actor: menu.actor,
+      caller: actor,
       nav: Live.nav(router, model, actor),
       allowed?: true,
       forbidden: nil,

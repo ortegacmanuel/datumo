@@ -74,6 +74,29 @@ defmodule Datumo.LiveTest do
     assert Live.message(Model, "Place order", :done) == "Done"
   end
 
+  describe "what a page knows for the app's shell" do
+    @clerk %{role: :clerk}
+
+    defp socket,
+      do: %Phoenix.LiveView.Socket{
+        router: Datumo.LiveTest.Router,
+        assigns: %{__changed__: %{}, flash: %{}, actor: @clerk}
+      }
+
+    test "a page: who is calling and where it is" do
+      page = Datumo.LiveTest.Pages.Stock
+      {:ok, socket} = page.mount(%{}, %{}, socket())
+      {:noreply, socket} = page.handle_params(%{}, "http://shop.test/stock?sku=T1", socket)
+
+      assert %{caller: @clerk, here: "/stock?sku=T1"} = socket.assigns.datumo
+    end
+
+    test "a home: who is calling, and who it's for" do
+      {:ok, socket} = Datumo.LiveTest.Pages.Home.mount(%{}, %{}, socket())
+      assert %{caller: @clerk, actor: :clerk, here: "/"} = socket.assigns.datumo
+    end
+  end
+
   describe "a home" do
     @router Datumo.LiveTest.Router
 
