@@ -54,11 +54,12 @@ defmodule Mix.Tasks.Datumo.Live.Install do
     )
 
     people(info, auth)
+    actor_mounts(info)
 
     App.update("assets/css/app.css", fn css ->
       if css =~ "mix datumo.live.install",
         do: css,
-        else: String.trim_trailing(css) <> "\n" <> Templates.tokens()
+        else: String.trim_trailing(css) <> "\n" <> Templates.tokens(defined_properties(css))
     end)
 
     App.update(info.router, fn router ->
@@ -99,6 +100,30 @@ defmodule Mix.Tasks.Datumo.Live.Install do
 
     App.format_touched()
     if opts[:pages], do: Mix.Task.run("datumo.live.gen.page", ["--all"])
+  end
+
+  # The pages' live_session mounts `<App>Web.Actor`: an app that already had
+  # one (kept) needs it to be an `on_mount` that assigns `:actor`.
+  defp actor_mounts(info) do
+    actor = Module.concat([info.web, "Actor"])
+
+    if Code.ensure_loaded?(actor) and not function_exported?(actor, :on_mount, 4) do
+      Mix.shell().error("""
+      #{inspect(actor)} is yours and has no on_mount/4: the pages' live_session
+      mounts it to know who is calling. Add one that assigns :actor, e.g.
+        def on_mount(:default, _params, session, socket),
+          do: {:cont, Phoenix.Component.assign(socket, :actor, ...)}
+      """)
+    end
+  end
+
+  # The custom properties the app's CSS already defines (`--font-sans: …`):
+  # its theme wins, so the tokens leave them out rather than override them.
+  defp defined_properties(css) do
+    ~r/^\s*(--[\w-]+)\s*:/m
+    |> Regex.scan(css, capture: :all_but_first)
+    |> List.flatten()
+    |> MapSet.new()
   end
 
   # datumo_auth in the model, and where its session token lives (`session:`

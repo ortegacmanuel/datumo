@@ -42,15 +42,43 @@ defmodule Datumo.Live.App do
 
   @doc "Writes `path` unless it exists. Says what it did."
   def write_new(path, content) do
-    if File.exists?(path) do
-      Mix.shell().info([:yellow, "* exists ", :reset, path, " (kept: it's yours)"])
-      :kept
+    cond do
+      File.exists?(path) ->
+        Mix.shell().info([:yellow, "* exists ", :reset, path, " (kept: it's yours)"])
+        :kept
+
+      source = defined_elsewhere(content) ->
+        Mix.shell().info([
+          :yellow,
+          "* exists ",
+          :reset,
+          path,
+          " (not written: the app already defines its module, in #{source})"
+        ])
+
+        :kept
+
+      true ->
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, content)
+        touched(path)
+        Mix.shell().info([:green, "* creating ", :reset, path])
+        :created
+    end
+  end
+
+  # The file where an already compiled module is defined, for content that
+  # defines it (`defmodule X do` first): an app that has `X` at another path
+  # (an owned UI module, an Actor) keeps its own rather than getting a
+  # second definition.
+  defp defined_elsewhere(content) do
+    with [_, name] <- Regex.run(~r/^\s*defmodule\s+([A-Z][\w.]*)\s+do/m, content),
+         module = Module.concat([name]),
+         true <- Code.ensure_loaded?(module),
+         source when is_list(source) <- module.module_info(:compile)[:source] do
+      Path.relative_to_cwd(to_string(source))
     else
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, content)
-      touched(path)
-      Mix.shell().info([:green, "* creating ", :reset, path])
-      :created
+      _ -> nil
     end
   end
 

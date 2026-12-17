@@ -12,6 +12,12 @@
     puts a page in one of the app's own `live_session`s (an area with its
     own checks), relative to the scope around it, instead of the block the
     installer adds; such a page doesn't need that block.
+  * `install` into an app that already has its pieces: a module the app
+    defines at another path (its own `<App>Web.UI`, say) isn't written a
+    second time; the tokens leave out the properties the app's CSS already
+    defines (its fonts and colours win instead of being overridden by a
+    later `@theme`); and an `<App>Web.Actor` of the app's without
+    `on_mount/4` gets a warning, since the pages mount it.
 
 ## 0.1.8 (2026-12-15)
 

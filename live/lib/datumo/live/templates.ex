@@ -4,8 +4,12 @@ defmodule Datumo.Live.Templates do
   # into the app. Once written they're the app's: nothing here runs again
   # over them.
 
-  @doc "The design tokens, appended to `assets/css/app.css`."
-  def tokens do
+  @doc """
+  The design tokens for `assets/css/app.css`, leaving out the properties in
+  `defined` (an app's own theme: it wins, rather than being overridden by a
+  later `@theme`).
+  """
+  def tokens(defined \\ MapSet.new()) do
     ~S"""
 
     /* ── The app's design tokens (mix datumo.live.install) ─────────────────
@@ -41,6 +45,16 @@ defmodule Datumo.Live.Templates do
       --radius-field: 0.5rem;
     }
     """
+    |> String.split("\n")
+    |> Enum.reject(&omitted?(&1, defined))
+    |> Enum.join("\n")
+  end
+
+  defp omitted?(line, defined) do
+    case Regex.run(~r/^\s*(--[\w-]+)\s*:/, line) do
+      [_, property] -> MapSet.member?(defined, property)
+      nil -> false
+    end
   end
 
   @doc "The component contract: the app's own small set of components."
