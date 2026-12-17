@@ -21,6 +21,17 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
   `--all` writes the home and the pages of every served slice that has
   none.
+
+  An app with areas (a signed-in panel, an admin area, each its own
+  `live_session` with its own checks) puts a page in one of them:
+
+      mix datumo.live.gen.page "Withdraw member" --in admin --path "/companies/:company_id"
+
+  `--in` names the `live_session` the route goes in (`live_session :admin`),
+  at the end of its block; the route is then relative to the scope around it
+  (`scope "/admin", AppWeb`), and the page's module to that scope's alias.
+  `--path` is the route, `/withdraw-member` when omitted. The page's links
+  find it there: `Datumo.Live.pages/2` reads the router.
   """
   use Mix.Task
 
@@ -28,12 +39,22 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
   @impl true
   def run(args) do
-    {opts, titles} = OptionParser.parse!(args, strict: [all: :boolean, home: :boolean])
+    {opts, titles} =
+      OptionParser.parse!(args,
+        strict: [all: :boolean, home: :boolean, in: :string, path: :string]
+      )
+
     info = App.info()
     router = File.read!(info.router)
 
-    unless router =~ Templates.router_marker(),
-      do: Mix.raise("the router has no datumo_live block: run mix datumo.live.install first")
+    # A page placed in one of the app's own live_sessions (`--in`) doesn't
+    # need the block the installer adds.
+    unless opts[:in] || router =~ Templates.router_marker(),
+      do:
+        Mix.raise(
+          "the router has no datumo_live block: run mix datumo.live.install first, " <>
+            "or place the page in one of your live_sessions with --in"
+        )
 
     served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
 
@@ -45,6 +66,9 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
         titles != [] or opts[:home] -> titles
         true -> Mix.raise(~s|mix datumo.live.gen.page "Slice title" (or --home, --all)|)
       end
+
+    if (opts[:in] || opts[:path]) && length(titles) != 1,
+      do: Mix.raise("--in and --path place one page: give one slice title")
 
     for title <- titles do
       slice =
@@ -61,7 +85,7 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
         Templates.page(info.web, module, info.model, title, slice.type)
       )
 
-      route(info, title, module)
+      route(info, title, module, opts)
     end
 
     App.format_touched()
@@ -87,7 +111,68 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
     add_route(info, "/", module)
   end
 
-  defp route(info, title, module), do: add_route(info, Datumo.Live.path(title), module)
+  defp route(info, title, module, opts) do
+    path = opts[:path] || Datumo.Live.path(title)
+
+    case opts[:in] do
+      nil -> add_route(info, path, module)
+      session -> add_route_in(info, session, path, module)
+    end
+  end
+
+  defp add_route_in(info, session, path, module),
+    do: App.update(info.router, &insert_in(&1, session, path, module))
+
+  @doc false
+  # The router with `live path, module` at the end of `live_session
+  # :<session>`'s block, relative to the scope around it. The block's end is
+  # the first `end` after it indented as its opening line. Kept as it is when
+  # the block already has the path.
+  def insert_in(router, session, path, module) do
+    lines = String.split(router, "\n")
+    opening = ~r/^(\s*)live_session\s+:#{Regex.escape(session)}\b.*\bdo\s*$/
+
+    start =
+      Enum.find_index(lines, &(&1 =~ opening)) ||
+        Mix.raise("the router has no `live_session :#{session}` block")
+
+    [_, indent] = Regex.run(opening, Enum.at(lines, start))
+
+    finish =
+      Enum.find_index(Enum.drop(lines, start + 1), &(&1 == indent <> "end")) ||
+        Mix.raise("can't find the end of `live_session :#{session}`")
+
+    finish = start + 1 + finish
+    block = Enum.slice(lines, start..finish)
+    line = ~s(#{indent}  live "#{path}", #{relative(module, scope_alias(lines, start))})
+
+    if Enum.any?(block, &(&1 =~ ~s(live "#{path}",))),
+      do: router,
+      else: lines |> List.insert_at(finish, line) |> Enum.join("\n")
+  end
+
+  # The alias of the nearest `scope` opened above line `at` (nil without one).
+  defp scope_alias(lines, at) do
+    lines
+    |> Enum.take(at)
+    |> Enum.reverse()
+    |> Enum.find_value({:scope, nil}, fn l ->
+      case Regex.run(~r/^\s*scope\s+"[^"]*"(?:\s*,\s*([A-Z][\w.]*))?/, l) do
+        [_, alias] -> {:scope, alias}
+        [_] -> {:scope, nil}
+        nil -> nil
+      end
+    end)
+    |> elem(1)
+  end
+
+  defp relative(module, nil), do: module
+
+  defp relative(module, scope_alias) do
+    if String.starts_with?(module, scope_alias <> "."),
+      do: String.replace_prefix(module, scope_alias <> ".", ""),
+      else: Mix.raise("the page #{module} isn't under the scope's alias #{scope_alias}")
+  end
 
   defp add_route(info, path, module) do
     relative = String.replace_prefix(module, info.web <> ".", "")

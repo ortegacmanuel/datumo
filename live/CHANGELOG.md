@@ -8,6 +8,10 @@
     (`pages/2`); pages and homes pass them. Before, an action always led to
     the slice's default path (`/place-order`), which an app with areas
     doesn't have.
+  * `mix datumo.live.gen.page "Title" --in admin --path "/companies/:company_id"`
+    puts a page in one of the app's own `live_session`s (an area with its
+    own checks), relative to the scope around it, instead of the block the
+    installer adds; such a page doesn't need that block.
 
 ## 0.1.8 (2026-12-15)
 
