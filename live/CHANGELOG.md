@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.9 (unreleased)
+## 0.1.9 (2026-12-17)
 
   * A row's action leads to its page wherever the router put it: under an
     area (`/admin/…`) or with route parameters (`/products/:product_id/order`,
