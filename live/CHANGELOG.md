@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10 (2026-12-17)
+
+  * `mix datumo.live.gen.page --in <session>` finds a `live_session` whose
+    opening `mix format` wrapped over several lines (`live_session :admin,`
+    then `on_mount: [...] do`), and one that's still empty. Before, it said
+    the router had no such block.
+
 ## 0.1.9 (2026-12-17)
 
   * A row's action leads to its page wherever the router put it: under an

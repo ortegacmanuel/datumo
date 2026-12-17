@@ -130,7 +130,7 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   # the block already has the path.
   def insert_in(router, session, path, module) do
     lines = String.split(router, "\n")
-    opening = ~r/^(\s*)live_session\s+:#{Regex.escape(session)}\b.*\bdo\s*$/
+    opening = ~r/^(\s*)live_session\s+:#{Regex.escape(session)}\b/
 
     start =
       Enum.find_index(lines, &(&1 =~ opening)) ||
@@ -138,11 +138,20 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
     [_, indent] = Regex.run(opening, Enum.at(lines, start))
 
+    # The opening may run over several lines, as `mix format` wraps a long
+    # one (`live_session :admin,\n  on_mount: [...] do`): the block starts
+    # after its `do`.
+    body =
+      Enum.find_index(Enum.drop(lines, start), &(&1 =~ ~r/\bdo\s*$/)) ||
+        Mix.raise("can't find the `do` of `live_session :#{session}`")
+
+    body = start + 1 + body
+
     finish =
-      Enum.find_index(Enum.drop(lines, start + 1), &(&1 == indent <> "end")) ||
+      Enum.find_index(Enum.drop(lines, body), &(&1 == indent <> "end")) ||
         Mix.raise("can't find the end of `live_session :#{session}`")
 
-    finish = start + 1 + finish
+    finish = body + finish
     block = Enum.slice(lines, start..finish)
     line = ~s(#{indent}  live "#{path}", #{relative(module, scope_alias(lines, start))})
 

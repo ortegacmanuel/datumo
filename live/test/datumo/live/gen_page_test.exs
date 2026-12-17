@@ -43,6 +43,38 @@ defmodule Datumo.Live.GenPageTest do
     assert router =~ ~s(live "/y", ShopWeb.Pages.Y\n    end)
   end
 
+  test "a live_session whose opening mix format wrapped, empty or not" do
+    router = """
+    defmodule ShopWeb.Router do
+      scope "/", ShopWeb do
+        live_session :panel,
+          on_mount: [{ShopWeb.Auth, :signed_in}, ShopWeb.Actor] do
+          live "/", PanelLive
+        end
+
+        live_session :public,
+          on_mount: [{ShopWeb.Auth, :mount_account}, ShopWeb.Actor] do
+        end
+      end
+    end
+    """
+
+    router = Page.insert_in(router, "panel", "/orders", "ShopWeb.Pages.Orders")
+    router = Page.insert_in(router, "public", "/invitation", "ShopWeb.Pages.Invitation")
+
+    assert router =~ """
+                 live "/", PanelLive
+                 live "/orders", Pages.Orders
+               end
+           """
+
+    assert router =~ """
+                 on_mount: [{ShopWeb.Auth, :mount_account}, ShopWeb.Actor] do
+                 live "/invitation", Pages.Invitation
+               end
+           """
+  end
+
   test "a live_session the router doesn't have" do
     assert_raise Mix.Error, ~r/no `live_session :panel`/, fn ->
       Page.insert_in(@router, "panel", "/y", "ShopWeb.Pages.Y")
