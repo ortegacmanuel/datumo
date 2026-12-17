@@ -299,7 +299,13 @@ defmodule Datumo.Live.Page do
   @doc false
   def actions(%{list?: true} = datumo, socket),
     do:
-      Live.actions(datumo.model, datumo.title, datumo.columns, socket.assigns[:actor])
+      Live.actions(
+        datumo.model,
+        datumo.title,
+        datumo.columns,
+        socket.assigns[:actor],
+        Live.pages(socket.router, datumo.model)
+      )
       |> Enum.map(&Map.put(&1, :return_to, datumo[:here]))
 
   def actions(_datumo, _socket), do: []

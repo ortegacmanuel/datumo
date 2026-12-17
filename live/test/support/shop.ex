@@ -156,3 +156,15 @@ defmodule Datumo.LiveTest.Router do
     live("/catalogue", Catalogue)
   end
 end
+
+# The same pages where an app with areas puts them: not at their default
+# paths, one with a route parameter.
+defmodule Datumo.LiveTest.AreaRouter do
+  use Phoenix.Router
+  import Phoenix.LiveView.Router
+
+  scope "/admin", Datumo.LiveTest.Pages do
+    live("/products", Products)
+    live("/products/:product_id/order", PlaceOrder)
+  end
+end

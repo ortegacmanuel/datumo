@@ -119,6 +119,24 @@ defmodule Datumo.LiveTest do
       assert Enum.map(orders.pages, & &1.title) == ["Stock", "Catalogue"]
     end
 
+    test "an action leads to its page wherever the router put it, the row filling its route" do
+      columns = [%{name: :product_id, label: "Product"}]
+      pages = Live.pages(Datumo.LiveTest.AreaRouter, Model)
+
+      assert [action] = Live.actions(Model, "Products", columns, %{role: :clerk}, pages)
+      assert action.path == "/admin/products/:product_id/order"
+      assert Live.link(action, %{product_id: "p 1"}) == "/admin/products/p%201/order"
+
+      assert Live.link(Map.put(action, :return_to, "/admin/products"), %{"product_id" => "p1"}) ==
+               "/admin/products/p1/order?return_to=%2Fadmin%2Fproducts"
+    end
+
+    test "without a page in the router, an action keeps the slice's default path" do
+      columns = [%{name: :product_id, label: "Product"}]
+      assert [action] = Live.actions(Model, "Products", columns, %{role: :clerk}, %{})
+      assert action.path == "/place-order"
+    end
+
     test "an action comes back to where it was chosen" do
       action = %{path: "/place-order", fields: [:product_id], return_to: "/?x=1"}
 

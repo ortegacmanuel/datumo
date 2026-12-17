@@ -244,8 +244,13 @@ defmodule Datumo.Live do
   view declares a next step (`next_step:` on its read model), the state
   changes its scenarios name as next steps carry `step:`, the field: each
   is offered only on the rows that lead to it (`offered?/2`).
+
+  `pages` (`pages/2`: the router's pages) gives each action's path: the
+  route of its page wherever the app put it (`/admin/products/:product_id/order`),
+  or, for a slice the router has no page for, the slice's default path
+  (`path/1`).
   """
-  def actions(model, title, columns, actor) do
+  def actions(model, title, columns, actor, pages \\ %{}) do
     {chapter, view} = slice!(model, title)
     names = MapSet.new(columns, & &1.name)
     step = view.read_model && view.read_model.next_step
@@ -269,7 +274,7 @@ defmodule Datumo.Live do
       %{
         title: s.name,
         label: label(s),
-        path: path(s.name),
+        path: Map.get(pages, s.name, path(s.name)),
         fields: for(f <- fields, MapSet.member?(names, f.name), do: f.name),
         step: if(s.name in steps, do: step)
       }
@@ -294,9 +299,38 @@ defmodule Datumo.Live do
   the page to come back to after it (`:return_to`, when the action has one).
   """
   def link(%{path: path, fields: fields} = action, row) do
-    query = for f <- fields, (v = value(row, f)) != nil, do: {to_string(f), to_string(v)}
+    {path, in_path} = fill(path, row)
+
+    query =
+      for f <- fields,
+          to_string(f) not in in_path,
+          (v = value(row, f)) != nil,
+          do: {to_string(f), to_string(v)}
+
     query = if back = action[:return_to], do: query ++ [{"return_to", back}], else: query
     if query == [], do: path, else: path <> "?" <> URI.encode_query(query)
+  end
+
+  # A row's value for a route parameter: rows are keyed by atoms or strings.
+  defp param(row, name) do
+    Map.get(row, name) ||
+      Enum.find_value(row, fn {k, v} -> is_atom(k) and Atom.to_string(k) == name and v end)
+  end
+
+  # A route's parameters (`:product_id`) filled in from the row's values,
+  # and the names filled: those don't go in the query too.
+  defp fill(path, row) do
+    segments =
+      for segment <- String.split(path, "/") do
+        with ":" <> name <- segment,
+             v when v != nil <- param(row, name) do
+          {URI.encode(to_string(v), &URI.char_unreserved?/1), name}
+        else
+          _ -> {segment, nil}
+        end
+      end
+
+    {Enum.map_join(segments, "/", &elem(&1, 0)), for({_, n} <- segments, n, do: n)}
   end
 
   ## A home

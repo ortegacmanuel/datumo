@@ -132,7 +132,8 @@ defmodule Datumo.Live.Home do
 
     datumo = %{
       datumo
-      | sections: Enum.map(datumo.sections, &load(&1, socket.assigns[:actor], path)),
+      | sections:
+          Enum.map(datumo.sections, &load(&1, socket.assigns[:actor], path, socket.router)),
         actions: Enum.map(datumo.actions, &Map.put(&1, :return_to, path))
     }
 
@@ -145,7 +146,9 @@ defmodule Datumo.Live.Home do
 
     sections =
       for s <- datumo.sections do
-        if s.title == title, do: load(s, socket.assigns[:actor], datumo.here), else: s
+        if s.title == title,
+          do: load(s, socket.assigns[:actor], datumo.here, socket.router),
+          else: s
       end
 
     {:noreply, assign(socket, :datumo, %{datumo | sections: sections})}
@@ -153,11 +156,11 @@ defmodule Datumo.Live.Home do
 
   def handle_info(_page, _message, socket), do: {:noreply, socket}
 
-  defp load(section, actor, here) do
+  defp load(section, actor, here, router) do
     Page.load(section, %{}, actor, fn s ->
       if s.list?,
         do:
-          Live.actions(s.model, s.title, s.columns, actor)
+          Live.actions(s.model, s.title, s.columns, actor, Live.pages(router, s.model))
           |> Enum.map(&Map.put(&1, :return_to, here)),
         else: []
     end)

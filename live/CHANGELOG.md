@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9 (unreleased)
+
+  * A row's action leads to its page wherever the router put it: under an
+    area (`/admin/…`) or with route parameters (`/products/:product_id/order`,
+    filled in from the row). `Datumo.Live.actions/5` takes the router's pages
+    (`pages/2`); pages and homes pass them. Before, an action always led to
+    the slice's default path (`/place-order`), which an app with areas
+    doesn't have.
+
 ## 0.1.8 (2026-12-15)
 
   * Requires `datumo ~> 0.7.64`: since 0.1.5 a view's row actions read its
