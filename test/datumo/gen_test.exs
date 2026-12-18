@@ -158,9 +158,10 @@ defmodule Datumo.GenTest do
     end
 
     test "starts with every leaf unwritten and a draft that fails", ctx do
-      slice = slice!(generate(ctx, lend_book(ctx)), "Lend book")
+      model = generate(ctx, lend_book(ctx))
+      slice = slice!(model, "Lend book")
 
-      leaves = Status.leaves(slice)
+      leaves = Status.leaves(slice, model)
 
       assert Enum.map(leaves.unwritten, &{&1.function, &1.arity}) ==
                [query: 1, initial_state: 0, apply_event: 2, execute: 2]
@@ -278,7 +279,7 @@ defmodule Datumo.GenTest do
       assert Status.shape(slice) == []
 
       assert {:generated, 1} in Enum.map(
-               Status.leaves(slice).unwritten,
+               Status.leaves(slice, model).unwritten,
                &{&1.function, &1.arity}
              )
 

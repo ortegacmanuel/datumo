@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.74 (2026-12-18)
+
+  * `mix datumo.verify` (and the IDE's verification) runs a scenario as the
+    model's tests do: a value the model declares `unique: true` that
+    another subject holds in the `given` refuses the decision, as the store
+    would on append. Before, verify ran the decision without it, so a
+    scenario such as datumo_auth's "An email another account holds is
+    taken" failed there while `mix test` passed it. `mix datumo.leaves`
+    had the same gap.
+  * So nothing can forget it again, the scenario check takes the model:
+    `Datumo.Model.Test.check(model, slice, name, opts)` and `run/4` (the
+    model's module or `%Datumo.Model{}`), and work out the unique values
+    themselves; the `personal:` option is gone. `use Datumo.Model.Test`
+    is unchanged. An app that called `check/3` or `run/3` itself passes
+    the model first.
+
 ## 0.7.73 (2026-12-18)
 
   * The loop, read off the model: `Datumo.Loop.outcomes/2` gives the views

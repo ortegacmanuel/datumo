@@ -457,7 +457,7 @@ defmodule Datumo.Model do
       {_, %Slice{read_model: %Element{next_step: field} = read_model} = slice}
       when field != nil and slice.scenarios_module != nil ->
         for scenario <- slice.scenarios,
-            {:ok, value} <- [Datumo.Model.Test.check(slice, scenario.name)],
+            {:ok, value} <- [Datumo.Model.Test.check(module, slice, scenario.name)],
             step <- Datumo.Model.Shape.next_steps(read_model, value),
             uniq: true,
             do: step

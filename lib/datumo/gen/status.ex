@@ -141,17 +141,16 @@ defmodule Datumo.Gen.Status do
   end
 
   @doc "The slice's scenarios, each run: `%{name:, draft:, passes:, message:}`."
-  def scenarios(slice, model \\ nil)
+  def scenarios(slice, model)
   def scenarios(%Slice{scenarios: nil}, _model), do: []
 
-  def scenarios(%Slice{} = s, model) do
-    personal = if model, do: Datumo.Model.personal(model), else: %{}
-    if model, do: Datumo.Pack.register(model)
+  def scenarios(%Slice{} = s, %Model{} = model) do
+    Datumo.Pack.register(model)
 
     for scenario <- s.scenarios do
       result =
         try do
-          Datumo.Model.Test.check(s, scenario.name, personal: personal)
+          Datumo.Model.Test.check(model, s, scenario.name)
         rescue
           e -> {:error, Exception.message(e)}
         end
@@ -176,13 +175,13 @@ defmodule Datumo.Gen.Status do
   end
 
   @doc "What `mix datumo.leaves` shows for a slice."
-  def leaves(%Slice{} = s) do
+  def leaves(%Slice{} = s, %Model{} = model) do
     %{
       name: s.name,
       kind: s.type,
       folder: folder(s),
       unwritten: unwritten(s),
-      scenarios: scenarios(s)
+      scenarios: scenarios(s, model)
     }
   end
 

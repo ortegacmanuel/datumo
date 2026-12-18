@@ -100,9 +100,9 @@ defmodule Datumo.ModelNextStepTest do
     s = slice(model)
     name = hd(s.scenarios).name
 
-    assert {:ok, _} = Datumo.Model.Test.check(s, name, steps: ["Lend book", "Return book"])
+    assert {:ok, _} = Datumo.Model.Test.check(model, s, name, steps: ["Lend book", "Return book"])
 
-    assert {:error, message} = Datumo.Model.Test.check(s, name, steps: ["Lend book"])
+    assert {:error, message} = Datumo.Model.Test.check(model, s, name, steps: ["Lend book"])
     assert message =~ ~s|next_step is "Return book", which isn't a slice of the model|
   end
 end

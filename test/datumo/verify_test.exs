@@ -34,6 +34,19 @@ defmodule Datumo.VerifyTest do
     assert Verify.summary(report).without_scenarios > 0
   end
 
+  test "a value another subject holds refuses the decision, as the store would" do
+    model = Datumo.Personal.Test.UniqueModel.__datumo_model__()
+    report = Verify.run(model)
+
+    assert Verify.outcome(report, "Register", "An email another user holds is taken") == :pass
+    assert Verify.outcome(report, "Register", "A free email registers") == :pass
+
+    {_, slice} = Enum.find(Datumo.Model.slices(model), fn {_, s} -> s.name == "Register" end)
+
+    assert {:ok, {:error, :email_taken}} =
+             Datumo.Model.Test.check(model, slice, "An email another user holds is taken")
+  end
+
   test "runs the rules it's given; without a reference or a lock, theirs pass" do
     others =
       Datumo.Rules.all() |> Enum.map(& &1.name()) |> Kernel.--([:reference_model, :frozen_events])

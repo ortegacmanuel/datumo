@@ -153,7 +153,7 @@ defmodule Datumo.ModelScenariosTest do
 
     error =
       assert_raise ExUnit.AssertionError, fn ->
-        Model.Test.run(slice, "A book never added can't be lent")
+        Model.Test.run(Lending, slice, "A book never added can't be lent")
       end
 
     assert error.message =~ "expect: {:error, :book_not_found}"

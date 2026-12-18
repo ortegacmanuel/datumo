@@ -89,22 +89,23 @@ defmodule Datumo.ModelShapeTest do
 
   describe "the scenarios check it" do
     test "a view that fits passes" do
-      [scenario] = slice(compile(@shape)).scenarios
-      assert {:ok, [_]} = Datumo.Model.Test.check(slice(compile(@shape)), scenario.name)
+      m = compile(@shape)
+      [scenario] = slice(m).scenarios
+      assert {:ok, [_]} = Datumo.Model.Test.check(m, slice(m), scenario.name)
     end
 
     test "one that doesn't fails, saying how" do
-      s = slice(compile(", returns: :list, fields: [book_id: :integer]"))
-      assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
+      m = compile(", returns: :list, fields: [book_id: :integer]")
+      assert {:error, message} = Datumo.Model.Test.check(m, slice(m), "Every book added, a row")
       assert message =~ "the view doesn't fit the read model's shape"
       assert message =~ ~s|row 1: book_id is "b1", not :integer|
 
-      s = slice(compile(", returns: :list, fields: [isbn: :string, pages: :integer]"))
-      assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
+      m = compile(", returns: :list, fields: [isbn: :string, pages: :integer]")
+      assert {:error, message} = Datumo.Model.Test.check(m, slice(m), "Every book added, a row")
       assert message =~ "row 1 has none of the fields isbn, pages"
 
-      s = slice(compile(", returns: :one, fields: [book_id: :string]"))
-      assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
+      m = compile(", returns: :one, fields: [book_id: :string]")
+      assert {:error, message} = Datumo.Model.Test.check(m, slice(m), "Every book added, a row")
       assert message =~ "returns: :one is a map or nil"
     end
   end

@@ -147,3 +147,53 @@ defmodule Datumo.Personal.Test.LookupModel do
     purpose :account, erase: :on_request
   end
 end
+
+# The same slice with a scenario on its unique email, for the checks that
+# run scenarios (Datumo.VerifyTest): the given holds the email under another
+# subject, and the decision is refused as the store would on append.
+defmodule Datumo.Personal.Test.UniqueScenarios do
+  @moduledoc false
+  use Datumo.Model.Scenarios, slice: "Register"
+
+  alias Datumo.Personal.Test.{Register, UserRegistered}
+
+  scenario "An email another user holds is taken" do
+    given [%UserRegistered{user_id: "u1", name: "Ana", email: "Ana@Example.com"}]
+    decide %Register{user_id: "u2", name: "Otra", email: "ana@example.com"}
+    expect {:error, :email_taken}
+  end
+
+  scenario "A free email registers" do
+    given []
+    decide %Register{user_id: "u2", name: "Otra", email: "otra@example.com"}
+    expect {:ok, [%UserRegistered{user_id: "u2"}]}
+  end
+end
+
+defmodule Datumo.Personal.Test.UniqueModel do
+  @moduledoc false
+  use Datumo.Model, name: "Unique people"
+
+  alias Datumo.Personal.Test, as: T
+
+  chapter "People" do
+    state_change "Register" do
+      command T.Register
+      decider T.Decider
+
+      event T.UserRegistered,
+        fields: [user_id: :string, name: :string, email: :string, born_on: :date],
+        tags: [:user_id],
+        personal: [
+          name: [subject: :user_id, purpose: :account],
+          email: [subject: :user_id, purpose: :account, unique: true]
+        ]
+
+      scenarios T.UniqueScenarios
+    end
+  end
+
+  personal_purposes do
+    purpose :account, erase: :on_request
+  end
+end

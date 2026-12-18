@@ -19,8 +19,6 @@ defmodule Datumo.Model.Test do
     quote bind_quoted: [opts: opts] do
       use ExUnit.Case, async: Keyword.get(opts, :async, true)
 
-      @datumo_personal Datumo.Model.personal(Keyword.fetch!(opts, :model).__datumo_model__())
-
       @datumo_model_module Keyword.fetch!(opts, :model)
 
       @datumo_steps for {_, s} <- Datumo.Model.slices(@datumo_model_module.__datumo_model__()),
@@ -39,7 +37,7 @@ defmodule Datumo.Model.Test do
             @datumo_scenario {slice, scenario.name}
             test Datumo.Model.Test.test_name(slice.name, scenario.name) do
               {slice, name} = @datumo_scenario
-              Datumo.Model.Test.run(slice, name, personal: @datumo_personal, steps: @datumo_steps)
+              Datumo.Model.Test.run(@datumo_model_module, slice, name, steps: @datumo_steps)
             end
           end
         end
@@ -81,8 +79,8 @@ defmodule Datumo.Model.Test do
   end
 
   @doc "Runs one scenario of a slice; raises `ExUnit.AssertionError` when it fails."
-  def run(%Datumo.Model.Slice{} = slice, name, opts \\ []) do
-    case check(slice, name, opts) do
+  def run(model, %Datumo.Model.Slice{} = slice, name, opts \\ []) do
+    case check(model, slice, name, opts) do
       {:ok, value} -> value
       {:error, message} -> raise ExUnit.AssertionError, message: message
     end
@@ -91,17 +89,27 @@ defmodule Datumo.Model.Test do
   @doc """
   Runs one scenario of a slice: `{:ok, result}` when the result matches
   `expect`, `{:error, message}` when it doesn't (with the `given` events the
-  slice never read) or when the slice raised. `personal:` is the model's
-  `Datumo.Model.personal/1`, for unique values (`Datumo.Scenario.decide/4`).
+  slice never read) or when the slice raised.
+
+  `model` is the model the slice is in (its module or `%Datumo.Model{}`):
+  a value it declares `unique: true` (`personal:`) that another subject
+  holds in the `given` refuses the decision, as the store would on append
+  (`Datumo.Scenario.decide/4`). It's what a scenario of a slice means, so
+  it's an argument, not an option to remember. `opts`: `steps:`, the
+  model's slice titles, to check a view's next steps.
   """
-  def check(%Datumo.Model.Slice{} = slice, name, opts \\ []) do
+  def check(model, %Datumo.Model.Slice{} = slice, name, opts \\ []) do
     scenario = slice.scenarios_module.__datumo_scenario__(name)
     given = Datumo.Scenario.given(scenario.given)
+    personal = Datumo.Model.personal(model(model))
 
     run =
       case scenario.action do
-        :decide -> Datumo.Scenario.decide(given, slice.decider, scenario.input, opts)
-        :read -> Datumo.Scenario.read(given, slice.read_model.module, scenario.input)
+        :decide ->
+          Datumo.Scenario.decide(given, slice.decider, scenario.input, personal: personal)
+
+        :read ->
+          Datumo.Scenario.read(given, slice.read_model.module, scenario.input)
       end
 
     shape =
@@ -133,4 +141,7 @@ defmodule Datumo.Model.Test do
       {:error,
        "scenario: #{name}\nthe slice raised:\n" <> Exception.format(:error, error, __STACKTRACE__)}
   end
+
+  defp model(%Datumo.Model{} = model), do: model
+  defp model(module) when is_atom(module), do: module.__datumo_model__()
 end

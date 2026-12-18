@@ -4,7 +4,7 @@ defmodule Datumo.Verify do
   this checks the code against it:
 
     * **scenarios**: every slice's scenarios run, in memory, through the
-      slice's production queries (`Datumo.Model.Test.check/2`): each passes
+      slice's production queries (`Datumo.Model.Test.check/4`): each passes
       or fails with why;
     * **slices without scenarios**: what the model says nothing checkable
       about yet;
@@ -49,7 +49,7 @@ defmodule Datumo.Verify do
         outcomes =
           for scenario <- slice.scenarios || [] do
             outcome =
-              case Datumo.Model.Test.check(slice, scenario.name) do
+              case Datumo.Model.Test.check(model, slice, scenario.name) do
                 {:ok, _} -> :pass
                 {:error, message} -> {:fail, message}
               end

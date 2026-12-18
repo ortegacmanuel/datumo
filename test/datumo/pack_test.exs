@@ -143,7 +143,7 @@ defmodule Datumo.PackTest do
       slice = slice!(model, "datumo.testpack/Request thing")
 
       for scenario <- slice.scenarios,
-          do: assert({:ok, _} = Datumo.Model.Test.check(slice, scenario.name))
+          do: assert({:ok, _} = Datumo.Model.Test.check(model, slice, scenario.name))
     end
 
     test "the JSON model carries the packs, their marks and the labels" do

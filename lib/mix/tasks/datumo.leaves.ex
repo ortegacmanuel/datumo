@@ -27,14 +27,14 @@ defmodule Mix.Tasks.Datumo.Leaves do
       case names do
         [] ->
           for {_, s} <- Datumo.Model.slices(model),
-              leaves = Status.leaves(s),
+              leaves = Status.leaves(s, model),
               leaves.unwritten != [] or Enum.any?(leaves.scenarios, &(&1.draft or not &1.passes)),
               do: leaves
 
         names ->
           for name <- names do
             case Status.slice(model, name) do
-              {:ok, s} -> Status.leaves(s)
+              {:ok, s} -> Status.leaves(s, model)
               {:error, message} -> Mix.raise(message)
             end
           end
