@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.15 (2026-12-18)
+
+Needs Datumo 0.7.73.
+
+  * **After success, a page lands where the change shows** (the loop), never
+    on the form again. By default (`Datumo.Live.Landing`): back to
+    `return_to` when that page (or the home, by its views) shows what the
+    action did; else the first page that does, its route filled in by name
+    from the events and the command, own chapter first; else back where the
+    person came from; else the home. A page the actor may read wins; an
+    action that can give the caller a role (accepting an invitation) lands
+    on the page for that role, which mounts with the actor read again.
+    **A form reached without `return_to` used to render again; now it
+    navigates.** A refusal or an invalid field still keeps the form.
+  * `landing(events, socket)`, a page's new leaf: where to go, as a place in
+    the model: `{:view, "Title", values}`, `:origin`, `:home`, or
+    `{:path, "/…"}`. `after_success/2` still works and still can be
+    overridden, but the check can't see where it goes: prefer `landing/2`.
+  * `mix datumo.live.check` warns on open loops (`Datumo.Live.Check`): a
+    state change's page that, after its first scenario that succeeds, lands
+    on the home or a path instead of a page showing the change; a page with
+    its own `after_success/2`; a view whose row actions come back to it
+    though it doesn't show what they did.
+  * It also warns when a page that picks its fields by hand has an input
+    the command doesn't have or leaves one out, or shows a field the view
+    doesn't have or leaves one out (from the page's source: a heuristic).
+    Pages that go over the model's fields aren't held to anything.
+  * `without_page` says why: `[api: [...], legacy: [...]]` (served only
+    through the API, MCP or code; a screen of the app's own, not a page
+    yet). The check prints the `legacy` count, the **loop debt**. A flat
+    list still works, with a warning.
+
 ## 0.1.14 (2026-12-18)
 
   * The door to an actor's area: `Datumo.Live.Area`, an `on_mount` for

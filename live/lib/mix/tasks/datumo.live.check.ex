@@ -8,8 +8,16 @@ defmodule Mix.Tasks.Datumo.Live.Check do
     * every slice the model serves has a page (a LiveView, or a controller
       that lists it in `__datumo_live_slices__/0`, like the account pages
       `install --auth` writes), unless it's listed in
-      `config :<app>, Datumo.Live, without_page: ["Title", …]` (served only
-      through the API, MCP or code);
+      `config :<app>, Datumo.Live, without_page: [api: ["Title", …], legacy: […]]`:
+      `api`, served only through the API, MCP or code; `legacy`, a screen
+      of the app's own not moved to a page yet. The `legacy` count is the
+      **loop debt**. A flat list still works, with a warning;
+    * the loop (warnings): each state change's page lands, after its
+      first scenario that succeeds, on a page showing what it did; a view's
+      row actions come back to a view that shows theirs
+      (`Datumo.Live.Check`);
+    * the fields (warnings): a page that picks its fields by hand has the
+      command's inputs and the view's fields, no more, no fewer;
     * a view's page reads a view that says its shape (`returns:`), so its
       columns never depend on what's in the store (a warning);
     * when a view has a next step (`next_step:`), the app's
@@ -29,7 +37,13 @@ defmodule Mix.Tasks.Datumo.Live.Check do
   def run(_args) do
     info = App.info()
     served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
-    without = Application.get_env(String.to_atom(info.app), Datumo.Live, [])[:without_page] || []
+
+    without_page =
+      Datumo.Live.Check.without_page(
+        Application.get_env(String.to_atom(info.app), Datumo.Live, [])[:without_page]
+      )
+
+    without = without_page.titles
 
     {:ok, modules} = :application.get_key(String.to_atom(info.app), :modules)
 
@@ -61,9 +75,19 @@ defmodule Mix.Tasks.Datumo.Live.Check do
       for {title, _} <- pages,
           %{type: :state_view, read_model: %{returns: nil}} <- [served[title]] do
         "#{inspect(title)}: its view doesn't say its shape; columns come from its first row (mix datumo.gen.shape)"
-      end ++ next_step_warnings(info, pages, served)
+      end ++
+        next_step_warnings(info, pages, served) ++
+        without_page_warnings(without_page, served) ++
+        Datumo.Live.Check.loop_warnings(info.model, router(info), pages) ++
+        Datumo.Live.Check.field_warnings(info.model, pages)
 
     Enum.each(warnings, &Mix.shell().info([:yellow, "warning: ", :reset, &1]))
+
+    if without_page.legacy != [],
+      do:
+        Mix.shell().info(
+          "loop debt: #{length(without_page.legacy)} slice(s) still on screens of the app's own (without_page legacy:)"
+        )
 
     case errors do
       [] ->
@@ -74,6 +98,25 @@ defmodule Mix.Tasks.Datumo.Live.Check do
       errors ->
         Enum.each(errors, &Mix.shell().error/1)
         Mix.raise("datumo.live.check: #{length(errors)} problem(s)")
+    end
+  end
+
+  defp router(info) do
+    router = Module.concat([info.web, "Router"])
+    Code.ensure_loaded!(router)
+    router
+  end
+
+  defp without_page_warnings(%{flat?: true, titles: titles}, _served),
+    do: [
+      "without_page is a flat list (#{length(titles)}): say why for each, " <>
+        "`[api: [...], legacy: [...]]` (api: served only through the API, MCP or code; " <>
+        "legacy: a screen of the app's own, not a page yet)"
+    ]
+
+  defp without_page_warnings(%{titles: titles}, served) do
+    for title <- titles, not Map.has_key?(served, title) do
+      "without_page names #{inspect(title)}, which the model doesn't serve; take it out"
     end
   end
 

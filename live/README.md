@@ -42,4 +42,7 @@ Then:
      when one is missing or a page names a slice that's gone.
 
 A page is a leaf: its `render/1` (layout, anything special) and, when it
-needs them, `after_success/2` and `actions/2`. See `Datumo.Live.Page`.
+needs them, `landing/2` (where to go after an action, as a place in the
+model) and `actions/2`. After an action a page lands where the change
+shows, never on the form again (`Datumo.Live.Landing`), and
+`mix datumo.live.check` warns when it can't. See `Datumo.Live.Page`.

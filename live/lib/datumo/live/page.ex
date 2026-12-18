@@ -18,10 +18,13 @@ defmodule Datumo.Live.Page do
     * `"validate"`: `Model.validate/2` as the person types; errors in the
       model's words in `@datumo.errors`.
     * `"submit"`: `Model.execute/3`. Done: `after_success/2`: a flash with
-      the `:done` message, then back to the page the person came from
-      (`?return_to=/…`, what a view's row actions and a home's actions
-      add), or the form again as the URL filled it. Refused: the
-      refusal's message in `@datumo.refusal`. Invalid: the errors.
+      the `:done` message, then to where `landing/2` says: by default a
+      page that shows what the action did (`Datumo.Live.Landing`): the page
+      the person came from (`?return_to=/…`, what a view's row actions and
+      a home's actions add) when it shows the change, else the first page
+      that does, else back where they came from, else the home. Never the
+      form again. Refused: the refusal's message in `@datumo.refusal`, on
+      the form. Invalid: the errors.
 
   ## A state view
 
@@ -35,10 +38,17 @@ defmodule Datumo.Live.Page do
 
   ## What a page may override
 
-    * `after_success(events, socket)`: after a state change went through.
+    * `landing(events, socket)`: where to go after a state change went
+      through, as a place in the model: `{:view, "Title", values}`,
+      `:origin`, `:home`, or `{:path, "/…"}` (works, but
+      `mix datumo.live.check` can't check it shows the change). See
+      `Datumo.Live.Landing`.
+    * `after_success(events, socket)`: everything after a state change went
+      through (the flash, then `landing/2`). Prefer `landing/2`: an
+      `after_success/2` of the page's own can't be checked.
     * `actions(datumo, socket)`: a view's actions (`[]` for none).
 
-  Both are leaves: write them in the page. `@datumo` also has `:model`,
+  They are leaves: write them in the page. `@datumo` also has `:model`,
   `:title`, `:label`, `:kind`, `:chapter`, `:nav` (`Datumo.Live.nav/3`),
   `:allowed?` (whether the actor may call the slice at all), `:fields`
   (a state change's, `Datumo.Live.fields/2`), `:caller` (who is calling,
@@ -75,6 +85,9 @@ defmodule Datumo.Live.Page do
         do: Datumo.Live.Page.handle_info(__MODULE__, message, socket)
 
       @doc false
+      def landing(events, socket), do: Datumo.Live.Page.landing(events, socket)
+
+      @doc false
       def after_success(events, socket),
         do: Datumo.Live.Page.after_success(events, socket)
 
@@ -85,6 +98,7 @@ defmodule Datumo.Live.Page do
                      handle_params: 3,
                      handle_event: 3,
                      handle_info: 2,
+                     landing: 2,
                      after_success: 2,
                      actions: 2
     end
@@ -103,6 +117,7 @@ defmodule Datumo.Live.Page do
     datumo = %{
       model: model,
       title: title,
+      page: page,
       label: Live.label(slice),
       kind: slice.type,
       chapter: Live.chapter_label(model, chapter),
@@ -273,8 +288,8 @@ defmodule Datumo.Live.Page do
 
     case model.execute(title, params, socket.assigns[:actor]) do
       {:ok, events} ->
-        socket = assign(socket, :datumo, %{datumo | refusal: nil, errors: %{}})
-        page.after_success(events, socket)
+        datumo = datumo |> Map.merge(%{refusal: nil, errors: %{}}) |> Map.put(:submitted, params)
+        page.after_success(events, assign(socket, :datumo, datumo))
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, form(socket, %{changeset | action: :validate})}
@@ -299,18 +314,29 @@ defmodule Datumo.Live.Page do
   def handle_info(_page, _message, socket), do: {:noreply, socket}
 
   @doc false
-  def after_success(_events, socket) do
+  def after_success(events, socket) do
     %{model: model, title: title} = datumo = socket.assigns.datumo
     socket = Phoenix.LiveView.put_flash(socket, :info, Live.message(model, title, :done))
+    page = datumo[:page]
+    target = if page, do: page.landing(events, socket), else: landing(events, socket)
+    path = Datumo.Live.Landing.path(target, landing_context(events, socket))
+    {:noreply, Phoenix.LiveView.push_navigate(socket, to: path)}
+  end
 
-    case datumo[:return_to] do
-      nil ->
-        {:ok, changeset} = model.validate(title, datumo[:prefill] || %{})
-        {:noreply, form(socket, %{changeset | action: nil})}
+  @doc false
+  def landing(events, socket),
+    do: Datumo.Live.Landing.derive(landing_context(events, socket))
 
-      path ->
-        {:noreply, Phoenix.LiveView.push_navigate(socket, to: path)}
-    end
+  defp landing_context(events, socket) do
+    datumo = socket.assigns.datumo
+
+    Datumo.Live.Landing.context(
+      datumo,
+      socket.assigns[:actor],
+      events,
+      datumo[:submitted],
+      Live.pages(socket.router, datumo.model)
+    )
   end
 
   @doc false

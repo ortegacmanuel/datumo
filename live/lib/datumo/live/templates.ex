@@ -594,7 +594,7 @@ defmodule Datumo.Live.Templates do
       The page of «#{title}» (#{inspect(model)}). Yours: its layout and anything
       special it shows. Its fields, columns, words and actions come from the
       model, so a change there needs no edit here. See `Datumo.Live.Page` for
-      what it may override (`after_success/2`, `actions/2`).
+      what it may override (`landing/2`, `actions/2`).
       """
       use #{web}, :live_view
       use Datumo.Live.Page, model: #{inspect(model)}, slice: #{inspect(title)}

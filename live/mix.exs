@@ -1,7 +1,7 @@
 defmodule DatumoLive.MixProject do
   use Mix.Project
 
-  @version "0.1.14"
+  @version "0.1.15"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -30,7 +30,7 @@ defmodule DatumoLive.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.64"},
+        do: {:datumo, "~> 0.7.73"},
         else: {:datumo, path: ".."}
       ),
       {:phoenix_live_view, "~> 1.1"},
