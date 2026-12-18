@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.72 (2026-12-18)
+
+  * A view's shape (`returns: :list, fields: …`) fits a list that mixes
+    kinds of rows: a field a row doesn't have is `nil`, as if it held it
+    (a person has `usuario_id`, an invitation `invitacion_id`, in the same
+    list). Before, its scenarios failed with "row 1: no invitacion_id", and
+    a read model had to put every key in every row. Each field a row has is
+    still checked for its type, and a row with none of the shape's fields
+    still fails.
+
 ## 0.7.71 (2026-12-17)
 
   * The generators take a name as Elixir writes it unquoted, in any script:

@@ -134,14 +134,21 @@ defmodule Datumo.Model.Shape do
 
   defp row(_map, nil, _where), do: []
 
+  # A field a row doesn't have is nil: a list may mix kinds of rows (a
+  # person, an invitation), each with the fields it has. A row with none of
+  # the shape's fields isn't one of its rows.
   defp row(map, fields, where) do
-    for {name, type} <- fields, problem <- field(map, name, type), do: "#{where}: #{problem}"
+    if fields != [] and Enum.all?(fields, fn {name, _} -> fetch(map, name) == :error end) do
+      ["#{where} has none of the fields #{Enum.map_join(fields, ", ", &elem(&1, 0))}"]
+    else
+      for {name, type} <- fields, problem <- field(map, name, type), do: "#{where}: #{problem}"
+    end
   end
 
   defp field(map, name, type) do
     case fetch(map, name) do
       :error ->
-        ["no #{name}"]
+        []
 
       {:ok, nil} ->
         []

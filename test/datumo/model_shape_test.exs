@@ -94,14 +94,30 @@ defmodule Datumo.ModelShapeTest do
     end
 
     test "one that doesn't fails, saying how" do
-      s = slice(compile(", returns: :list, fields: [book_id: :string, pages: :integer]"))
+      s = slice(compile(", returns: :list, fields: [book_id: :integer]"))
       assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
       assert message =~ "the view doesn't fit the read model's shape"
-      assert message =~ "row 1: no pages"
+      assert message =~ ~s|row 1: book_id is "b1", not :integer|
+
+      s = slice(compile(", returns: :list, fields: [isbn: :string, pages: :integer]"))
+      assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
+      assert message =~ "row 1 has none of the fields isbn, pages"
 
       s = slice(compile(", returns: :one, fields: [book_id: :string]"))
       assert {:error, message} = Datumo.Model.Test.check(s, "Every book added, a row")
       assert message =~ "returns: :one is a map or nil"
+    end
+  end
+
+  describe "rows of more than one kind" do
+    test "a field a row doesn't have is nil" do
+      list = %Element{returns: :list, fields: [usuario_id: :string, invitacion_id: :string]}
+      assert Shape.problems(list, [%{usuario_id: "u1"}, %{"invitacion_id" => "i1"}]) == []
+      assert Shape.problems(list, [%{usuario_id: 1}]) == ["row 1: usuario_id is 1, not :string"]
+
+      assert Shape.problems(list, [%{otro: "x"}]) == [
+               "row 1 has none of the fields usuario_id, invitacion_id"
+             ]
     end
   end
 

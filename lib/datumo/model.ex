@@ -751,9 +751,12 @@ defmodule Datumo.Model do
   the fields of a row or of the record (the types are a command's); `args:`
   the parameters a caller sends, which `args/1` turns into the read model's
   arguments (none when `scope/1` fills them). Each scenario of the view
-  checks its result against the shape: every declared field is there
-  (atom or string keys), with a value of its type or `nil`. A row may hold
-  more than the shape says; the shape is what may be shown.
+  checks its result against the shape: each declared field a row has
+  (atom or string keys) holds a value of its type or `nil`, and one it
+  doesn't have is `nil` (since 0.7.72: a list may mix kinds of rows, a
+  person and an invitation, each with its own fields); a row with none of
+  them fails. A row may hold more than the shape says; the shape is what
+  may be shown.
 
   ## Its next step
 
