@@ -863,6 +863,7 @@ defmodule Datumo.Gen.Change do
   """
   def retire(ctx, title, since, because) do
     with {:ok, s} <- live(ctx, title),
+         :ok <- not_repeated(ctx, title),
          :ok <- not_a_todo(ctx, s),
          {:ok, folder} <- folder(s) do
       others =
@@ -948,6 +949,48 @@ defmodule Datumo.Gen.Change do
   ## Shared
 
   defp live(ctx, title), do: Status.slice(ctx.model, title)
+
+  defp not_repeated(ctx, title) do
+    case for(
+           {chapter, r} <- Model.repeats(ctx.model),
+           r.repeats == title,
+           do: "#{chapter} / #{r.name}"
+         ) do
+      [] ->
+        :ok
+
+      steps ->
+        {:error,
+         "#{title} is repeated (#{Enum.join(steps, ", ")}): remove the repeats first, " <>
+           "or make one of them the new slice"}
+    end
+  end
+
+  @doc """
+  A repeat (`Datumo.Model.repeats/2`) of the live slice `original`, titled
+  `as`, in the chapter `chapter`: at its end, or before the step `before`.
+  """
+  def add_repeat(ctx, original, as, chapter, before \\ nil) do
+    taken = for {_, s} <- Model.steps(ctx.model), into: MapSet.new(), do: s.name
+
+    with {:ok, _} <- live(ctx, original),
+         :ok <-
+           if(MapSet.member?(taken, as),
+             do: {:error, "there's a step #{inspect(as)} already: a step's title is unique"},
+             else: :ok
+           ) do
+      statement = "repeats #{inspect(original)}, as: #{inspect(as)}"
+      source = File.read!(ctx.model_file)
+
+      model =
+        if before,
+          do: Gen.insert_before(source, chapter, before, statement),
+          else: Gen.insert(source, chapter, statement)
+
+      with {:ok, model} <- model, do: {:ok, [{:write, ctx.model_file, model}]}
+    end
+    |> errors()
+  end
 
   defp decision(%{type: type}) when type in [:state_change, :automation], do: :ok
 

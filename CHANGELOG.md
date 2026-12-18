@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.75 (2026-12-18)
+
+  * Repeats: a step that shows an existing slice again, later in the story,
+    as the board draws the same command or view twice.
+    `repeats "Lend a book", as: "Lend a book from an action"` goes in a
+    chapter, in its place. It has a title and nothing else: the slice
+    keeps its code, access, scenarios and transports, so there's one MCP
+    tool, one HTTP action and one page per slice, never per repeat. The
+    model checks that a repeat names a live slice (not a retired one, not
+    another repeat) under a title no other step has.
+  * `Datumo.Model.steps/1` lists the timeline: slices, tombstones and
+    repeats, in order. `repeats/1` lists the repeats. `slices/1` and
+    `all_slices/1` leave repeats out, so nothing that runs or checks code
+    sees them.
+  * The model's JSON carries a repeat in its chapter's `slices`
+    (`"type": "repeat"`, `"repeats"`), and `Datumo.Model.diff/2` compares
+    them, so a reference model (`:reference_model`, `mix datumo.validate`)
+    can say which steps are repeats.
+  * The IDE draws a repeat as its own column with one ↻ node; a click
+    goes to the original. The diagram leaves repeats out.
+  * `mix datumo.gen.repeat "Original" --as "Step" --chapter "…"
+    [--before "Step"]` writes the line. `mix datumo.retire` refuses a slice
+    that still has repeats.
+
 ## 0.7.74 (2026-12-18)
 
   * `mix datumo.verify` (and the IDE's verification) runs a scenario as the

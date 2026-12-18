@@ -276,6 +276,7 @@ defmodule Datumo.IDE.Page do
         k when k in [:event, :portal] -> [" data-event=\"", esc(n.name), "\""]
         :processor -> [" data-automation=\"", esc(names[n.slice]), "\""]
         :view -> [" data-view=\"", esc(names[n.slice]), "\""]
+        :repeat -> [" data-original=\"", esc(n.name), "\""]
         _ -> ""
       end,
       " transform=\"translate(#{n.x} #{n.y})\"><title>",
@@ -285,7 +286,11 @@ defmodule Datumo.IDE.Page do
       "<rect class=\"body\" width=\"#{w}\" height=\"#{n.h}\" rx=\"5\"/>",
       "<path class=\"head\" d=\"M0,5 a5,5 0 0 1 5,-5 h#{w - 10} a5,5 0 0 1 5,5 v#{Layout.head() - 5} h-#{w} z\"/>",
       "<text class=\"title\" x=\"9\" y=\"16\">",
-      if(n.kind == :portal, do: "↗ ", else: ""),
+      case n.kind do
+        :portal -> "↗ "
+        :repeat -> "↻ "
+        _ -> ""
+      end,
       esc(truncate(n.name, 28)),
       "</text>",
       for {{name, type, flag}, i} <- Enum.with_index(shown) do
@@ -375,6 +380,7 @@ defmodule Datumo.IDE.Page do
   defp kind(:state_change), do: "state change"
   defp kind(:state_view), do: "state view"
   defp kind(:automation), do: "automation"
+  defp kind(:repeat), do: "repeat"
 
   defp truncate(text, n) do
     text = to_string(text)

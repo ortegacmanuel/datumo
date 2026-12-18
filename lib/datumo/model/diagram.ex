@@ -214,7 +214,11 @@ defmodule Datumo.Model.Diagram do
   ## Which chapters, and who produces what
 
   defp chapters(%Model{chapters: chapters}, opts) do
-    numbered = chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
+    # A repeat is a step of the timeline, not code: the diagram draws code.
+    numbered =
+      chapters
+      |> Enum.with_index(1)
+      |> Enum.map(fn {c, n} -> {n, c, Enum.reject(c.slices, &(&1.type == :repeat))} end)
 
     case Keyword.get(opts, :chapter) do
       nil ->
@@ -646,6 +650,17 @@ defmodule Datumo.Model.Diagram do
   ## HTML: a slice's card
 
   @doc false
+  def card(n, i, %Slice{type: :repeat} = s, _chapter, _producers, _v) do
+    [
+      "<article class=\"card repeat\" id=\"c#{n}-s#{i}\">\n<h2><span class=\"kind\">repeat</span> ",
+      esc(s.name),
+      "</h2>\n<dl>",
+      dd("repeats", esc(s.repeats)),
+      "</dl>\n<p>The same slice, shown again at this point of the story: its code, ",
+      "access and scenarios are the original's.</p>\n</article>\n"
+    ]
+  end
+
   def card(n, i, %Slice{} = s, chapter, producers, v) do
     status = if v, do: " status-#{Datumo.Verify.slice_status(v, s.name)}", else: ""
 

@@ -472,6 +472,32 @@ defmodule Datumo.GenChangeTest do
              Change.deprecate(ctx, "Loans", ~D[2027-01-01], ~D[2026-01-01])
   end
 
+  test "add_repeat: a step at the chapter's end or before a step; retire refuses a repeated slice",
+       ctx do
+    model = change!(ctx, Change.add_repeat(ctx, "Lend book", "Lend from an action", "Lending"))
+    ctx = %{ctx | model: model}
+
+    model =
+      change!(
+        ctx,
+        Change.add_repeat(ctx, "Loans", "Loans first", "Lending", "Lend from an action")
+      )
+
+    assert for({_, s} <- Model.steps(model), do: s.name) ==
+             ["Lend book", "Loans", "Loans first", "Lend from an action"]
+
+    assert File.read!(ctx.model_file) =~ ~s(repeats "Loans", as: "Loans first")
+
+    ctx = %{ctx | model: model}
+
+    assert {:error, [taken]} = Change.add_repeat(ctx, "Loans", "Lend book", "Lending")
+    assert taken =~ ~s(there's a step "Lend book" already)
+    assert {:error, [_]} = Change.add_repeat(ctx, "Nope", "X", "Lending")
+
+    assert {:error, [repeated]} = Change.retire(ctx, "Loans", ~D[2026-12-18], nil)
+    assert repeated =~ "Loans is repeated (Lending / Loans first): remove the repeats first"
+  end
+
   test "retire: a tombstone, its events kept and declared, its other files deleted", ctx do
     assert {:error, [message]} = Change.retire(ctx, "Lend book", ~D[2026-12-11], nil)
     assert message =~ "BookLent: no live slice will produce it"

@@ -31,6 +31,38 @@ defmodule Datumo.IDE.LayoutTest do
     assert xs == Enum.sort(xs)
   end
 
+  test "a repeat: its own column, one node pointing at the original's chapter, no edges" do
+    model =
+      Datumo.Model.from_map(%{
+        "datumo_model" => 1,
+        "name" => "R",
+        "chapters" => [
+          %{
+            "name" => "Lending",
+            "slices" => [
+              %{"name" => "Lend", "type" => "state_change", "command" => %{"name" => "Lend Book"}}
+            ]
+          },
+          %{
+            "name" => "Focus",
+            "slices" => [%{"name" => "Lend again", "type" => "repeat", "repeats" => "Lend"}]
+          }
+        ]
+      })
+
+    [_, focus] = Layout.chapters(model)
+    assert [%{name: "Lend again", type: :repeat}] = focus.slices
+
+    assert [%{kind: :repeat, name: "Lend", target: 1, fields: [{"repeats · ch. 1", _, _}]}] =
+             focus.nodes
+
+    assert focus.edges == []
+
+    html = IO.iodata_to_binary(Datumo.IDE.Page.render(model, nil, "now"))
+    assert html =~ ~s(data-original="Lend")
+    assert html =~ "<span class=\"kind\">repeat</span> Lend again"
+  end
+
   test "edges: command → event, event → view, view → processor, processor → command" do
     [chapter] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
     kinds = chapter.edges |> Enum.map(& &1.kind) |> Enum.frequencies()

@@ -738,6 +738,48 @@ defmodule Datumo.Gen do
     end
   end
 
+  @doc """
+  The model's source with `entry` on the line before the step `title` (a
+  slice or a repeat) of the chapter `chapter`.
+  """
+  def insert_before(source, chapter, title, entry) do
+    with {:ok, ast} <- Code.string_to_quoted(source, token_metadata: true, columns: true) do
+      {_, found} =
+        Macro.prewalk(ast, :error, fn
+          {:chapter, _, [^chapter, [{:do, body} | _]]} = node, :error ->
+            line =
+              Enum.find_value(List.wrap(steps_of(body)), fn
+                {kind, meta, [^title | _]}
+                when kind in [:state_change, :state_view, :automation] ->
+                  meta[:line]
+
+                {:repeats, meta, [_, [as: ^title]]} ->
+                  meta[:line]
+
+                _ ->
+                  nil
+              end)
+
+            {node, if(line, do: {:ok, line}, else: {:error, :no_step})}
+
+          node, acc ->
+            {node, acc}
+        end)
+
+      case found do
+        {:ok, line} -> {:ok, insert_at(String.split(source, "\n"), line, entry <> "\n")}
+        {:error, :no_step} -> {:error, "no step #{inspect(title)} in chapter #{inspect(chapter)}"}
+        :error -> {:error, "no chapter #{inspect(chapter)} in the model"}
+      end
+    else
+      {:error, {meta, message, token}} ->
+        {:error, "the model doesn't parse (line #{meta[:line]}): #{message}#{token}"}
+    end
+  end
+
+  defp steps_of({:__block__, _, list}), do: list
+  defp steps_of(one), do: [one]
+
   defp insert_at(lines, line, text) do
     {before, rest} = Enum.split(lines, line - 1)
     Enum.join(before ++ [String.trim_trailing(text)] ++ rest, "\n")

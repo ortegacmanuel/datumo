@@ -34,6 +34,23 @@ the architecture rules (`Datumo.Rules`, run by `mix test`) say so when that
 breaks. Slices don't share code: two slices that fold the same events fold
 them each in their own way, for their own decision.
 
+A slice plays two parts. In the story it's a **step**; in the code it's a
+**unit**. Usually they're the same, but a story sometimes needs a step
+again: the same command or view, later on, from somewhere else. That's a
+**repeat**, written where it happens:
+
+```elixir
+chapter "16 · The focused action" do
+  repeats "Lend a book", as: "Lend a book from an action"
+end
+```
+
+A repeat is a step and nothing more: no folder, no page, no tool, no
+access, no scenarios. Those belong to the slice, said once, as Adam
+Dymitruk's article ties each specification to one command or view. If the
+step needs any of them for itself, it's a different slice.
+`mix datumo.gen.repeat` writes the line.
+
 ## Given is events
 
 A scenario is a slice's spec: given these events, when this command (or this

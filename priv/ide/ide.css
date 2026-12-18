@@ -77,6 +77,8 @@ circle.dot.st-pass{fill:var(--pass)}circle.dot.st-fail{fill:var(--fail)}circle.d
 .k-processor .head{fill:var(--proc)}.k-processor .body{stroke:var(--proc-b)}
 .k-portal .head{fill:#3a2a1c}.k-portal .body{fill:transparent;stroke:var(--ev);stroke-dasharray:4 3}
 .k-portal .title{fill:#ffb27a}.k-portal .field{fill:var(--muted)}
+.k-repeat .head{fill:#1f2a33}.k-repeat .body{fill:transparent;stroke:var(--cmd);stroke-dasharray:4 3}
+.k-repeat .title{fill:var(--cmd)}.k-repeat .field{fill:var(--muted)}
 .k-access rect{fill:#1b1c20;stroke:#3a3d44;stroke-dasharray:3 3}
 .k-access text{fill:var(--muted);font-size:11px}
 .node:hover .body,.node:hover rect{filter:brightness(1.25)}

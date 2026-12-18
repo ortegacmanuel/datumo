@@ -470,8 +470,15 @@
   });
   $("#fit").addEventListener("click", fit);
 
-  // A portal: the event in the chapter that produces it.
+  // A portal: the event in the chapter that produces it. A repeat: the
+  // slice it shows again.
   function goToEvent(portal) {
+    if (portal.dataset.original) {
+      var original = index.filter(function (e) { return e.kind === "slice" && e.c === +portal.dataset.target && e.label === portal.dataset.original; })[0];
+      showChapter(portal.dataset.target);
+      if (original) selectSlice(original.s, true);
+      return;
+    }
     var name = $(".title", portal).textContent.replace(/^↗ /, "");
     var hit = index.filter(function (e) { return e.kind === "event" && e.c === +portal.dataset.target && e.label === name; })[0];
     showChapter(portal.dataset.target);

@@ -318,8 +318,13 @@ defmodule Datumo.Model do
     its read model may read (`Datumo.Store.Personal.restrict/3`).
     `refusals` are the words for the reasons its decider refuses with
     (`[{reason, text}]`, see `Datumo.Model.expected_refusals/1`).
+
+    A **repeat** (since 0.7.75, `Datumo.Model.repeats/2`) is a step that shows
+    another slice again: `type` `:repeat`, its title in `name` and the
+    original slice's title in `repeats`; nothing else.
     """
     defstruct name: nil,
+              repeats: nil,
               label: nil,
               pack: nil,
               reads_purposes: [],
@@ -386,6 +391,7 @@ defmodule Datumo.Model do
     state_change: 2,
     state_view: 2,
     automation: 2,
+    repeats: 2,
     command: 1,
     command: 2,
     decider: 1,
@@ -517,9 +523,27 @@ defmodule Datumo.Model do
     for {_, slice} = pair <- all_slices(model), slice.status == :retired, do: pair
   end
 
-  @doc "Every slice, live or retired, each with its chapter name."
+  @doc "Every slice, live or retired, each with its chapter name. Repeats aren't slices (`steps/1`)."
   def all_slices(%__MODULE__{chapters: chapters}) do
+    for chapter <- chapters,
+        %Slice{type: type} = slice <- chapter.slices,
+        type != :repeat,
+        do: {chapter.name, slice}
+  end
+
+  @doc """
+  The steps of the model's timeline, in order, each with its chapter name:
+  the slices (live and retired) and the repeats (`repeats/2`), where each
+  stands in its chapter. What ordering reads; everything that runs or
+  checks code reads `slices/1`.
+  """
+  def steps(%__MODULE__{chapters: chapters}) do
     for chapter <- chapters, slice <- chapter.slices, do: {chapter.name, slice}
+  end
+
+  @doc "The repeats (`repeats/2`), each with its chapter name, in order."
+  def repeats(%__MODULE__{} = model) do
+    for {_, %Slice{type: :repeat}} = pair <- steps(model), do: pair
   end
 
   ## The DSL
@@ -532,6 +556,7 @@ defmodule Datumo.Model do
           state_change: 2,
           state_view: 2,
           automation: 2,
+          repeats: 2,
           command: 1,
           command: 2,
           decider: 1,
@@ -620,6 +645,54 @@ defmodule Datumo.Model do
         @datumo_slice nil
       end
     end
+  end
+
+  @doc """
+  A step that shows an existing slice again (since 0.7.75): the board draws
+  the same command or view a second time, later on the timeline, to tell the
+  story whole.
+
+      chapter "16 · The focused action" do
+        repeats "Lend a book", as: "Lend a book from an action"
+      end
+
+  The slice stays the unit of code: its command or view, decider, scenarios,
+  access and transports are the original's, said once. A repeat has a title
+  (`as:`) and its place in the chapter's order, nothing else: no page, no
+  tool, no access, no scenarios, no `reads`. A step that needs any of those
+  of its own is a different slice. `steps/1` lists repeats with the slices;
+  `slices/1` leaves them out.
+  """
+  defmacro repeats(original, opts) do
+    quote do
+      unless @datumo_chapter,
+        do: raise(ArgumentError, "repeats #{inspect(unquote(original))} outside a chapter")
+
+      if @datumo_slice,
+        do:
+          raise(
+            ArgumentError,
+            "repeats #{inspect(unquote(original))} inside a slice: a repeat is a step of the chapter"
+          )
+
+      @datumo_slices Datumo.Model.__repeat__(unquote(original), unquote(opts))
+    end
+  end
+
+  @doc false
+  def __repeat__(original, opts) do
+    unless is_binary(original),
+      do:
+        raise(ArgumentError, "repeats takes the original slice's title, not #{inspect(original)}")
+
+    unless Keyword.keyword?(opts) and Keyword.keys(opts) == [:as] and is_binary(opts[:as]),
+      do:
+        raise(
+          ArgumentError,
+          "repeats #{inspect(original)}: give the step's title, and only it (as: \"…\"), not #{inspect(opts)}"
+        )
+
+    %Slice{type: :repeat, name: opts[:as], repeats: original}
   end
 
   @doc """
@@ -1365,7 +1438,8 @@ defmodule Datumo.Model do
        retired_problems ++
        purpose_problems ++
        undeclared ++
-       model_problems(model) ++ retirement_problems(model) ++ personal_problems(model)}
+       model_problems(model) ++
+       retirement_problems(model) ++ personal_problems(model) ++ repeat_problems(model)}
   end
 
   defp with_events({chapter, slices}), do: {chapter, slices, []}
@@ -1536,6 +1610,8 @@ defmodule Datumo.Model do
           "#{chapter} / #{slice.name}: reads the type #{inspect(type)}, which has no struct; " <>
             "declare it in `produced_elsewhere`"
   end
+
+  defp resolve(%Slice{type: :repeat} = slice), do: {slice, []}
 
   defp resolve(%Slice{} = slice) do
     {slice, p0} = resolve_status(slice)
@@ -2471,6 +2547,31 @@ defmodule Datumo.Model do
 
   defp kind(%Slice{type: type}), do: type |> to_string() |> String.replace("_", " ")
 
+  # A repeat shows a live slice of the model, under a title of its own.
+  defp repeat_problems(model) do
+    live = MapSet.new(slices(model), fn {_, s} -> s.name end)
+    retired = MapSet.new(tombstones(model), fn {_, s} -> s.name end)
+    repeated = MapSet.new(repeats(model), fn {_, r} -> r.name end)
+    titles = Enum.map(steps(model), fn {_, s} -> s.name end)
+
+    Enum.map(
+      Enum.uniq(titles -- Enum.uniq(titles)) |> Enum.filter(&MapSet.member?(repeated, &1)),
+      &"step #{inspect(&1)} is declared twice (a repeat's title is a step's title: unique)"
+    ) ++
+      for {chapter, r} <- repeats(model),
+          problem <- repeat_problem(r.repeats, live, retired, repeated),
+          do: "#{chapter} / #{r.name}: #{problem}"
+  end
+
+  defp repeat_problem(original, live, retired, repeated) do
+    cond do
+      MapSet.member?(live, original) -> []
+      MapSet.member?(retired, original) -> ["it repeats a retired slice; drop the repeat"]
+      MapSet.member?(repeated, original) -> ["it repeats a repeat; name the original slice"]
+      true -> ["there's no slice #{inspect(original)} to repeat"]
+    end
+  end
+
   defp model_problems(model) do
     slices = slices(model)
     names = Enum.map(slices, fn {_, s} -> s.name end)
@@ -2595,7 +2696,44 @@ defmodule Datumo.Model do
               field_differences(contract, reference_events),
           do: {"(contract)", message}
 
-    Enum.sort(missing ++ invented ++ differing ++ contract_differing)
+    Enum.sort(
+      missing ++
+        invented ++ differing ++ contract_differing ++ repeat_differences(code, reference)
+    )
+  end
+
+  # Repeats: the same title, repeating the same slice, in the same chapter.
+  defp repeat_differences(code, reference) do
+    index = fn model -> Map.new(repeats(model), fn {c, r} -> {r.name, {c, r.repeats}} end) end
+    code_repeats = index.(code)
+    ref_repeats = index.(reference)
+
+    for(
+      {name, {_, original}} <- ref_repeats,
+      not Map.has_key?(code_repeats, name),
+      do: {name, "#{name}: repeats #{inspect(original)} in the reference, not in the model"}
+    ) ++
+      for(
+        {name, {_, original}} <- code_repeats,
+        not Map.has_key?(ref_repeats, name),
+        do: {name, "#{name}: repeats #{inspect(original)} in the model, not in the reference"}
+      ) ++
+      for {name, {chapter, original}} <- code_repeats,
+          {ref_chapter, ref_original} = ref_repeats[name] || {chapter, original},
+          message <-
+            if(original != ref_original,
+              do: [
+                "repeats #{inspect(original)} in the model, #{inspect(ref_original)} in the reference"
+              ],
+              else: []
+            ) ++
+              if(chapter != ref_chapter,
+                do: [
+                  "in chapter #{inspect(chapter)} in the model, #{inspect(ref_chapter)} in the reference"
+                ],
+                else: []
+              ),
+          do: {name, "#{name}: #{message}"}
   end
 
   defp compare(%Slice{type: t1}, %Slice{type: t2}) when t1 != t2,
@@ -2844,6 +2982,9 @@ defmodule Datumo.Model do
     |> put_some("retired", u.retired && Date.to_iso8601(u.retired))
   end
 
+  defp slice_to_map(%Slice{type: :repeat} = s),
+    do: %{"name" => s.name, "type" => "repeat", "repeats" => s.repeats}
+
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
     |> put_some("label", s.label)
@@ -3066,6 +3207,11 @@ defmodule Datumo.Model do
           }
         end
     }
+  end
+
+  defp slice_from_map(%{"type" => "repeat"} = map) do
+    known!(map, ~w(name type repeats), "a repeat")
+    %Slice{type: :repeat, name: map["name"], repeats: map["repeats"]}
   end
 
   defp slice_from_map(map) do

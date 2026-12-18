@@ -5,11 +5,13 @@ defmodule Datumo.IDE.Layout do
   # information flow, the events). Plain data — the page renders it.
   #
   # Node: %{id, kind, name, module, fields, x, y, w, h, slice, column}
-  #   kind: :command | :event | :view | :processor | :access | :portal
+  #   kind: :command | :event | :view | :processor | :access | :portal | :repeat
   #   fields: [{name, type, flag}] with flag :tag | :generated | nil
   # Edge: %{id, from, to, kind} with kind :produces | :reads | :todo | :issues
   # Portal: an event a view reads that another chapter produces, drawn under
   #   the view and pointing at where it comes from.
+  # Repeat: a step that shows another slice again; one node in the flow,
+  #   pointing at the original's chapter.
 
   alias Datumo.Model
   alias Datumo.Model.{Element, Slice}
@@ -31,7 +33,15 @@ defmodule Datumo.IDE.Layout do
 
   @doc "Every chapter's page: `[%{n, name, slices, width, height, lanes, nodes, edges}]`."
   def chapters(%Model{} = model) do
-    producers = producers(model)
+    # the slices' chapters, for repeats to point at: {:home, slice name} → n
+    homes =
+      for {chapter, n} <- Enum.with_index(model.chapters, 1),
+          %Slice{type: type} = s <- chapter.slices,
+          type != :repeat,
+          into: %{},
+          do: {{:home, s.name}, n}
+
+    producers = Map.merge(producers(model), homes)
 
     model.chapters
     |> Enum.with_index(1)
@@ -114,6 +124,25 @@ defmodule Datumo.IDE.Layout do
 
   # A retired slice (a tombstone) keeps only its events: no actor, no
   # command or view, no portals.
+  defp column(n, i, %Slice{type: :repeat} = s, _chapter, producers) do
+    target = producers[{:home, s.repeats}]
+
+    flow = [
+      %{
+        slice: slice_id(n, i),
+        column: i,
+        id: "n#{n}-#{i + 1}-r",
+        kind: :repeat,
+        name: s.repeats,
+        module: nil,
+        fields: [{if(target, do: "repeats · ch. #{target}", else: "repeats"), "", nil}],
+        target: target
+      }
+    ]
+
+    %{i: i, slice: s, who: [], flow: flow, events: []}
+  end
+
   defp column(n, i, %Slice{status: :retired} = s, _chapter, _producers) do
     base = %{slice: slice_id(n, i), column: i}
 
@@ -276,7 +305,7 @@ defmodule Datumo.IDE.Layout do
       s = c.slice
 
       case s.type do
-        _ when s.status == :retired ->
+        _ when s.status == :retired or s.type == :repeat ->
           []
 
         :state_change ->
