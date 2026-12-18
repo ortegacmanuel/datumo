@@ -126,8 +126,9 @@ defmodule Datumo.Live.Check do
     end
   end
 
-  # The events and command params of the slice's first scenario that
-  # succeeds, or nil.
+  # The events and command params of the slice's first scenario that passes
+  # and succeeds, or nil. It runs as the model's tests run it
+  # (`Datumo.Model.Test.check/4`), unique values and all.
   defp succeeding_events(m, title) do
     {_, slice} = Enum.find(Datumo.Model.slices(m), fn {_, s} -> s.name == title end)
 
@@ -137,16 +138,8 @@ defmodule Datumo.Live.Check do
            module when module != nil <- slice.scenarios_module,
            scenario = module.__datumo_scenario__(summary.name),
            :decide <- scenario.action,
-           run =
-             safely(fn ->
-               Datumo.Scenario.decide(
-                 Datumo.Scenario.given(scenario.given),
-                 slice.decider,
-                 scenario.input,
-                 []
-               )
-             end),
-           %{value: {:ok, [_ | _] = events}} <- run do
+           {:ok, {:ok, [_ | _] = events}} <-
+             safely(fn -> Datumo.Model.Test.check(m, slice, summary.name) end) do
         {events, params(scenario.input)}
       else
         _ -> nil

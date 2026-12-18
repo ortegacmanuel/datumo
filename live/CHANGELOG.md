@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16 (2026-12-18)
+
+Needs Datumo 0.7.74.
+
+  * `mix datumo.live.check` finds the scenario a state change's landing is
+    checked with as the model's tests run it (`Datumo.Model.Test.check/4`):
+    a decision refused for a value another subject holds (`unique: true`)
+    no longer looks like a success, and only a scenario that passes counts.
+
 ## 0.1.15 (2026-12-18)
 
 Needs Datumo 0.7.73.
