@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.14 (2026-12-18)
+
+  * The door to an actor's area: `Datumo.Live.Area`, an `on_mount` for
+    the area's `live_session`, after the one that assigns `:actor`
+    (`on_mount: [MyAppWeb.Actor, {Datumo.Live.Area, :admin}]`). It lets in
+    whoever the model would let call a slice with that access, as the
+    model's identity says, and sends anyone else away: someone signed in
+    as another actor to the home, nobody to the sign-in page (`sign_in:`,
+    `/sign-in` by default), each with the model's words (`message
+    :area_elsewhere`, `message :area_sign_in`) or a default. The model is
+    the page's; an area with the app's own LiveViews names it
+    (`{Datumo.Live.Area, {:admin, model: MyApp.Model}}`). Each page still
+    asks the model for its own slice.
+
 ## 0.1.13 (2026-12-18)
 
   * An actor's area: `mix datumo.live.gen.page "Title"` puts the page in

@@ -40,8 +40,9 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   for a slice with `access :admin`), whatever scope wraps it (`scope
   "/admin"`), at the end of its block as with `--in`. An area is an actor's
   part of the app: its home at the scope's root, its pages under it, and
-  its own checks on the way in. The router says which actors have one;
-  pages of the others go in the installer's block.
+  its own checks on the way in (`Datumo.Live.Area`, the door that lets in
+  only that actor). The router says which actors have one; pages of the
+  others go in the installer's block.
   """
   use Mix.Task
 
