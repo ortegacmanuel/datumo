@@ -27,7 +27,8 @@ defmodule Datumo.Live.Page do
 
     * `@datumo.view`: what the view returns for the URL's query
       (`Datumo.Transport.view_args/2`, as the web API reads it), with
-      `@datumo.columns`, `@datumo.rows` (a list view) and `@datumo.actions`
+      `@datumo.columns` (what a person reads: its fields but the ids),
+      `@datumo.view_fields` (all of them, ids included), `@datumo.rows` (a list view) and `@datumo.actions`
       (the state changes its rows lead to, `Datumo.Live.actions/4`).
     * It watches the view (`Model.watch/2`) and reads it again when the
       events it reads are appended; no timers.
@@ -142,7 +143,7 @@ defmodule Datumo.Live.Page do
 
   @doc """
   What a view's page (or a home's section) holds before it's read: the
-  `:view`, `:rows`, `:columns`, `:actions`, `:empty` and `:list?` keys of
+  `:view`, `:rows`, `:view_fields`, `:columns`, `:actions`, `:empty` and `:list?` keys of
   `@datumo`.
   """
   def view_spec(model, title) do
@@ -151,6 +152,7 @@ defmodule Datumo.Live.Page do
     %{
       view: nil,
       rows: [],
+      view_fields: Live.view_fields(model, title),
       columns: Live.columns(model, title),
       actions: [],
       empty: Live.message(model, title, :empty),
@@ -176,8 +178,19 @@ defmodule Datumo.Live.Page do
 
       view ->
         rows = if datumo.list?, do: List.wrap(view), else: []
-        columns = Live.columns(model, title, if(datumo.list?, do: rows, else: view))
-        datumo = %{datumo | view: view, rows: rows, columns: columns, refusal: nil}
+        shown = if(datumo.list?, do: rows, else: view)
+        view_fields = Live.view_fields(model, title, shown)
+        columns = Live.columns(model, title, shown)
+
+        datumo = %{
+          datumo
+          | view: view,
+            rows: rows,
+            view_fields: view_fields,
+            columns: columns,
+            refusal: nil
+        }
+
         datumo = Map.put(datumo, :args, params)
         %{datumo | actions: actions_fun.(datumo)}
     end
@@ -306,7 +319,7 @@ defmodule Datumo.Live.Page do
       Live.actions(
         datumo.model,
         datumo.title,
-        datumo.columns,
+        datumo.view_fields,
         socket.assigns[:actor],
         Live.pages(socket.router, datumo.model)
       )

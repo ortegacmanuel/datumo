@@ -163,7 +163,7 @@ defmodule Datumo.Live.Home do
     Page.load(section, %{}, actor, fn s ->
       if s.list?,
         do:
-          Live.actions(s.model, s.title, s.columns, actor, Live.pages(router, s.model))
+          Live.actions(s.model, s.title, s.view_fields, actor, Live.pages(router, s.model))
           |> Enum.map(&Map.put(&1, :return_to, here)),
         else: []
     end)

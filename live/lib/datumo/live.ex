@@ -159,12 +159,14 @@ defmodule Datumo.Live do
   ## A state view's table
 
   @doc """
-  A view's columns, `%{name:, label:, type:}`: the read model's `fields:` in
+  A view's fields, `%{name:, label:, type:}`: the read model's `fields:` in
   the model, or, when the model doesn't say them, the keys of the first row
-  (sorted). Say them (`mix datumo.gen.shape`) and the columns never depend on
-  what happens to be in the store.
+  (sorted). Say them (`mix datumo.gen.shape`) and they never depend on
+  what happens to be in the store. A list's next step isn't one: it's each
+  row's action. Ids are: they're what a row's actions are about
+  (`actions/5`), though not what a person reads (`columns/3`).
   """
-  def columns(model, title, rows \\ []) do
+  def view_fields(model, title, rows \\ []) do
     {_, slice} = slice!(model, title)
 
     fields =
@@ -180,12 +182,22 @@ defmodule Datumo.Live do
           end
       end
 
-    # A list's next step is each row's action, not a column.
+    # A list's next step is each row's action, not a field to show.
     step = if slice.read_model.returns == :list, do: slice.read_model.next_step
 
     for {name, type} <- fields,
         name != step,
         do: %{name: name, label: Vocabulary.label(model, title, name), type: type}
+  end
+
+  @doc """
+  A view's columns: its `view_fields/3` a person reads, so not its ids (`id`,
+  `*_id`). An id names a thing for the system; a row's actions still use
+  it (`actions/5`), and its link carries it. A view whose rows need a
+  reference a person can read says one in its shape (a name, a code).
+  """
+  def columns(model, title, rows \\ []) do
+    for field <- view_fields(model, title, rows), not id?(field.name), do: field
   end
 
   @doc """
@@ -235,8 +247,9 @@ defmodule Datumo.Live do
   @doc """
   The state changes a view's rows lead to: those `actor` may call (`can?`)
   whose command takes ids (`course_id`: a field named `id` or ending in
-  `_id`, not generated) and the rows have every one of them: from the
-  view's chapter, or, when the view declares a next step, from any chapter,
+  `_id`, not generated) and the rows have every one of them (`fields`, the
+  view's `view_fields/3`, ids included; its `columns/3` leave the ids out): from
+  the view's chapter, or, when the view declares a next step, from any chapter,
   the view's own first.
 
   Each is `%{title:, label:, path:, fields: [name], step: field | nil}`;
@@ -250,9 +263,9 @@ defmodule Datumo.Live do
   or, for a slice the router has no page for, the slice's default path
   (`path/1`).
   """
-  def actions(model, title, columns, actor, pages \\ %{}) do
+  def actions(model, title, fields, actor, pages \\ %{}) do
     {chapter, view} = slice!(model, title)
-    names = MapSet.new(columns, & &1.name)
+    names = MapSet.new(fields, & &1.name)
     step = view.read_model && view.read_model.next_step
     names = if step, do: MapSet.put(names, step), else: names
     steps = if step, do: Model.next_steps(model, title), else: []

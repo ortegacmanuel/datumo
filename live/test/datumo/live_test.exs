@@ -24,19 +24,26 @@ defmodule Datumo.LiveTest do
     assert by.product_id.required
   end
 
-  test "a view's columns: its shape, or its first row's keys" do
-    assert Enum.map(Live.columns(Model, "Products"), &{&1.name, &1.label}) == [
+  test "a view's fields: its shape, or its first row's keys" do
+    assert Enum.map(Live.view_fields(Model, "Products"), &{&1.name, &1.label}) == [
              product_id: "Product",
              name: "Name",
              in_stock: "In stock"
            ]
 
-    assert Enum.map(Live.columns(Model, "Stock", [%{"b" => 1, "a" => 2}]), & &1.name) == [
+    assert Enum.map(Live.view_fields(Model, "Stock", [%{"b" => 1, "a" => 2}]), & &1.name) == [
              "a",
              "b"
            ]
 
-    assert Live.columns(Model, "Stock", []) == []
+    assert Live.view_fields(Model, "Stock", []) == []
+  end
+
+  test "a view's columns: its fields but the ids, which name things for the system" do
+    assert Enum.map(Live.columns(Model, "Products"), & &1.name) == [:name, :in_stock]
+
+    row = %{"stock_id" => "s1", "id" => "x", "b" => 1, "a" => 2, "valid" => true}
+    assert Enum.map(Live.columns(Model, "Stock", [row]), & &1.name) == ["a", "b", "valid"]
   end
 
   test "a cell in the model's words, nothing for nil" do
@@ -51,12 +58,15 @@ defmodule Datumo.LiveTest do
   end
 
   test "a view's actions: the chapter's state changes the actor may call, filled from the row" do
-    columns = Live.columns(Model, "Products")
-    assert [action] = Live.actions(Model, "Products", columns, %{role: :clerk})
+    fields = Live.view_fields(Model, "Products")
+    assert [action] = Live.actions(Model, "Products", fields, %{role: :clerk})
     assert action.title == "Place order"
     assert action.fields == [:product_id]
     assert Live.link(action, %{product_id: "p 1"}) == "/place-order?product_id=p+1"
-    assert Live.actions(Model, "Products", columns, %{role: :manager}) == []
+    assert Live.actions(Model, "Products", fields, %{role: :manager}) == []
+
+    # The columns leave the id out, so they lead nowhere.
+    assert Live.actions(Model, "Products", Live.columns(Model, "Products"), %{role: :clerk}) == []
   end
 
   test "the slices a page can show" do
@@ -89,6 +99,23 @@ defmodule Datumo.LiveTest do
       {:noreply, socket} = page.handle_params(%{}, "http://shop.test/stock?sku=T1", socket)
 
       assert %{caller: @clerk, here: "/stock?sku=T1"} = socket.assigns.datumo
+    end
+
+    test "a view's page: its columns leave the ids out, its rows' actions still use them" do
+      datumo =
+        Datumo.Live.Page.view_spec(Model, "Products")
+        |> Map.merge(%{model: Model, title: "Products", here: "/products"})
+
+      assert Enum.map(datumo.columns, & &1.name) == [:name, :in_stock]
+      assert :product_id in Enum.map(datumo.view_fields, & &1.name)
+
+      assert [%{title: "Place order", fields: [:product_id], return_to: "/products"}] =
+               Datumo.Live.Page.actions(datumo, socket())
+    end
+
+    test "a state change's page: its fields are the form's" do
+      {:ok, socket} = Datumo.LiveTest.Pages.PlaceOrder.mount(%{}, %{}, socket())
+      assert :product_id in Enum.map(socket.assigns.datumo.fields, & &1.name)
     end
 
     test "a home: who is calling, and who it's for" do
@@ -143,10 +170,10 @@ defmodule Datumo.LiveTest do
     end
 
     test "an action leads to its page wherever the router put it, the row filling its route" do
-      columns = [%{name: :product_id, label: "Product"}]
+      fields = [%{name: :product_id, label: "Product"}]
       pages = Live.pages(Datumo.LiveTest.AreaRouter, Model)
 
-      assert [action] = Live.actions(Model, "Products", columns, %{role: :clerk}, pages)
+      assert [action] = Live.actions(Model, "Products", fields, %{role: :clerk}, pages)
       assert action.path == "/admin/products/:product_id/order"
       assert Live.link(action, %{product_id: "p 1"}) == "/admin/products/p%201/order"
 
@@ -155,8 +182,8 @@ defmodule Datumo.LiveTest do
     end
 
     test "without a page in the router, an action keeps the slice's default path" do
-      columns = [%{name: :product_id, label: "Product"}]
-      assert [action] = Live.actions(Model, "Products", columns, %{role: :clerk}, %{})
+      fields = [%{name: :product_id, label: "Product"}]
+      assert [action] = Live.actions(Model, "Products", fields, %{role: :clerk}, %{})
       assert action.path == "/place-order"
     end
 

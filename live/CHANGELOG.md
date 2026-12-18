@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.12 (2026-12-18)
+
+  * A view's table and card don't show its ids. `@datumo.columns` are the
+    fields a person reads (`Datumo.Live.columns/3`): every field of the
+    view's shape but `id` and `*_id`, which name things for the system.
+    Rows still carry them, and a row's actions still use them: the new
+    `@datumo.view_fields` (`Datumo.Live.view_fields/3`) are all the view's
+    fields, and `Datumo.Live.actions/5` takes those. Before, an id had to be
+    a column for its row's actions to appear, so tables showed raw ids.
+    A view whose rows need a reference a person can read says one in its
+    shape (a name, a code). An app's own template that passed
+    `@datumo.columns` to `actions/5` passes `@datumo.view_fields` instead.
+
 ## 0.1.11 (2026-12-17)
 
   * A page's and a home's `@datumo` say who is calling (`:caller`, the
