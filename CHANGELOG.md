@@ -1111,7 +1111,7 @@ Docs and package metadata only; nothing in your app changes.
   error shows until it's fixed. `/model.json` and `/verify.json` for tools.
 - `Datumo.Model.Diagram.html/2` takes `verification:` (a `Datumo.Verify`
   report) and `head:`; a link to a slice's card opens its chapter.
-- `Datumo.Model.Test.check/2`: one scenario's outcome without raising.
+- `Datumo.Model.Test.check` (arity 2 then; it takes the model first since 0.7.74): one scenario's outcome without raising.
 
 ## 0.7.18 (2026-12-08)
 
