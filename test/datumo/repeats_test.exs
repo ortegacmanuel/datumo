@@ -135,6 +135,28 @@ defmodule Datumo.RepeatsTest do
     assert message =~ ~s(Focus / The old one: it repeats a retired slice)
   end
 
+  test "a retired chapter (only tombstones) has no repeats" do
+    message =
+      problems(
+        @lending <>
+          """
+          chapter "Gone" do
+            state_view "Old" do
+              status :retired
+            end
+
+            repeats "Loans", as: "Loans after the old way"
+          end
+          chapter "Focus" do
+            repeats "Lend", as: "Lend from an action"
+          end
+          """
+      )
+
+    assert message =~ "Gone / Loans after the old way: a retired chapter (only tombstones)"
+    refute message =~ "Lend from an action"
+  end
+
   test "a repeat of a repeat names the original" do
     message =
       problems(

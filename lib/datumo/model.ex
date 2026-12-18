@@ -2558,9 +2558,18 @@ defmodule Datumo.Model do
       Enum.uniq(titles -- Enum.uniq(titles)) |> Enum.filter(&MapSet.member?(repeated, &1)),
       &"step #{inspect(&1)} is declared twice (a repeat's title is a step's title: unique)"
     ) ++
-      for {chapter, r} <- repeats(model),
-          problem <- repeat_problem(r.repeats, live, retired, repeated),
-          do: "#{chapter} / #{r.name}: #{problem}"
+      for(
+        {chapter, r} <- repeats(model),
+        problem <- repeat_problem(r.repeats, live, retired, repeated),
+        do: "#{chapter} / #{r.name}: #{problem}"
+      ) ++
+      for %Chapter{name: name, slices: slices} <- model.chapters,
+          Enum.any?(slices, &(&1.status == :retired)),
+          not Enum.any?(slices, &(&1.type != :repeat and &1.status != :retired)),
+          %Slice{type: :repeat} = r <- slices,
+          do:
+            "#{name} / #{r.name}: a retired chapter (only tombstones) tells no story " <>
+              "to repeat a step in; drop the repeat"
   end
 
   defp repeat_problem(original, live, retired, repeated) do

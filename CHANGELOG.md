@@ -9,7 +9,9 @@
     keeps its code, access, scenarios and transports, so there's one MCP
     tool, one HTTP action and one page per slice, never per repeat. The
     model checks that a repeat names a live slice (not a retired one, not
-    another repeat) under a title no other step has.
+    another repeat) under a title no other step has, and not in a retired
+    chapter (one of only tombstones): that chapter records what was taken
+    out, with no story left to repeat a step in.
   * `Datumo.Model.steps/1` lists the timeline: slices, tombstones and
     repeats, in order. `repeats/1` lists the repeats. `slices/1` and
     `all_slices/1` leave repeats out, so nothing that runs or checks code
