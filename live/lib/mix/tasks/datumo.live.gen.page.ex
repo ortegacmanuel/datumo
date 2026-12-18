@@ -32,6 +32,16 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   (`scope "/admin", AppWeb`), and the page's module to that scope's alias.
   `--path` is the route, `/withdraw-member` when omitted. The page's links
   find it there: `Datumo.Live.pages/2` reads the router.
+
+  ## An actor's area
+
+  Without `--in`, a page goes in its actor's area when the app has one: the
+  `live_session` named after the slice's `access` (`live_session :admin`
+  for a slice with `access :admin`), whatever scope wraps it (`scope
+  "/admin"`), at the end of its block as with `--in`. An area is an actor's
+  part of the app: its home at the scope's root, its pages under it, and
+  its own checks on the way in. The router says which actors have one;
+  pages of the others go in the installer's block.
   """
   use Mix.Task
 
@@ -46,15 +56,6 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
 
     info = App.info()
     router = File.read!(info.router)
-
-    # A page placed in one of the app's own live_sessions (`--in`) doesn't
-    # need the block the installer adds.
-    unless opts[:in] || router =~ Templates.router_marker(),
-      do:
-        Mix.raise(
-          "the router has no datumo_live block: run mix datumo.live.install first, " <>
-            "or place the page in one of your live_sessions with --in"
-        )
 
     served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
 
@@ -85,7 +86,7 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
         Templates.page(info.web, module, info.model, title, slice.type)
       )
 
-      route(info, title, module, opts)
+      route(info, router, slice, module, opts)
     end
 
     App.format_touched()
@@ -111,13 +112,23 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
     add_route(info, "/", module)
   end
 
-  defp route(info, title, module, opts) do
-    path = opts[:path] || Datumo.Live.path(title)
+  defp route(info, router, slice, module, opts) do
+    path = opts[:path] || Datumo.Live.path(slice.name)
 
-    case opts[:in] do
+    case opts[:in] || area(router, slice.access) do
       nil -> add_route(info, path, module)
       session -> add_route_in(info, session, path, module)
     end
+  end
+
+  @doc false
+  # The area of the actor `access` names: the router's `live_session`
+  # named after it (`live_session :exportador`), as a session name, or nil.
+  def area(_router, nil), do: nil
+
+  def area(router, access) do
+    name = to_string(access)
+    if router =~ ~r/^\s*live_session\s+:#{Regex.escape(name)}\b/mu, do: name
   end
 
   defp add_route_in(info, session, path, module),
@@ -184,6 +195,15 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   end
 
   defp add_route(info, path, module) do
+    # A page in no area goes in the block the installer adds.
+    unless File.read!(info.router) =~ Templates.router_marker(),
+      do:
+        Mix.raise(
+          "the router has no datumo_live block: run mix datumo.live.install first, " <>
+            "or give the page's actor an area (a `live_session` named after it), " <>
+            "or place it in one of your live_sessions with --in"
+        )
+
     relative = String.replace_prefix(module, info.web <> ".", "")
     line = ~s(live "#{path}", #{relative})
 

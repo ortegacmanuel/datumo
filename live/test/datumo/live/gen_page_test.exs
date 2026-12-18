@@ -38,6 +38,14 @@ defmodule Datumo.Live.GenPageTest do
              router
   end
 
+  test "an actor's area: the live_session named after the slice's access" do
+    assert Page.area(@router, :admin) == "admin"
+    assert Page.area(@router, :clerk) == nil
+    assert Page.area(@router, nil) == nil
+    # Its name whole: :admin isn't :administrator's area.
+    assert Page.area(@router, :adm) == nil
+  end
+
   test "under a scope without an alias, the module goes whole" do
     router = Page.insert_in(@router, "open", "/y", "ShopWeb.Pages.Y")
     assert router =~ ~s(live "/y", ShopWeb.Pages.Y\n    end)

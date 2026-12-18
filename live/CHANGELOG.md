@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.13 (2026-12-18)
+
+  * An actor's area: `mix datumo.live.gen.page "Title"` puts the page in
+    the `live_session` named after the slice's `access` when the router has
+    one (`live_session :admin`, under `scope "/admin"`), as `--in admin`
+    would; otherwise in the installer's block, as before. An app with a
+    part per actor (an exporter's panel, an admin area, each with its own
+    checks) gets its pages placed with no flag, and the router stays the
+    one place that says which actors have an area.
+
 ## 0.1.12 (2026-12-18)
 
   * A view's table and card don't show its ids. `@datumo.columns` are the
