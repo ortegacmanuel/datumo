@@ -23,19 +23,21 @@ defmodule Datumo.Verify do
 
   alias Datumo.Model
 
-  defstruct model: nil, scenarios: %{}, rules: nil
+  defstruct model: nil, scenarios: %{}, rules: nil, warnings: nil
 
   @type outcome :: :pass | {:fail, String.t()}
 
   @type t :: %__MODULE__{
           model: Model.t(),
           scenarios: %{String.t() => [{String.t(), outcome()}]},
-          rules: nil | [{atom(), String.t(), [String.t()]}]
+          rules: nil | [{atom(), String.t(), [String.t()]}],
+          warnings: nil | [{atom(), String.t(), [String.t()]}]
         }
 
   @doc """
   Verifies the model's code. `rules:` a `Datumo.Rules` configuration to run
-  the architecture rules with (left out, they don't run).
+  the architecture rules with (left out, they don't run). A warning rule's
+  breaches go to `warnings`, apart from `rules`: they fail nothing.
   """
   def run(%Model{} = model, opts \\ []) do
     :ok = Datumo.Pack.register(model)
@@ -58,19 +60,23 @@ defmodule Datumo.Verify do
         {slice.name, outcomes}
       end
 
-    rules =
+    {rules, warnings} =
       case Keyword.get(opts, :rules) do
         nil ->
-          nil
+          {nil, nil}
 
         config ->
-          for rule <- Datumo.Rules.enabled(config),
-              do:
-                {rule.name(), rule.description(),
-                 safely(fn -> Datumo.Rules.run(rule, config) end)}
+          ran =
+            for rule <- Datumo.Rules.enabled(config),
+                do:
+                  {Datumo.Rules.severity(rule),
+                   {rule.name(), rule.description(),
+                    safely(fn -> Datumo.Rules.run(rule, config) end)}}
+
+          {for({:error, r} <- ran, do: r), for({:warning, r} <- ran, do: r)}
       end
 
-    %__MODULE__{model: model, scenarios: scenarios, rules: rules}
+    %__MODULE__{model: model, scenarios: scenarios, rules: rules, warnings: warnings}
   end
 
   defp safely(fun) do
@@ -95,7 +101,7 @@ defmodule Datumo.Verify do
     |> then(&(&1 && elem(&1, 1)))
   end
 
-  @doc "Counts: scenarios passed and failed, slices without scenarios, rule breaches."
+  @doc "Counts: scenarios passed and failed, slices without scenarios, rule breaches and warnings."
   def summary(%__MODULE__{} = report) do
     outcomes = report.scenarios |> Map.values() |> List.flatten()
 
@@ -107,6 +113,11 @@ defmodule Datumo.Verify do
       breaches:
         if(report.rules,
           do: report.rules |> Enum.map(&length(elem(&1, 2))) |> Enum.sum(),
+          else: 0
+        ),
+      warnings:
+        if(report.warnings,
+          do: report.warnings |> Enum.map(&length(elem(&1, 2))) |> Enum.sum(),
           else: 0
         )
     }
@@ -181,6 +192,11 @@ defmodule Datumo.Verify do
       "rules" =>
         report.rules &&
           for {name, description, messages} <- report.rules do
+            %{"rule" => to_string(name), "description" => description, "breaches" => messages}
+          end,
+      "warnings" =>
+        report.warnings &&
+          for {name, description, messages} <- report.warnings do
             %{"rule" => to_string(name), "description" => description, "breaches" => messages}
           end
     }

@@ -47,13 +47,18 @@ defmodule Mix.Tasks.Datumo.Verify do
       Mix.shell().error("✗ rule #{inspect(name)}: #{message}")
     end
 
+    for {name, _description, messages} <- report.warnings || [], message <- messages do
+      Mix.shell().info([:yellow, "! rule #{inspect(name)} (warning): ", :reset, message])
+    end
+
     print_lifecycle(Datumo.Verify.lifecycle(report))
 
     s = Datumo.Verify.summary(report)
 
     Mix.shell().info(
       "#{s.slices} slice(s): #{s.passed} scenario(s) pass, #{s.failed} fail; " <>
-        "#{s.without_scenarios} slice(s) without scenarios; #{s.breaches} rule breach(es)"
+        "#{s.without_scenarios} slice(s) without scenarios; #{s.breaches} rule breach(es); " <>
+        "#{s.warnings} warning(s)"
     )
   end
 

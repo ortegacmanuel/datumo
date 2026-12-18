@@ -34,6 +34,13 @@ defmodule Datumo.Rules do
   | `:slice_titles` | `Datumo.Rules.SliceTitles` — every slice title the app's code calls (`Model.execute("…")`) is a live slice of the right kind |
   | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
   | `:actors` | `Datumo.Rules.Actors` — every slice's `access` is a declared actor, and every actor some slice's, once the model declares actors |
+  | `:loop` | `Datumo.Rules.Loop` — every state change a person calls has a view they may read showing its result (a warning) |
+
+  ## Warnings
+
+  A rule whose `severity/0` is `:warning` prints its breaches and fails
+  nothing: not the rules test, not `mix datumo.verify`. A new rule starts
+  this way while apps catch up, and becomes an error in a later release.
 
   ## Options
 
@@ -77,7 +84,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.FrozenEvents,
     Datumo.Rules.SliceTitles,
     Datumo.Rules.RefusalMessages,
-    Datumo.Rules.Actors
+    Datumo.Rules.Actors,
+    Datumo.Rules.Loop
   ]
 
   # A rule no app can set aside: a deployed event never changes.
@@ -91,6 +99,9 @@ defmodule Datumo.Rules do
   @callback description() :: String.t()
   @doc "Every breach, each with the subject a `:pending` entry would name."
   @callback check(t()) :: [offence()]
+  @doc "`:error` (the default: a breach fails) or `:warning` (a breach is printed)."
+  @callback severity() :: :error | :warning
+  @optional_callbacks severity: 0
 
   defstruct [
     :app,
@@ -141,6 +152,12 @@ defmodule Datumo.Rules do
 
     config = struct!(__MODULE__, opts)
     %{config | namespace: config.namespace || app |> to_string() |> Macro.camelize()}
+  end
+
+  @doc "A rule's severity: its `severity/0`, `:error` when it has none."
+  def severity(rule) do
+    Code.ensure_loaded!(rule)
+    if function_exported?(rule, :severity, 0), do: rule.severity(), else: :error
   end
 
   @doc "The rules `config` doesn't switch off."

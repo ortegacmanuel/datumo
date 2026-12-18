@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.73 (2026-12-18)
+
+  * The loop, read off the model: `Datumo.Loop.outcomes/2` gives the views
+    that show what a state change did (they read an event it produces,
+    directly or through the automations it sets going), and
+    `Datumo.Loop.blind/1` the state changes a person may call whose result
+    no view they may read shows. Nothing new in `model.ex`.
+  * A new rule, `:loop`, reports those blind actions. It is a **warning**:
+    rules can now say `severity/0` (`:error` by default, or `:warning`); a
+    warning rule's breaches are printed by the rules test and
+    `mix datumo.verify` and fail neither. `Datumo.Verify` keeps them in
+    `warnings`, apart from `rules`, and counts them in `summary/1`; the
+    JSON report has `"warnings"`. Pending entries work as for any rule.
+
 ## 0.7.72 (2026-12-18)
 
   * A view's shape (`returns: :list, fields: …`) fits a list that mixes

@@ -23,7 +23,8 @@ defmodule Datumo.VerifyTest do
              passed: 1,
              failed: 1,
              without_scenarios: 1,
-             breaches: 0
+             breaches: 0,
+             warnings: 0
            }
   end
 

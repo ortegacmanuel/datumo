@@ -141,6 +141,24 @@ back to the app's own records, nothing more. The business facts are the
 app's events: the pack can't check or version what's inside a map it only
 carries.
 
+## Act, then see what changed
+
+Using a Datumo app is reading a choose-your-own-adventure book: you see the
+state of the world, you choose, and you land on a page where the world has
+changed. That loop is the framework's job, not each page's, and it needs
+nothing new in the model: a state change says what it `produces`, a view
+what it `reads`, each slice its `access`. So Datumo knows which views show
+what an action did (`Datumo.Loop`), following the automations it sets
+going.
+
+  * `mix datumo.verify` and the rules test warn on a **blind action**: one a
+    person may call whose result no view they may read shows (the `:loop`
+    rule).
+  * datumo_live lands a page there after success: back where the person came
+    from when that page shows the change, else the first page that does,
+    never the form again. A page can say where instead (`landing/2`), as a
+    place in the model, and `mix datumo.live.check` checks it.
+
 ## Generators write; you write the leaves
 
 Everything that follows from the model is generated: the model's entry, the

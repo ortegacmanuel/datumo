@@ -1,6 +1,7 @@
 defmodule Datumo.Rules.Test do
   @moduledoc """
-  The app's one rules test: one ExUnit test per rule that isn't `:off`.
+  The app's one rules test: one ExUnit test per rule that isn't `:off`. A
+  warning rule's test passes and prints its breaches.
 
       defmodule MyApp.RulesTest do
         use Datumo.Rules.Test, app: :my_app
@@ -21,7 +22,23 @@ defmodule Datumo.Rules.Test do
         @datumo_rule rule
         test "#{rule.name()}: #{rule.description()}" do
           offences = Datumo.Rules.run(@datumo_rule, @datumo_rules)
-          assert offences == [], Enum.join(offences, "\n")
+
+          case Datumo.Rules.severity(@datumo_rule) do
+            :warning ->
+              for offence <- offences,
+                  do:
+                    IO.puts(
+                      IO.ANSI.format([
+                        :yellow,
+                        "warning (#{@datumo_rule.name()}): ",
+                        :reset,
+                        offence
+                      ])
+                    )
+
+            :error ->
+              assert offences == [], Enum.join(offences, "\n")
+          end
         end
       end
     end
