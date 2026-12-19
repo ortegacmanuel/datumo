@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.17 (2026-12-19)
+
+Needs Datumo 0.7.74.
+
+  * **A page that composes a view is where that view lands.** A LiveView
+    that lists views in `__datumo_live_slices__/0` (it shows them inside
+    its own page) now counts as their page for the landing after a state
+    change, and for the check's loop warnings: `Datumo.Live.places/2`, the
+    router's pages and those composed views, a view's own page first. A
+    controller's slices don't count (a print sheet or a file isn't a place
+    to land), and the navigation and row actions keep to `pages/2`.
+
 ## 0.1.16 (2026-12-18)
 
 Needs Datumo 0.7.74.

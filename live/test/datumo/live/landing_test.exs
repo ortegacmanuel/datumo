@@ -10,7 +10,7 @@ defmodule Datumo.LiveLandingTest do
 
   defp ctx(actor, opts) do
     datumo = %{model: Model, title: "Place order", return_to: opts[:return_to]}
-    pages = Datumo.Live.pages(opts[:router] || Router, Model)
+    pages = Datumo.Live.places(opts[:router] || Router, Model)
     Landing.context(datumo, actor, @events, %{"quantity" => "2"}, pages)
   end
 
@@ -65,6 +65,53 @@ defmodule Datumo.LiveLandingTest do
              landing(@clerk, router: NoOutcomeRouter, return_to: "/place-order?from=x")
 
     assert {:home, "/"} = landing(@clerk, router: NoOutcomeRouter)
+  end
+
+  defmodule Desk do
+    # A page of the app's own that composes Products and says so.
+    use Phoenix.LiveView
+
+    def __datumo_live_slices__, do: %{model: Datumo.LiveTest.Model, slices: ["Products"]}
+    def render(assigns), do: ~H""
+  end
+
+  defmodule DeskController do
+    use Phoenix.Controller, formats: [:html]
+    def __datumo_live_slices__, do: %{model: Datumo.LiveTest.Model, slices: ["Stock"]}
+  end
+
+  defmodule DeskRouter do
+    use Phoenix.Router
+    import Phoenix.LiveView.Router
+
+    scope "/" do
+      live("/", Datumo.LiveTest.Pages.Home)
+      live("/place-order", Datumo.LiveTest.Pages.PlaceOrder)
+      live("/desk/:product_id", Datumo.LiveLandingTest.Desk)
+      get("/stock-sheet", Datumo.LiveLandingTest.DeskController, :show)
+    end
+  end
+
+  test "a page that composes a view and lists it is where that view lands" do
+    assert {{:view, "Products", _}, "/desk/p1"} = landing(@clerk, router: DeskRouter)
+  end
+
+  test "a controller's slices aren't a place to land; a view's own page comes first" do
+    places = Datumo.Live.places(DeskRouter, Model)
+    refute Map.has_key?(places, "Stock")
+    refute Map.has_key?(Datumo.Live.pages(DeskRouter, Model), "Products")
+
+    defmodule BothRouter do
+      use Phoenix.Router
+      import Phoenix.LiveView.Router
+
+      scope "/" do
+        live("/desk/:product_id", Datumo.LiveLandingTest.Desk)
+        live("/products", Datumo.LiveTest.Pages.Products)
+      end
+    end
+
+    assert Datumo.Live.places(BothRouter, Model)["Products"] == "/products"
   end
 
   test "routes fill by name from the events and the command; a missing value, no route" do

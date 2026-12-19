@@ -335,7 +335,7 @@ defmodule Datumo.Live.Page do
       socket.assigns[:actor],
       events,
       datumo[:submitted],
-      Live.pages(socket.router, datumo.model)
+      Live.places(socket.router, datumo.model)
     )
   end
 

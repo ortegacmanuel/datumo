@@ -55,12 +55,14 @@ defmodule Datumo.Live.Check do
   """
   def loop_warnings(model, router, pages) do
     paths = Live.pages(router, model)
+    # Landing goes to the views' places: their pages and the pages composing them.
+    places = Live.places(router, model)
     m = model.__datumo_model__()
 
     landing =
       for {title, page} <- pages,
           {_, %{type: :state_change}} <- [Live.slice!(model, title)],
-          warning <- landing_warning(model, m, router, paths, title, page),
+          warning <- landing_warning(model, m, router, places, title, page),
           do: warning
 
     rows =

@@ -18,7 +18,9 @@ defmodule Datumo.Live.Landing do
     1. `return_to`, when its page shows one of the action's outcome views
        (the home counts when one of its views does);
     2. the first outcome view's page the actor may read, with its route
-       filled: the slice's own chapter first, then the model's order;
+       filled: the slice's own chapter first, then the model's order (a
+       page that composes the view and lists it in
+       `__datumo_live_slices__/0` counts as its page);
     3. the first one the model says the action's caller can come to read
        (`Datumo.Loop.visible?/2`): an action can give the caller a role, as
        accepting an invitation does, and the page it lands on mounts with
@@ -33,7 +35,8 @@ defmodule Datumo.Live.Landing do
   @doc """
   What a landing works from: the page's `@datumo` (`:model`, `:title`,
   `:return_to`), the actor, the events, the command's params and the
-  router's pages (`Datumo.Live.pages/2`).
+  router's places (`Datumo.Live.places/2`: its pages, and the views a
+  page composes).
   """
   def context(datumo, actor, events, params, pages) do
     %{

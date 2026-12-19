@@ -388,6 +388,28 @@ defmodule Datumo.Live do
   end
 
   @doc """
+  Where the router shows each of the model's views, for landing: `pages/2`,
+  and the views a page composes and lists in `__datumo_live_slices__/0` (a
+  LiveView, not a controller: a print sheet or a file isn't a place to land).
+  A view's own page comes first.
+
+  The navigation and the row actions keep to `pages/2`: a composed view
+  isn't an entry of its own.
+  """
+  def places(router, model) do
+    composed =
+      for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
+            Phoenix.Router.routes(router),
+          Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live_slices__, 0),
+          %{model: ^model, slices: titles} <- [mod.__datumo_live_slices__()],
+          title <- titles,
+          into: %{},
+          do: {title, route.path}
+
+    Map.merge(composed, pages(router, model))
+  end
+
+  @doc """
   The navigation for `actor`: its home (one per actor it is, when it's
   several), then the model's chapters in order, each with the
   pages the router has for its slices that the actor may call. A page is a
