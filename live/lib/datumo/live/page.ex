@@ -36,6 +36,35 @@ defmodule Datumo.Live.Page do
     * It watches the view (`Model.watch/2`) and reads it again when the
       events it reads are appended; no timers.
 
+  ## A file
+
+  A state change whose command carries a file it was given (a path, a
+  fingerprint) declares the upload with the page:
+
+      use Datumo.Live.Page, model: Namu.Model, slice: "Upload a document",
+        uploads: [file: [accept: ~w(.pdf .jpg .png), max_file_size: 20_000_000,
+                         fills: [:file, :fingerprint]]]
+
+  Each upload is `Phoenix.LiveView.allow_upload/3` (one file; its options
+  but `:fills`), set up on mount; the page draws it (`@uploads.file`, a
+  `<.live_file_input>`, and a button that sends `"cancel-upload"` with
+  `upload` and `ref` to drop the chosen file). `:fills` are the command's
+  fields the file gives (by default the upload's name):
+
+    * `"validate"`: a chosen file counts as given, so those fields don't
+      say they're missing; what's wrong with the file itself (too large,
+      not accepted) is in `@datumo.upload_errors[name]`, in the model's
+      words (`message :too_large`, `:not_accepted`, `:too_many_files`)
+      else Datumo's.
+    * `"submit"`: when the rest of the form is right (else its errors,
+      the file still chosen), the file goes to the page's
+      `store(name, file, socket)` first (`file`: `%{path:, client_name:, client_type:}`, a temporary
+      path), which keeps the bytes where the app keeps files and returns
+      `{:ok, %{field => value}}`, the command's fields, or `{:error,
+      reason}`, a refusal. No file: the fields are empty and say so.
+
+  `store/3` is a leaf like the others: write it in the page.
+
   ## What a page may override
 
     * `landing(events, socket)`: where to go after a state change went
@@ -47,6 +76,7 @@ defmodule Datumo.Live.Page do
       through (the flash, then `landing/2`). Prefer `landing/2`: an
       `after_success/2` of the page's own can't be checked.
     * `actions(datumo, socket)`: a view's actions (`[]` for none).
+    * `store(name, file, socket)`: an upload's file, kept (see «A file»).
 
   They are leaves: write them in the page. `@datumo` also has `:model`,
   `:title`, `:label`, `:kind`, `:chapter`, `:nav` (`Datumo.Live.nav/3`),
@@ -60,13 +90,16 @@ defmodule Datumo.Live.Page do
   defmacro __using__(opts) do
     model = Keyword.fetch!(opts, :model)
     title = Keyword.fetch!(opts, :slice)
+    uploads = Keyword.get(opts, :uploads, [])
 
-    quote bind_quoted: [model: model, title: title] do
+    quote bind_quoted: [model: model, title: title, uploads: uploads] do
       @datumo_live_model model
       @datumo_live_slice title
+      @datumo_live_uploads uploads
 
       @doc false
-      def __datumo_live__, do: %{model: @datumo_live_model, slice: @datumo_live_slice}
+      def __datumo_live__,
+        do: %{model: @datumo_live_model, slice: @datumo_live_slice, uploads: @datumo_live_uploads}
 
       @impl true
       def mount(params, session, socket),
@@ -94,19 +127,37 @@ defmodule Datumo.Live.Page do
       @doc false
       def actions(datumo, socket), do: Datumo.Live.Page.actions(datumo, socket)
 
+      @doc false
+      def store(name, _file, _socket),
+        do:
+          raise(
+            ArgumentError,
+            "#{inspect(__MODULE__)} declares the upload #{inspect(name)} but has no store/3"
+          )
+
       defoverridable mount: 3,
                      handle_params: 3,
                      handle_event: 3,
                      handle_info: 2,
                      landing: 2,
                      after_success: 2,
-                     actions: 2
+                     actions: 2,
+                     store: 3
     end
   end
 
   import Phoenix.Component, only: [assign: 3, to_form: 2]
 
+  require Logger
+
   alias Datumo.Live
+
+  @upload_words [
+    too_large: "The file is too large.",
+    not_accepted: "That kind of file isn't accepted here.",
+    too_many_files: "Choose one file.",
+    external_client_failure: "The file couldn't be read. Try another one."
+  ]
 
   @doc false
   def mount(page, _params, _session, socket) do
@@ -129,12 +180,16 @@ defmodule Datumo.Live.Page do
       errors: %{}
     }
 
+    uploads = Map.get(page.__datumo_live__(), :uploads, [])
+
     datumo =
       case slice.type do
         :state_change ->
           Map.merge(datumo, %{
             fields: Live.fields(model, title),
-            submit: submit_label(model, title, datumo.label)
+            submit: submit_label(model, title, datumo.label),
+            uploads: Map.new(uploads, fn {name, opts} -> {name, fills(name, opts)} end),
+            upload_errors: %{}
           })
 
         :state_view ->
@@ -142,6 +197,11 @@ defmodule Datumo.Live.Page do
       end
 
     socket = assign(socket, :datumo, datumo)
+
+    socket =
+      if slice.type == :state_change,
+        do: Enum.reduce(uploads, socket, &allow_upload/2),
+        else: socket
 
     socket =
       if slice.type == :state_view and datumo.allowed? and Phoenix.LiveView.connected?(socket) do
@@ -279,11 +339,41 @@ defmodule Datumo.Live.Page do
   @doc false
   def handle_event(_page, "validate", %{"command" => params}, socket) do
     %{model: model, title: title} = socket.assigns.datumo
-    {:ok, changeset} = model.validate(title, params)
-    {:noreply, form(socket, changeset)}
+    {:ok, changeset} = model.validate(title, chosen(params, socket))
+    {:noreply, socket |> form(changeset) |> upload_errors()}
   end
 
+  # With a file: the fields first, so a form that isn't right yet keeps the
+  # file chosen and nothing is kept; then the file, then the command.
   def handle_event(page, "submit", %{"command" => params}, socket) do
+    %{model: model, title: title} = datumo = socket.assigns.datumo
+
+    with true <- (datumo[:uploads] || %{}) != %{},
+         {:ok, %{valid?: false} = changeset} <- model.validate(title, chosen(params, socket)) do
+      {:noreply, socket |> form(%{changeset | action: :validate}) |> upload_errors()}
+    else
+      _ ->
+        case store(page, socket) do
+          {:ok, given} -> execute(page, Map.merge(params, given), socket)
+          {:error, reason} -> {:noreply, refuse(socket, params, reason)}
+        end
+    end
+  end
+
+  def handle_event(_page, "cancel-upload", %{"upload" => name, "ref" => ref}, socket) do
+    case Enum.find(Map.keys(socket.assigns.datumo[:uploads] || %{}), &(to_string(&1) == name)) do
+      nil ->
+        {:noreply, socket}
+
+      upload ->
+        {:noreply, socket |> Phoenix.LiveView.cancel_upload(upload, ref) |> upload_errors()}
+    end
+  end
+
+  def handle_event(_page, event, _params, _socket),
+    do: raise(ArgumentError, "a Datumo.Live.Page has no event #{inspect(event)}")
+
+  defp execute(page, params, socket) do
     %{model: model, title: title} = datumo = socket.assigns.datumo
 
     case model.execute(title, params, socket.assigns[:actor]) do
@@ -295,17 +385,113 @@ defmodule Datumo.Live.Page do
         {:noreply, form(socket, %{changeset | action: :validate})}
 
       {:error, reason} ->
-        {:ok, changeset} = model.validate(title, params)
-
-        {:noreply,
-         socket
-         |> form(%{changeset | action: nil})
-         |> assign(:datumo, refused(socket.assigns.datumo, reason))}
+        {:noreply, refuse(socket, params, reason)}
     end
   end
 
-  def handle_event(_page, event, _params, _socket),
-    do: raise(ArgumentError, "a Datumo.Live.Page has no event #{inspect(event)}")
+  defp refuse(socket, params, reason) do
+    %{model: model, title: title} = socket.assigns.datumo
+    {:ok, changeset} = model.validate(title, params)
+
+    socket
+    |> form(%{changeset | action: nil})
+    |> assign(:datumo, refused(socket.assigns.datumo, reason))
+  end
+
+  ## Uploads
+
+  defp fills(name, opts), do: Keyword.get(opts, :fills, [name])
+
+  defp allow_upload({name, opts}, socket) do
+    opts = opts |> Keyword.drop([:fills]) |> Keyword.put(:max_entries, 1)
+    Phoenix.LiveView.allow_upload(socket, name, opts)
+  end
+
+  # While choosing: a file chosen gives its fields (so they don't say
+  # they're missing); the command gets their real values on submit.
+  defp chosen(params, socket) do
+    uploads = socket.assigns.datumo[:uploads] || %{}
+
+    Enum.reduce(uploads, params, fn {name, fills}, params ->
+      if Enum.any?(entries(socket, name), & &1.valid?),
+        do: Map.merge(params, Map.new(fills, &{to_string(&1), "chosen"})),
+        else: params
+    end)
+  end
+
+  defp entries(socket, name) do
+    case socket.assigns[:uploads] do
+      %{^name => conf} -> conf.entries
+      _ -> []
+    end
+  end
+
+  defp upload_errors(socket) do
+    %{model: model, title: title} = datumo = socket.assigns.datumo
+
+    errors =
+      for {name, _} <- datumo[:uploads] || %{},
+          conf = socket.assigns[:uploads][name],
+          conf != nil,
+          into: %{} do
+        reasons =
+          Phoenix.Component.upload_errors(conf) ++
+            Enum.flat_map(conf.entries, &Phoenix.Component.upload_errors(conf, &1))
+
+        {name, reasons |> Enum.uniq() |> Enum.map(&upload_word(model, title, &1))}
+      end
+
+    assign(socket, :datumo, Map.put(datumo, :upload_errors, errors))
+  end
+
+  @doc false
+  def upload_word(model, title, reason) do
+    if Datumo.Vocabulary.message?(model, title, reason),
+      do: Live.message(model, title, reason),
+      else: @upload_words[reason] || Live.message(model, title, reason)
+  end
+
+  # Each upload's file kept by the page's store/3: its fields, or a refusal.
+  # No file: its fields empty, so the command says they're missing.
+  defp store(page, socket) do
+    uploads = socket.assigns.datumo[:uploads] || %{}
+
+    Enum.reduce_while(uploads, {:ok, %{}}, fn {name, fills}, {:ok, acc} ->
+      case store_one(page, socket, name, fills) do
+        {:ok, given} -> {:cont, {:ok, Map.merge(acc, given)}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp store_one(page, socket, name, fills) do
+    case Phoenix.LiveView.uploaded_entries(socket, name) do
+      {[entry | _], _} ->
+        result =
+          Phoenix.LiveView.consume_uploaded_entry(socket, entry, fn %{path: path} ->
+            file = %{path: path, client_name: entry.client_name, client_type: entry.client_type}
+            {:ok, page.store(name, file, socket)}
+          end)
+
+        case result do
+          {:ok, given} when is_map(given) ->
+            {:ok, Map.new(given, fn {k, v} -> {to_string(k), v} end)}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      _ ->
+        {:ok, Map.new(fills, &{to_string(&1), ""})}
+    end
+  rescue
+    error ->
+      Logger.error(
+        "#{inspect(page)} couldn't keep the file #{inspect(name)}: " <> Exception.message(error)
+      )
+
+      {:error, :store_unavailable}
+  end
 
   @doc false
   def handle_info(page, {:datumo_view_changed, _view}, socket),

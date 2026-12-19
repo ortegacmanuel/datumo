@@ -29,7 +29,19 @@ defmodule Datumo.LiveCheckTest do
     assert [warning] = Check.field_warnings(Model, [{"Add product", CheckPages.HandForm}])
     assert warning =~ "has an input colour the command doesn't have"
 
+    # A file asks for the fields it fills.
+    assert Check.field_warnings(Model, [{"Add product", CheckPages.UploadForm}]) == []
+
     # Generated pages go over the model's fields: nothing to hold them to.
     assert Check.field_warnings(Model, [{"Place order", Pages.PlaceOrder}]) == []
+  end
+
+  test "an upload: what's wrong with the file, in the model's words else Datumo's" do
+    assert Datumo.Live.Page.upload_word(Model, "Add product", :too_large) ==
+             "The file is too large."
+
+    assert CheckPages.UploadForm.__datumo_live__().uploads == [
+             picture: [accept: ~w(.png), fills: [:name]]
+           ]
   end
 end

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.18 (2026-12-19)
+
+Needs Datumo 0.7.74.
+
+  * **A page can take a file.** `use Datumo.Live.Page, …, uploads: [name:
+    [accept: …, max_file_size: …, fills: [:field, …]]]`: the upload is set
+    up on mount (one file), a chosen file counts as given for the fields it
+    fills, what's wrong with it is in `@datumo.upload_errors[name]` in the
+    model's words (`message :too_large`, `:not_accepted`, …) else
+    Datumo's, `"cancel-upload"` drops it, and on submit, once the rest of
+    the form is right, the page's new leaf `store(name, file, socket)`
+    keeps it and gives the command its fields (`{:ok, %{…}}`) or refuses
+    (`{:error, reason}`). A form that isn't right yet keeps the file chosen
+    and keeps nothing.
+  * `mix datumo.live.check` counts an upload's `fills:` as fields the page
+    asks for.
+
 ## 0.1.17 (2026-12-19)
 
 Needs Datumo 0.7.74.

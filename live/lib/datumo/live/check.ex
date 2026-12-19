@@ -176,7 +176,13 @@ defmodule Datumo.Live.Check do
         if generic?(source, ["@datumo.fields", "<.command_form"]) do
           []
         else
-          used = names(source, [~r/@form\[:(\w+)\]/])
+          # An upload's fields are asked by its file (`uploads:`, `fills:`).
+          filled =
+            for {name, opts} <- Map.get(page.__datumo_live__(), :uploads, []),
+                field <- Keyword.get(opts, :fills, [name]),
+                do: to_string(field)
+
+          used = Enum.uniq(names(source, [~r/@form\[:(\w+)\]/]) ++ filled)
           inputs = Enum.map(Live.fields(model, title), &to_string(&1.name))
           compare(title, page, used, inputs, "an input", "the command")
         end
