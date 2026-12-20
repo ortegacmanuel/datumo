@@ -1,7 +1,7 @@
 defmodule DatumoLive.MixProject do
   use Mix.Project
 
-  @version "0.1.18"
+  @version "0.1.19"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -35,6 +35,7 @@ defmodule DatumoLive.MixProject do
       ),
       {:phoenix_live_view, "~> 1.1"},
       {:lazy_html, ">= 0.1.0", only: :test},
+      {:phoenix_ecto, "~> 4.6", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
   end

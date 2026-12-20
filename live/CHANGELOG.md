@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.19 (2026-12-20)
+
+Needs Datumo 0.7.74.
+
+  * **Fix: a form submitted without its file says the file is missing.**
+    With `uploads:`, a submit without a file left the upload's fields out
+    of the form, so their «missing» error never showed: a form whose other
+    fields were right did nothing, and one with other errors showed only
+    those. On submit, an upload with no file now gives its fields empty, so
+    they say they're missing with the rest. While choosing, nothing
+    changes.
+
 ## 0.1.18 (2026-12-19)
 
 Needs Datumo 0.7.74.

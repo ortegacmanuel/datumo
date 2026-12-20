@@ -61,7 +61,8 @@ defmodule Datumo.Live.Page do
       `store(name, file, socket)` first (`file`: `%{path:, client_name:, client_type:}`, a temporary
       path), which keeps the bytes where the app keeps files and returns
       `{:ok, %{field => value}}`, the command's fields, or `{:error,
-      reason}`, a refusal. No file: the fields are empty and say so.
+      reason}`, a refusal. No file: the fields are empty and say so, with
+      the rest of the form's errors.
 
   `store/3` is a leaf like the others: write it in the page.
 
@@ -349,7 +350,8 @@ defmodule Datumo.Live.Page do
     %{model: model, title: title} = datumo = socket.assigns.datumo
 
     with true <- (datumo[:uploads] || %{}) != %{},
-         {:ok, %{valid?: false} = changeset} <- model.validate(title, chosen(params, socket)) do
+         {:ok, %{valid?: false} = changeset} <-
+           model.validate(title, chosen(params, socket, "")) do
       {:noreply, socket |> form(%{changeset | action: :validate}) |> upload_errors()}
     else
       _ ->
@@ -408,14 +410,23 @@ defmodule Datumo.Live.Page do
   end
 
   # While choosing: a file chosen gives its fields (so they don't say
-  # they're missing); the command gets their real values on submit.
-  defp chosen(params, socket) do
+  # they're missing); the command gets their real values on submit. No file:
+  # while choosing, the fields aren't there (not missing yet); on submit,
+  # `missing` (empty), so they say they're missing with the rest.
+  defp chosen(params, socket, missing \\ nil) do
     uploads = socket.assigns.datumo[:uploads] || %{}
 
     Enum.reduce(uploads, params, fn {name, fills}, params ->
-      if Enum.any?(entries(socket, name), & &1.valid?),
-        do: Map.merge(params, Map.new(fills, &{to_string(&1), "chosen"})),
-        else: params
+      cond do
+        Enum.any?(entries(socket, name), & &1.valid?) ->
+          Map.merge(params, Map.new(fills, &{to_string(&1), "chosen"}))
+
+        missing ->
+          Map.merge(params, Map.new(fills, &{to_string(&1), missing}))
+
+        true ->
+          params
+      end
     end)
   end
 
