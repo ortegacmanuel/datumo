@@ -17,7 +17,9 @@ defmodule Datumo.Live.Page do
       URL's query (`/enroll-student?course_id=c1`); generated fields never.
     * `"validate"`: `Model.validate/2` as the person types; errors in the
       model's words in `@datumo.errors`.
-    * `"submit"`: `Model.execute/3`. Done: `after_success/2`: a flash with
+    * `"submit"`: the fields first: a form that isn't right says so on
+      every field, also one it sent nothing for (a radio left unchosen).
+      Then `Model.execute/3`. Done: `after_success/2`: a flash with
       the `:done` message, then to where `landing/2` says: by default a
       page that shows what the action did (`Datumo.Live.Landing`): the page
       the person came from (`?return_to=/…`, what a view's row actions and
@@ -344,16 +346,16 @@ defmodule Datumo.Live.Page do
     {:noreply, socket |> form(changeset) |> upload_errors()}
   end
 
-  # With a file: the fields first, so a form that isn't right yet keeps the
-  # file chosen and nothing is kept; then the file, then the command.
+  # The fields first: a form that isn't right yet says so on every field it
+  # lacks (a radio left unchosen sends nothing), keeps a file chosen and
+  # nothing is kept; then the file, then the command.
   def handle_event(page, "submit", %{"command" => params}, socket) do
-    %{model: model, title: title} = datumo = socket.assigns.datumo
+    %{model: model, title: title} = socket.assigns.datumo
 
-    with true <- (datumo[:uploads] || %{}) != %{},
-         {:ok, %{valid?: false} = changeset} <-
-           model.validate(title, chosen(params, socket, "")) do
-      {:noreply, socket |> form(%{changeset | action: :validate}) |> upload_errors()}
-    else
+    case model.validate(title, chosen(params, socket, "")) do
+      {:ok, %{valid?: false} = changeset} ->
+        {:noreply, socket |> form(submitted(%{changeset | action: :validate})) |> upload_errors()}
+
       _ ->
         case store(page, socket) do
           {:ok, given} -> execute(page, Map.merge(params, given), socket)
@@ -384,11 +386,25 @@ defmodule Datumo.Live.Page do
         page.after_success(events, assign(socket, :datumo, datumo))
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, form(socket, %{changeset | action: :validate})}
+        {:noreply, form(socket, submitted(%{changeset | action: :validate}))}
 
       {:error, reason} ->
         {:noreply, refuse(socket, params, reason)}
     end
+  end
+
+  # Submitted: every field counts as given, so one the form sent nothing for
+  # (a radio or a checkbox left unchosen) says it's missing, as the rest do.
+  defp submitted(%Ecto.Changeset{types: types, params: params} = changeset) do
+    params = params || %{}
+
+    missing =
+      for {field, _} <- types,
+          not Map.has_key?(params, to_string(field)),
+          into: %{},
+          do: {to_string(field), ""}
+
+    %{changeset | params: Map.merge(missing, params)}
   end
 
   defp refuse(socket, params, reason) do

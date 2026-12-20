@@ -23,4 +23,20 @@ defmodule Datumo.LiveUploadTest do
 
     refute Phoenix.Component.used_input?(socket.assigns.form[:name])
   end
+
+  test "submitted without choosing, a field the form sent nothing for says it's missing" do
+    {:ok, socket} =
+      Datumo.LiveTest.CheckPages.HandForm.mount(
+        %{},
+        %{},
+        %Phoenix.LiveView.Socket{router: Datumo.LiveTest.Router}
+      )
+
+    {:noreply, socket} =
+      Datumo.LiveTest.CheckPages.HandForm.handle_event("submit", %{"command" => %{}}, socket)
+
+    field = socket.assigns.form[:name]
+    assert field.errors != []
+    assert Phoenix.Component.used_input?(field)
+  end
 end

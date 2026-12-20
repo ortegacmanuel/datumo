@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.20 (2026-12-20)
+
+Needs Datumo 0.7.74.
+
+  * **Fix: a form submitted with a field left unchosen says it's missing.**
+    A radio group (or a checkbox group without a hidden empty input) with
+    nothing chosen sends no field at all, so its «missing» error never
+    showed: a form whose other fields were right did nothing. On submit,
+    the fields are now checked first on every page, not only on pages with
+    uploads, and every field the form sent nothing for counts as given
+    (empty), so it says it's missing with the rest. While choosing, nothing
+    changes.
+
 ## 0.1.19 (2026-12-20)
 
 Needs Datumo 0.7.74.
