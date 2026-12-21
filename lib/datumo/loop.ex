@@ -20,6 +20,9 @@ defmodule Datumo.Loop do
   home). A renderer (datumo_live, MCP, HTTP, a CLI) turns that place into
   its own address; it tells `landing/4` which views it can show and which
   ones the place the person came from shows.
+
+  `row_actions/4` gives the state changes a view's rows lead to; the `:loop`
+  rule warns when one of them doesn't come back to a view that shows it.
   """
 
   alias Datumo.Model
@@ -185,6 +188,98 @@ defmodule Datumo.Loop do
 
   defp stringify(map),
     do: for({k, v} <- map, v != nil, into: %{}, do: {to_string(k), v})
+
+  @doc """
+  The state changes the rows of the view `view` lead to, as
+  `%{title:, fields: [name], step: field | nil}`, for `actor` (`model.can?/2`;
+  `:system` gets them all). A state change is a row's when its command takes
+  ids (`Datumo.Menu.id?/1`, not `generated:`) and the rows have every one of
+  them: `fields` are the names a row has (the view's fields, ids included).
+  From the view's chapter, or, when the view declares a next step, from any
+  chapter, the view's own first; `fields` are the command's the rows have.
+  A next step (`next_step:` on the read model) counts as a row field, and
+  the state changes its scenarios name as next steps carry `step:`, the
+  field: each is offered only on the rows that lead to it.
+  """
+  def row_actions(model, view, fields, actor) when is_atom(model) do
+    m = model.__datumo_model__()
+
+    {chapter, slice} =
+      case Enum.find(Model.slices(m), fn {_, s} -> s.name == view end) do
+        {c, %Slice{type: :state_view} = s} -> {c, s}
+        _ -> raise ArgumentError, "#{inspect(model)} has no state view #{inspect(view)}"
+      end
+
+    step = slice.read_model && slice.read_model.next_step
+    names = MapSet.new(fields)
+    names = if step, do: MapSet.put(names, step), else: names
+    steps = if step, do: Model.next_steps(model, view), else: []
+
+    # A view with a next step reaches across chapters; one without keeps to
+    # its own, so it doesn't offer every chapter's actions on every row.
+    slices =
+      m
+      |> Model.slices()
+      |> Enum.filter(fn {c, _} -> step != nil or c == chapter end)
+      |> Enum.sort_by(fn {c, _} -> c != chapter end)
+
+    for {_, %Slice{type: :state_change, access: access} = s} <- slices,
+        access != nil,
+        model.can?(s.name, actor),
+        input = input_fields(s),
+        ids = Enum.filter(input, &Datumo.Menu.id?/1),
+        ids != [] and Enum.all?(ids, &MapSet.member?(names, &1)) do
+      %{
+        title: s.name,
+        fields: Enum.filter(input, &MapSet.member?(names, &1)),
+        step: if(s.name in steps, do: step)
+      }
+    end
+  end
+
+  @doc """
+  The views whose rows lead to a state change that doesn't come back to
+  them, as `{chapter, view, action}`: a row's action returns to its view,
+  and when the view doesn't read what the action produces, directly or
+  through automations, the person won't see the change. Views served
+  (`access`) with their fields in the model (`fields:` on the read model).
+  """
+  def blind_rows(%Model{} = model, module) when is_atom(module) do
+    for {chapter, %Slice{type: :state_view, access: access, pack: nil} = view} <-
+          Model.slices(model),
+        access != nil,
+        fields = declared_fields(view),
+        fields != [],
+        action <- row_actions(module, view.name, fields, :system),
+        view.name not in Enum.map(outcomes(model, action.title), fn {_, v} -> v.name end),
+        do: {chapter, view, action.title}
+  end
+
+  defp declared_fields(%Slice{read_model: %{fields: fields}}) when is_list(fields),
+    do: Enum.map(fields, fn {name, _} -> name end)
+
+  defp declared_fields(_), do: []
+
+  # The command fields a person or a row fills: all but the generated ones,
+  # in the command's order.
+  defp input_fields(%Slice{command: %{module: module} = command}) do
+    Code.ensure_loaded(module)
+
+    generated =
+      if function_exported?(module, :__datumo_generated__, 0),
+        do: module.__datumo_generated__(),
+        else: command.generated || []
+
+    fields =
+      case command do
+        %{fields: fields} when is_list(fields) -> Keyword.keys(fields)
+        _ -> module.__schema__(:fields)
+      end
+
+    fields -- generated
+  end
+
+  defp input_fields(_), do: []
 
   # The event types `events` lead to: themselves, plus what every automation
   # whose to-do view reads one of them produces, until nothing new.

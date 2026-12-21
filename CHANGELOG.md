@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.78 (2026-12-21)
+
+  * The loop's row check moves to the model: `mix datumo.verify`'s `:loop`
+    rule (a warning) now also reports a view whose rows offer a state
+    change that comes back to it but whose result the view doesn't show
+    (`Datumo.Loop.blind_rows/2`). Until now `mix datumo.live.check` said
+    it, and only for views with a page; it holds for apps without pages
+    too. Views whose fields the model says (`fields:` on the read model).
+  * `Datumo.Loop.row_actions/4`: the state changes a view's rows lead to
+    (their ids are on the row; a next step's are offered on its rows), for
+    an actor. datumo_live's `Datumo.Live.actions/5` uses it and adds labels
+    and paths. Nothing changes for apps.
+
 ## 0.7.77 (2026-12-21)
 
   * The landing rule moves to core: `Datumo.Loop.landing/4` says where a

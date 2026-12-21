@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.22 (2026-12-21)
+
+Needs Datumo 0.7.78.
+
+  * Which state changes a view's rows lead to is the model's rule now
+    (`Datumo.Loop.row_actions/4`); `Datumo.Live.actions/5` keeps its answers
+    and adds each one's label and path.
+  * `mix datumo.live.check` no longer warns about a view whose rows don't
+    come back to a view showing the change: `mix datumo.verify` does
+    (`:loop`). The page checks (landings, `after_success/2`, fields) stay.
+
 ## 0.1.21 (2026-12-21)
 
 Needs Datumo 0.7.77.

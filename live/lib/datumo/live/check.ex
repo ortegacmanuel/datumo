@@ -9,8 +9,9 @@ defmodule Datumo.Live.Check do
       landing isn't a page showing what the action did (`Datumo.Loop`):
       the home, a `{:path, …}` nothing can check, or a view that doesn't
       read the events. A page with an `after_success/2` of its own can't be
-      checked either. A view's row actions come back to the view: it warns
-      when the view doesn't show what the action did.
+      checked either. Whether a view's rows come back to a view showing
+      what their actions did is the model's: `mix datumo.verify`'s `:loop`
+      rule (`Datumo.Loop.blind_rows/2`).
     * **The fields** (`field_warnings/2`). A page that picks its fields by
       hand (`@form[:name]`, `Datumo.Live.value(row, :name)`,
       `@datumo.view.name`) rather than going over the model's
@@ -54,27 +55,14 @@ defmodule Datumo.Live.Check do
   The loop's warnings for `pages` (`[{title, module}]`) over `router`.
   """
   def loop_warnings(model, router, pages) do
-    paths = Live.pages(router, model)
     # Landing goes to the views' places: their pages and the pages composing them.
     places = Live.places(router, model)
     m = model.__datumo_model__()
 
-    landing =
-      for {title, page} <- pages,
-          {_, %{type: :state_change}} <- [Live.slice!(model, title)],
-          warning <- landing_warning(model, m, router, places, title, page),
-          do: warning
-
-    rows =
-      for {title, _page} <- pages,
-          {_, %{type: :state_view}} <- [Live.slice!(model, title)],
-          action <- Live.actions(model, title, Live.view_fields(model, title), :system, paths),
-          title not in Enum.map(Datumo.Loop.outcomes(m, action.title), fn {_, v} -> v.name end) do
-        "#{inspect(title)}: its rows offer #{inspect(action.title)} and come back here, " <>
-          "but this view doesn't read what it produces; the person won't see the change"
-      end
-
-    landing ++ rows
+    for {title, page} <- pages,
+        {_, %{type: :state_change}} <- [Live.slice!(model, title)],
+        warning <- landing_warning(model, m, router, places, title, page),
+        do: warning
   end
 
   defp landing_warning(model, m, router, paths, title, page) do

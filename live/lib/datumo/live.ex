@@ -250,7 +250,8 @@ defmodule Datumo.Live do
   `_id`, not generated) and the rows have every one of them (`fields`, the
   view's `view_fields/3`, ids included; its `columns/3` leave the ids out): from
   the view's chapter, or, when the view declares a next step, from any chapter,
-  the view's own first.
+  the view's own first. The rule is the model's (`Datumo.Loop.row_actions/4`);
+  this adds each one's label and path.
 
   Each is `%{title:, label:, path:, fields: [name], step: field | nil}`;
   `link/2` gives a row's link, the form filled in from the row. When the
@@ -264,33 +265,11 @@ defmodule Datumo.Live do
   (`path/1`).
   """
   def actions(model, title, fields, actor, pages \\ %{}) do
-    {chapter, view} = slice!(model, title)
-    names = MapSet.new(fields, & &1.name)
-    step = view.read_model && view.read_model.next_step
-    names = if step, do: MapSet.put(names, step), else: names
-    steps = if step, do: Model.next_steps(model, title), else: []
+    slice!(model, title)
 
-    # A view with a next step reaches across chapters; one without keeps to
-    # its own, so it doesn't offer every chapter's actions on every row.
-    slices =
-      model.__datumo_model__()
-      |> Model.slices()
-      |> Enum.filter(fn {c, _} -> step != nil or c == chapter end)
-      |> Enum.sort_by(fn {c, _} -> c != chapter end)
-
-    for {_, %Slice{type: :state_change, access: access} = s} <- slices,
-        access != nil,
-        model.can?(s.name, actor),
-        fields = fields(model, s.name),
-        ids = for(f <- fields, id?(f.name), do: f.name),
-        ids != [] and Enum.all?(ids, &MapSet.member?(names, &1)) do
-      %{
-        title: s.name,
-        label: label(s),
-        path: Map.get(pages, s.name, path(s.name)),
-        fields: for(f <- fields, MapSet.member?(names, f.name), do: f.name),
-        step: if(s.name in steps, do: step)
-      }
+    for action <- Datumo.Loop.row_actions(model, title, Enum.map(fields, & &1.name), actor) do
+      {_, s} = slice!(model, action.title)
+      Map.merge(action, %{label: label(s), path: Map.get(pages, s.name, path(s.name))})
     end
   end
 
