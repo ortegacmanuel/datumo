@@ -125,6 +125,42 @@ defmodule Datumo.AvailableTest.LeaveDecider do
   end
 end
 
+defmodule Datumo.AvailableTest.Course do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_args), do: Datumo.Query.types(["CourseOpened"])
+
+  @impl true
+  def initial_state, do: []
+
+  @impl true
+  def apply_event(ids, %{"event_data" => d}), do: [d["course_id"] | ids]
+
+  @impl true
+  def project(ids, %{"course_id" => id}), do: if(id in ids, do: %{"course_id" => id})
+  def project(_ids, _args), do: nil
+end
+
+defmodule Datumo.AvailableTest.MyCourses do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_args), do: Datumo.Query.types(["StudentEnrolled"])
+
+  @impl true
+  def initial_state, do: []
+
+  @impl true
+  def apply_event(rows, %{"event_data" => d}), do: [d | rows]
+
+  @impl true
+  def project(rows, %{student_id: id}), do: Enum.filter(rows, &(&1["student_id"] == id))
+
+  @impl true
+  def scope(%{id: id}), do: %{student_id: id}
+end
+
 defmodule Datumo.AvailableTest.Identity do
   @behaviour Datumo.Identity
   @impl true
@@ -134,7 +170,12 @@ defmodule Datumo.AvailableTest.Identity do
   def audit(%{id: id}), do: %{"id" => id}
   def audit(_), do: %{}
   @impl true
-  def identify(_conn), do: nil
+  def identify(conn) do
+    case {Plug.Conn.get_req_header(conn, "x-role"), Plug.Conn.get_req_header(conn, "x-id")} do
+      {[role], [id]} -> %{role: String.to_existing_atom(role), id: id}
+      _ -> nil
+    end
+  end
 end
 
 defmodule Datumo.AvailableTest.Model do
@@ -157,10 +198,22 @@ defmodule Datumo.AvailableTest.Model do
       access :teacher
     end
 
+    state_view "Course" do
+      read_model T.Course, returns: :one, args: [course_id: :string]
+      reads [T.CourseOpened]
+      access :teacher
+    end
+
     state_change "Enrol" do
       command T.Enrol
       decider T.EnrolDecider
       produces T.StudentEnrolled
+      access :student
+    end
+
+    state_view "My courses" do
+      read_model T.MyCourses
+      reads [T.StudentEnrolled]
       access :student
     end
 

@@ -313,7 +313,13 @@ slice is as the generators and the model say.
       -H "authorization: Bearer dev-token" -H "content-type: application/json" \
       -d '{"title": "Elixir 101", "capacity": 1}'
 
-    {"events":[{"type":"CourseOpened","data":{"course_id":"f01a…","title":"Elixir 101","capacity":1}}]}
+    {"events":[{"type":"CourseOpened","data":{"course_id":"f01a…","title":"Elixir 101","capacity":1}}],
+     "next":{"view":"course-catalogue","title":"Course catalogue","args":{}}}
+
+`next` is where the person goes now, as a screen would take them: the view
+that shows what the command did. With `config :courses, Datumo.Available,
+enabled: true` the answer also says what they can do now (`available`),
+each state change with its status.
 
 Enroll bo, put ana on the waitlist, and have bo leave: the automation
 promotes ana, so enrolling cy now answers `{"error":"course_full"}`. The same

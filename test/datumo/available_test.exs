@@ -135,3 +135,113 @@ defmodule Datumo.AvailableTest do
     end
   end
 end
+
+defmodule Datumo.AvailableTransportTest do
+  # Not async: it turns the switch on in the application's environment.
+  use ExUnit.Case, async: false
+
+  alias Datumo.AvailableTest.{CourseOpened, Model}
+
+  @ana %{role: :student, id: "ana"}
+  @tea %{role: :teacher, id: "tea"}
+
+  setup do
+    {:ok, store} = Datumo.Store.Memory.start_link()
+    Process.put(:available_store, store)
+    event = Datumo.Event.to_event(%CourseOpened{course_id: "c1"})
+    {:ok, _} = Datumo.Store.append(store, [event], {:none, 0})
+    :ok
+  end
+
+  defp mcp(name, arguments, actor) do
+    message = %{
+      "jsonrpc" => "2.0",
+      "id" => 1,
+      "method" => "tools/call",
+      "params" => %{"name" => name, "arguments" => arguments}
+    }
+
+    {:reply, %{"result" => result}} = Datumo.MCP.handle(Model, message, actor)
+    result["structuredContent"]
+  end
+
+  defp switch(on, fun) do
+    Application.put_env(:datumo, Datumo.Available, on)
+
+    try do
+      fun.()
+    after
+      Application.delete_env(:datumo, Datumo.Available)
+    end
+  end
+
+  test "after a command: where the person goes next, with the view's args" do
+    answer = mcp("open-course", %{"course_id" => "c2"}, @tea)
+
+    assert answer["next"] == %{
+             "view" => "course",
+             "title" => "Course",
+             "args" => %{"course_id" => "c2"}
+           }
+
+    assert [%{"type" => "CourseOpened"}] = answer["events"]
+    refute Map.has_key?(answer, "available")
+  end
+
+  test "a view scoped to the actor is read with no args; no outcome view is home" do
+    assert mcp("enrol", %{"course_id" => "c1"}, @ana)["next"] == %{
+             "view" => "my-courses",
+             "title" => "My courses",
+             "args" => %{}
+           }
+
+    assert mcp("leave-all-courses", %{}, @ana)["next"] == %{"home" => true}
+  end
+
+  test "with the switch on for the actor: what they can do now, every status" do
+    switch([enabled: true, actors: [:student]], fn ->
+      assert mcp("enrol", %{"course_id" => "c1"}, @ana)["available"] == [
+               %{
+                 "title" => "Enrol",
+                 "slug" => "enrol",
+                 "status" => "unknown",
+                 "reason" => nil,
+                 "says" => nil
+               },
+               %{
+                 "title" => "Leave all courses",
+                 "slug" => "leave-all-courses",
+                 "status" => "available",
+                 "reason" => nil,
+                 "says" => nil
+               }
+             ]
+
+      refute Map.has_key?(mcp("open-course", %{"course_id" => "c3"}, @tea), "available")
+    end)
+  end
+
+  test "HTTP answers the same" do
+    switch([enabled: true], fn ->
+      conn =
+        Plug.Test.conn(:post, "/commands/open-course", Jason.encode!(%{"course_id" => "c4"}))
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+        |> Plug.Conn.put_req_header("x-role", "teacher")
+        |> Plug.Conn.put_req_header("x-id", "tea")
+        |> Datumo.Web.call(Datumo.Web.init(model: Model))
+
+      assert conn.status == 200
+      answer = Jason.decode!(conn.resp_body)
+
+      assert answer["next"] == %{
+               "view" => "course",
+               "title" => "Course",
+               "args" => %{"course_id" => "c4"}
+             }
+
+      # The list tries what the actor provides, not this command's params.
+      assert [%{"title" => "Open course", "status" => "available"}] = answer["available"]
+      assert [%{"type" => "CourseOpened"}] = answer["events"]
+    end)
+  end
+end

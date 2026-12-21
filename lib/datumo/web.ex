@@ -19,7 +19,9 @@ if Code.ensure_loaded?(Plug) do
         its fields (without the ones the server fills) and each view, with its
         `access`.
       * `POST /commands/<slug>` — a JSON body of params →
-        `Model.execute/3`.
+        `Model.execute/3`. Its answer: the events written, where the person
+        goes next (`next`) and, with `Datumo.Available` on, what they can
+        do now (`available`; `Datumo.Transport.loop/5`).
       * `GET /openapi.json` — the OpenAPI 3.1 description of these routes
         (`Datumo.Web.OpenAPI`). Its options go in `openapi:`, e.g.
         `openapi: [version: "1", security_schemes: %{"bearer" => %{"type" =>
@@ -141,7 +143,15 @@ if Code.ensure_loaded?(Plug) do
 
         case opts.model.execute(slice.name, params, actor) do
           {:ok, events} ->
-            json(conn, 200, %{events: Enum.map(events, &Datumo.Transport.event/1)})
+            json(
+              conn,
+              200,
+              Map.put(
+                Datumo.Transport.loop(opts.model, slice, params, events, actor),
+                "events",
+                Enum.map(events, &Datumo.Transport.event/1)
+              )
+            )
 
           {:error, %Ecto.Changeset{} = cs} ->
             json(conn, 422, %{errors: Datumo.Vocabulary.errors(opts.model, slice, cs)})

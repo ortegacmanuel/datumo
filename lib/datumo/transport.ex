@@ -141,6 +141,65 @@ defmodule Datumo.Transport do
     %{type: type, data: data}
   end
 
+  @doc """
+  What a state change's answer adds after it went through (since 0.7.80):
+  where the person goes next and, when the app has the `Datumo.Available`
+  switch on for `actor`, what they can do now. The same keys on every
+  transport, so a client or an agent never ends at a dead end.
+
+    * `"next"`: `%{"view" => slug, "title" => title, "args" => args}`, the
+      view `Datumo.Loop.landing/4` lands on (args are the values it's read
+      with: the ones its read model declares, none when it needs none), or
+      `%{"home" => true}`;
+    * `"available"`: `Datumo.Available.list/5`'s entries, every status, each
+      with its `"slug"` (`nil` for one that can't be called from outside).
+  """
+  def loop(model, %Slice{name: title}, params, events, actor) do
+    served = slices(model)
+    slugs = for {slug, slice} <- served, into: %{}, do: {slice.name, slug}
+    views = for {_, %Slice{type: :state_view} = s} <- served, into: %{}, do: {s.name, s}
+
+    next =
+      case Datumo.Loop.landing(model, title, actor,
+             values: Datumo.Loop.values(events, params),
+             shows?: &Map.has_key?(views, &1)
+           ) do
+        {:view, view, values} ->
+          %{"view" => slugs[view], "title" => view, "args" => next_args(views[view], values)}
+
+        _ ->
+          %{"home" => true}
+      end
+
+    if Datumo.Available.on?(model, actor),
+      do: %{"next" => next, "available" => available(model, slugs, actor)},
+      else: %{"next" => next}
+  end
+
+  defp next_args(slice, values) do
+    cond do
+      Datumo.Menu.needs_nothing?(slice) -> %{}
+      schema = args_schema(slice) -> Map.take(values, Map.keys(schema["properties"]))
+      true -> values
+    end
+  end
+
+  defp available(model, slugs, actor) do
+    for entry <- model.available(actor) do
+      %{
+        "title" => entry.title,
+        "slug" => slugs[entry.title],
+        "status" => to_string(entry.status),
+        "reason" => reason(entry.reason),
+        "says" => entry.says
+      }
+    end
+  end
+
+  defp reason(nil), do: nil
+  defp reason(reason) when is_atom(reason), do: to_string(reason)
+  defp reason(reason), do: inspect(reason)
+
   @doc "A changeset's errors, by field, with their values filled in."
   def errors(changeset) do
     Ecto.Changeset.traverse_errors(changeset, fn {message, opts} ->

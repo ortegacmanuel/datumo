@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.80 (2026-12-21)
+
+  * MCP, HTTP and the CLI return the loop after a command: the answer to a
+    state change that went through now says, besides its `events`, where
+    the person goes next (`next`: the view `Datumo.Loop.landing/4` lands on,
+    as `{"view", "title", "args"}`, or `{"home": true}`) and, when the app
+    has the `Datumo.Available` switch on for the caller, what they can do
+    now (`available`: every state change with its `slug`, `status`,
+    `reason` and `says`). `Datumo.Transport.loop/5` builds both, the same on
+    every transport; the CLI shows what HTTP answers. The OpenAPI document
+    describes the new keys. Both are additions: existing clients keep
+    working.
+
 ## 0.7.79 (2026-12-21)
 
   * Experimental: what an actor can do now, headless, with no screen yet.

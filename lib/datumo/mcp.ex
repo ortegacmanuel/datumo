@@ -12,7 +12,9 @@ defmodule Datumo.MCP do
 
     * a **command** is a tool named by its slice's slug (`Datumo.Transport`):
       its input is the command's fields, without the ones the server fills;
-      its result, the events written (`{"events": [{"type", "data"}]}`).
+      its result, the events written (`{"events": [{"type", "data"}]}`),
+      where the person goes next (`"next"`) and, with `Datumo.Available` on,
+      what they can do now (`"available"`; `Datumo.Transport.loop/5`).
     * a **view** is a read-only tool named by its slug: its input is the read
       model's args, as `Datumo.Web` takes them from the query string; its
       result, `{"view": …}` (`null` when there's nothing, or nothing the
@@ -181,7 +183,10 @@ defmodule Datumo.MCP do
   defp call(model, %Slice{type: :state_change, name: name} = slice, arguments, actor) do
     case model.execute(name, arguments, actor) do
       {:ok, events} ->
-        ok(%{"events" => Enum.map(events, &Datumo.Transport.event/1)})
+        model
+        |> Datumo.Transport.loop(slice, arguments, events, actor)
+        |> Map.put("events", Enum.map(events, &Datumo.Transport.event/1))
+        |> ok()
 
       {:error, %Ecto.Changeset{} = cs} ->
         refused(%{

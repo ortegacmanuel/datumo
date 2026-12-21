@@ -10,7 +10,9 @@ if Code.ensure_loaded?(Plug) do
         the command names them `optional:`, **without** the fields the server
         fills (`generated:`): a caller can't send them;
       * a command's answer: the events its slice `produces`, each with its
-        fields; and its 409s: the reasons its scenarios expect (`error`);
+        fields, where the person goes next (`next`) and, when the app has
+        `Datumo.Available` on, what they can do now (`available`); and its
+        409s: the reasons its scenarios expect (`error`);
       * who may call: each operation's `access` (`x-datumo-access`) and, given
         `security_schemes:`, the schemes every non-public operation requires.
 
@@ -23,6 +25,42 @@ if Code.ensure_loaded?(Plug) do
     """
 
     alias Datumo.Model.Slice
+
+    # Where the person goes next, and what they can do now (only when the
+    # app turns `Datumo.Available` on): `Datumo.Transport.loop/5`.
+    @next %{
+      "oneOf" => [
+        %{
+          "type" => "object",
+          "required" => ["view", "title", "args"],
+          "properties" => %{
+            "view" => %{"type" => "string"},
+            "title" => %{"type" => "string"},
+            "args" => %{"type" => "object"}
+          }
+        },
+        %{
+          "type" => "object",
+          "required" => ["home"],
+          "properties" => %{"home" => %{"const" => true}}
+        }
+      ]
+    }
+
+    @available %{
+      "type" => "array",
+      "items" => %{
+        "type" => "object",
+        "required" => ["title", "slug", "status"],
+        "properties" => %{
+          "title" => %{"type" => "string"},
+          "slug" => %{"type" => ["string", "null"]},
+          "status" => %{"enum" => ["available", "nothing_to_do", "refused", "unknown"]},
+          "reason" => %{"type" => ["string", "null"]},
+          "says" => %{"type" => ["string", "null"]}
+        }
+      }
+    }
 
     @doc "The OpenAPI document of `model` (a module with `use Datumo.Model`)."
     def spec(model, opts \\ []) do
@@ -66,7 +104,7 @@ if Code.ensure_loaded?(Plug) do
           else: %{"type" => "string", "enum" => errors}
 
       responses = %{
-        "200" => json("The events written", events(slice)),
+        "200" => json("The events written, and where the person goes next", events(slice)),
         "409" =>
           json("The decider said no", %{
             "type" => "object",
@@ -178,8 +216,12 @@ if Code.ensure_loaded?(Plug) do
 
       %{
         "type" => "object",
-        "required" => ["events"],
-        "properties" => %{"events" => %{"type" => "array", "items" => items}}
+        "required" => ["events", "next"],
+        "properties" => %{
+          "events" => %{"type" => "array", "items" => items},
+          "next" => @next,
+          "available" => @available
+        }
       }
     end
 
