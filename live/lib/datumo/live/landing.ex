@@ -13,7 +13,8 @@ defmodule Datumo.Live.Landing do
     * `{:path, "/…"}`: a path of the app's own. It works, but nothing can
       check it shows the change: `mix datumo.live.check` warns.
 
-  `derive/1` is the default, in this order:
+  `derive/1` is the default, the model's rule (`Datumo.Loop.landing/4`) with
+  the router's pages, in this order:
 
     1. `return_to`, when its page shows one of the action's outcome views
        (the home counts when one of its views does);
@@ -49,37 +50,17 @@ defmodule Datumo.Live.Landing do
     }
   end
 
-  @doc "The default target: see the moduledoc."
+  @doc """
+  The default target: see the moduledoc. The rule is the model's
+  (`Datumo.Loop.landing/4`); this says which views have a page whose route
+  fills, and which ones the `return_to` page shows.
+  """
   def derive(%{model: model, title: title} = ctx) do
-    outcomes = outcomes(model, title)
-    {_, slice} = Live.slice!(model, title)
-
-    reachable =
-      for view <- outcomes,
-          path = fill(ctx.pages[view.name], ctx.values),
-          path != nil,
-          do: {view, path}
-
-    cond do
-      ctx.return_to &&
-          (shows?(ctx.return_to, outcomes, ctx.pages) or home_shows?(ctx, outcomes)) ->
-        :origin
-
-      found = Enum.find(reachable, fn {view, _} -> model.can?(view.name, ctx.actor) end) ->
-        {:view, elem(found, 0).name, ctx.values}
-
-      found =
-          Enum.find(reachable, fn {view, _} ->
-            Datumo.Loop.visible?(view.access, slice.access)
-          end) ->
-        {:view, elem(found, 0).name, ctx.values}
-
-      ctx.return_to ->
-        :origin
-
-      true ->
-        :home
-    end
+    Datumo.Loop.landing(model, title, ctx.actor,
+      values: ctx.values,
+      shows?: fn view -> fill(ctx.pages[view], ctx.values) != nil end,
+      origin: origin(ctx)
+    )
   end
 
   @doc "The path a target leads to."
@@ -106,10 +87,8 @@ defmodule Datumo.Live.Landing do
   model's outcomes (`Datumo.Loop.outcomes/2`), the slice's own chapter first.
   """
   def outcomes(model, title) do
-    {chapter, _} = Live.slice!(model, title)
-    pairs = Datumo.Loop.outcomes(model.__datumo_model__(), title)
-    {own, rest} = Enum.split_with(pairs, fn {c, _} -> c == chapter end)
-    Enum.map(own ++ rest, &elem(&1, 1))
+    Live.slice!(model, title)
+    Datumo.Loop.landing_views(model.__datumo_model__(), title)
   end
 
   @doc "Whether `path` is the page of one of `views` (its route, any values)."
@@ -143,14 +122,22 @@ defmodule Datumo.Live.Landing do
     end
   end
 
-  # `return_to` is the home, and a view on the actor's home shows the change.
-  defp home_shows?(%{pages: pages, return_to: return_to} = ctx, outcomes) do
-    home = pages[:home]
+  # The views the `return_to` page shows: those whose page it is, and the
+  # views on the actor's home when it is the home. nil without a return_to.
+  defp origin(%{return_to: nil}), do: nil
 
-    home != nil and URI.parse(return_to).path == home and
-      Enum.any?(ctx.model.menu(ctx.actor).views, fn view ->
-        Enum.any?(outcomes, &(&1.name == view))
-      end)
+  defp origin(%{return_to: return_to, pages: pages} = ctx) do
+    path = URI.parse(return_to).path
+
+    own =
+      for {view, route} <- pages, is_binary(view), matches?(route, path), do: view
+
+    home =
+      if pages[:home] != nil and path == pages[:home],
+        do: ctx.model.menu(ctx.actor).views,
+        else: []
+
+    own ++ home
   end
 
   defp matches?(nil, _path), do: false
@@ -168,18 +155,7 @@ defmodule Datumo.Live.Landing do
   end
 
   # The command's params, then the events' fields on top: string keys.
-  defp values(events, params) do
-    from_events =
-      for event <- List.wrap(events), reduce: %{} do
-        acc -> Map.merge(acc, event |> fields() |> stringify())
-      end
-
-    params |> Kernel.||(%{}) |> stringify() |> Map.merge(from_events)
-  end
-
-  defp fields(%_{} = event), do: Map.from_struct(event)
-  defp fields(%{} = event), do: event
-  defp fields(_), do: %{}
+  defp values(events, params), do: Datumo.Loop.values(events, params)
 
   defp stringify(map),
     do: for({k, v} <- map, v != nil, into: %{}, do: {to_string(k), v})

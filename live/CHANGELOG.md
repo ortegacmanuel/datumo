@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.21 (2026-12-21)
+
+Needs Datumo 0.7.77.
+
+  * The landing rule is the model's now (`Datumo.Loop.landing/4`).
+    `Datumo.Live.Landing.derive/1` keeps its name and its answers: it tells
+    the core rule which views have a page whose route fills and which ones
+    the `return_to` page shows (the home's views when it is the home).
+    `path/2`, `fill/2`, `shows?/3` and `outcomes/2` stay. No page changes.
+
 ## 0.1.20 (2026-12-20)
 
 Needs Datumo 0.7.74.

@@ -14,7 +14,12 @@ defmodule Datumo.Loop do
 
   `blind/1` gives the state changes a person may call whose result no view
   they may read shows: the `:loop` rule (`Datumo.Rules.Loop`) reports them.
-  datumo_live uses `outcomes/2` to choose where a page lands after success.
+
+  `landing/4` says where a person goes after a state change went through: a
+  place in the model (a view and its values, where they came from, or the
+  home). A renderer (datumo_live, MCP, HTTP, a CLI) turns that place into
+  its own address; it tells `landing/4` which views it can show and which
+  ones the place the person came from shows.
   """
 
   alias Datumo.Model
@@ -83,6 +88,103 @@ defmodule Datumo.Loop do
         outcomes(model, s.name, access) == [],
         do: pair
   end
+
+  @doc """
+  Where a person lands after the state change `title` went through, as a
+  place in the model:
+
+    * `:origin`: back where they came from;
+    * `{:view, "Title", values}`: that view, with `values`;
+    * `:home`: the actor's home.
+
+  `model` is the model module (`use Datumo.Model`), `actor` who acted.
+  Options:
+
+    * `:values`: the values the place is filled from, usually
+      `values/2` of the events and the command's params (default `%{}`);
+    * `:shows?`: `fn view_name -> boolean end`, whether the renderer can
+      show that view with these values (datumo_live: it has a page whose
+      route fills). Default: every view;
+    * `:origin`: the names of the views the place the person came from
+      shows, or `nil` when there is no such place (default).
+
+  In this order:
+
+    1. `:origin`, when it shows one of the outcome views;
+    2. the first outcome view (`landing_views/2`) the renderer shows and the
+       actor may read (`model.can?/2`);
+    3. the first one the renderer shows that the model says the caller can
+       come to read (`visible?/2`): an action can give the caller a role,
+       as accepting an invitation does;
+    4. `:origin`, even when it doesn't show the change;
+    5. `:home`.
+  """
+  def landing(model, title, actor, opts \\ []) when is_atom(model) do
+    %Model{} = m = model.__datumo_model__()
+
+    slice =
+      case Enum.find(Model.slices(m), fn {_, s} -> s.name == title end) do
+        {_, %Slice{type: :state_change} = slice} -> slice
+        _ -> raise ArgumentError, "#{inspect(model)} has no state change #{inspect(title)}"
+      end
+
+    values = Keyword.get(opts, :values, %{})
+    shows? = Keyword.get(opts, :shows?, fn _ -> true end)
+    origin = Keyword.get(opts, :origin)
+
+    views = landing_views(m, title)
+    reachable = Enum.filter(views, &shows?.(&1.name))
+
+    cond do
+      origin != nil and Enum.any?(views, &(&1.name in origin)) ->
+        :origin
+
+      view = Enum.find(reachable, &model.can?(&1.name, actor)) ->
+        {:view, view.name, values}
+
+      view = Enum.find(reachable, &visible?(&1.access, slice.access)) ->
+        {:view, view.name, values}
+
+      origin != nil ->
+        :origin
+
+      true ->
+        :home
+    end
+  end
+
+  @doc """
+  The outcome views of the state change `name` (`outcomes/2`), as slices,
+  the ones in its own chapter first, then the model's order. `[]` for an
+  unknown name.
+  """
+  def landing_views(%Model{} = model, name) do
+    chapter =
+      Enum.find_value(Model.slices(model), fn {c, s} -> if s.name == name, do: c end)
+
+    {own, rest} = model |> outcomes(name) |> Enum.split_with(fn {c, _} -> c == chapter end)
+    Enum.map(own ++ rest, &elem(&1, 1))
+  end
+
+  @doc """
+  The values a landing place is filled from: the command's `params`, then
+  the fields of `events` on top, with string keys and no `nil` values.
+  """
+  def values(events, params) do
+    from_events =
+      for event <- List.wrap(events), reduce: %{} do
+        acc -> Map.merge(acc, event |> fields() |> stringify())
+      end
+
+    params |> Kernel.||(%{}) |> stringify() |> Map.merge(from_events)
+  end
+
+  defp fields(%_{} = event), do: Map.from_struct(event)
+  defp fields(%{} = event), do: event
+  defp fields(_), do: %{}
+
+  defp stringify(map),
+    do: for({k, v} <- map, v != nil, into: %{}, do: {to_string(k), v})
 
   # The event types `events` lead to: themselves, plus what every automation
   # whose to-do view reads one of them produces, until nothing new.

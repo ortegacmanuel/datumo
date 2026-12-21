@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.77 (2026-12-21)
+
+  * The landing rule moves to core: `Datumo.Loop.landing/4` says where a
+    person goes after a state change went through, as a place in the model
+    (`:origin`, `{:view, title, values}` or `:home`), in the order datumo_live
+    has always used: where they came from when it shows the change, the
+    first outcome view the actor may read, the first one the action can
+    give the caller a role to read, where they came from anyway, the home.
+    The renderer (datumo_live, and later MCP, HTTP and the CLI) says which
+    views it can show (`shows?:`) and which ones the place the person came
+    from shows (`origin:`), and turns the place into its own address.
+    `Datumo.Loop.landing_views/2` gives the outcome views, the action's own
+    chapter first; `Datumo.Loop.values/2` the values a place is filled from
+    (the command's params, the events' fields on top). Nothing changes for
+    apps.
+
 ## 0.7.76 (2026-12-21)
 
   * Fix: a decision that reads follow-up queries (`next_query/1`) could
