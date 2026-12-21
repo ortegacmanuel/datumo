@@ -81,7 +81,8 @@ defmodule Datumo.DecideAnchorTest.Interleaving do
   end
 
   @impl true
-  def append({memory, _, _}, events, condition), do: Datumo.Store.append(memory, events, condition)
+  def append({memory, _, _}, events, condition),
+    do: Datumo.Store.append(memory, events, condition)
 
   @impl true
   def subscribe({memory, _, _}, query), do: Datumo.Store.subscribe(memory, query)
@@ -105,7 +106,10 @@ defmodule Datumo.DecideAnchorTest do
 
   setup do
     {:ok, memory} = Datumo.Store.Memory.start_link()
-    {:ok, _} = Datumo.Store.append(memory, [event(%Opened{lot_id: "l1", venue_id: "v1"})], {:none, 0})
+
+    {:ok, _} =
+      Datumo.Store.append(memory, [event(%Opened{lot_id: "l1", venue_id: "v1"})], {:none, 0})
+
     {:ok, memory: memory}
   end
 
