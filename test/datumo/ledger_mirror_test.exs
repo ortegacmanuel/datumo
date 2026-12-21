@@ -103,7 +103,9 @@ defmodule Datumo.Ledger.MirrorTest do
 
     assert Datumo.Ledger.entries({Mirror, pid}) == Enum.map(1..5, &entry/1)
     eventually(fn -> remote(fake) == Enum.map(1..5, &entry/1) end)
-    assert %{local: 5, mirrored: 5, lag: 0, last_error: nil} = Mirror.status(pid)
+    # The file is up before the mirror counts it: wait for its own count.
+    eventually(fn -> match?(%{local: 5, mirrored: 5, lag: 0}, Mirror.status(pid)) end)
+    assert %{last_error: nil} = Mirror.status(pid)
   end
 
   test "with the remote down, erasing doesn't wait or fail; it catches up later",
@@ -127,7 +129,8 @@ defmodule Datumo.Ledger.MirrorTest do
 
     # The retry (after a second) takes both.
     eventually(fn -> remote(fake) == [entry(1), entry(2)] end, 300)
-    assert %{lag: 0, last_error: nil} = Mirror.status(pid)
+    eventually(fn -> Mirror.status(pid).lag == 0 end)
+    assert %{last_error: nil} = Mirror.status(pid)
   end
 
   test "a lost local ledger: it refuses to start until fetched back", %{fake: fake} = ctx do
