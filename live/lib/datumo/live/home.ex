@@ -33,6 +33,17 @@ defmodule Datumo.Live.Home do
 
   What it names still has to be a page the actor may use (`can?`): the
   model decides access, the home only chooses.
+
+  ## Available now (experimental, since 0.1.23)
+
+  With the app's `Datumo.Available` switch on for the actor, each of
+  `@datumo.actions` is tried first (`Model.available/2`) and kept up to date
+  while the page is open (`Model.watch_available/2`): what the decider
+  would refuse or has nothing to do for goes; what it would accept, or
+  can't tell yet, stays. With `show_refused: true` the refused ones are in
+  `@datumo.refused`, each with `says` (the model's words for why, or
+  `message :refused` in its vocabulary): a home shows them greyed out.
+  With the switch off the home is as it always was.
   """
 
   defmacro __using__(opts) do
@@ -112,7 +123,7 @@ defmodule Datumo.Live.Home do
       sections: sections,
       nothing: Live.words(model, :home_empty, "Nothing here for you yet."),
       open: Live.words(model, :open, "Open"),
-      actions:
+      offers:
         for title <- actions do
           {_, slice} = Live.slice!(model, title)
           %{title: title, label: Live.label(slice), path: pages[title], fields: []}
@@ -120,11 +131,63 @@ defmodule Datumo.Live.Home do
       here: pages[:home]
     }
 
-    if Phoenix.LiveView.connected?(socket) do
+    connected? = Phoenix.LiveView.connected?(socket)
+
+    if connected? do
       for s <- sections, do: model.watch(s.title, actor)
     end
 
-    {:ok, assign(socket, :datumo, datumo)}
+    available = available(model, actor, actions, connected?)
+    {:ok, assign(socket, :datumo, offer(datumo, available))}
+  end
+
+  # What the actor can do now, when the switch is on for it: kept up to date
+  # once connected (the server's list, the homes' actions); worked out here
+  # for the first render, so nothing comes and goes as the page connects.
+  defp available(model, actor, actions, connected?) do
+    cond do
+      not Datumo.Available.on?(model, actor) ->
+        nil
+
+      connected? ->
+        case model.watch_available(actor) do
+          {:ok, list} -> list
+          {:error, _} -> model.available(actor, only: actions)
+        end
+
+      true ->
+        model.available(actor, only: actions)
+    end
+  end
+
+  # The offers, as the list says: available or unknown stay; nothing to do
+  # goes; refused goes, or into `refused` with `show_refused`. An offer the
+  # list doesn't have (a home that chose it) stays.
+  defp offer(datumo, nil), do: Map.merge(datumo, %{actions: datumo.offers, refused: []})
+
+  defp offer(%{model: model} = datumo, list) do
+    status = Map.new(list, &{&1.title, &1})
+    show_refused? = Datumo.Available.config(model)[:show_refused] == true
+    says = Live.words(model, :refused, "Not possible right now.")
+
+    {actions, refused} =
+      Enum.reduce(Enum.reverse(datumo.offers), {[], []}, fn offer, {actions, refused} ->
+        case status[offer.title] do
+          %{status: :nothing_to_do} ->
+            {actions, refused}
+
+          %{status: :refused} = entry when show_refused? ->
+            {actions, [Map.put(offer, :says, entry.says || says) | refused]}
+
+          %{status: :refused} ->
+            {actions, refused}
+
+          _ ->
+            {[offer | actions], refused}
+        end
+      end)
+
+    Map.merge(datumo, %{actions: actions, refused: refused})
   end
 
   @doc false
@@ -137,7 +200,9 @@ defmodule Datumo.Live.Home do
       datumo
       | sections:
           Enum.map(datumo.sections, &load(&1, socket.assigns[:actor], path, socket.router)),
-        actions: Enum.map(datumo.actions, &Map.put(&1, :return_to, path))
+        actions: Enum.map(datumo.actions, &Map.put(&1, :return_to, path)),
+        offers: Enum.map(datumo.offers, &Map.put(&1, :return_to, path)),
+        refused: Enum.map(datumo.refused, &Map.put(&1, :return_to, path))
     }
 
     {:noreply, assign(socket, :datumo, datumo)}
@@ -156,6 +221,9 @@ defmodule Datumo.Live.Home do
 
     {:noreply, assign(socket, :datumo, %{datumo | sections: sections})}
   end
+
+  def handle_info(_page, {:datumo_available, list}, socket),
+    do: {:noreply, assign(socket, :datumo, offer(socket.assigns.datumo, list))}
 
   def handle_info(_page, _message, socket), do: {:noreply, socket}
 

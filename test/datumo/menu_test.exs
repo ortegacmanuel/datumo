@@ -119,6 +119,12 @@ defmodule Datumo.MenuTest do
     assert %{actor: :member} = Model.menu(@both, as: :nobody_it_is)
   end
 
+  test "what S tries: the actions of every home the actor has, together" do
+    assert Datumo.Available.home_actions(Model, @both) == ["Announce"]
+    assert Datumo.Available.home_actions(Model, @ana) == []
+    assert Datumo.Available.home_actions(Model, nil) == ["Suggest a book"]
+  end
+
   test "nobody: the public home, with what anyone may start" do
     assert Model.menu(nil) == %{
              actor: :public,

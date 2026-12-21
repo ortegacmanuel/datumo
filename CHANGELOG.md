@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.83 (2026-12-22)
+
+  * Experimental: what an actor can do now follows its homes.
+    `Datumo.Available.home_actions/2` gives the actions of every home the
+    actor has (`Datumo.Menu`, each `as:`), together. The actor's server
+    (`Model.watch_available/2`) and the `available` key of MCP and HTTP
+    answers try only those: what a person finds on a home. The ones about
+    one record are reached through a view's rows. `Model.available/2`
+    still tries every state change access allows when asked without
+    `only:`.
+
 ## 0.7.82 (2026-12-21)
 
   * The default home (`Datumo.Menu`, an actor without `home:`) offers

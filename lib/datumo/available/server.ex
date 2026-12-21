@@ -4,7 +4,8 @@ defmodule Datumo.Available.Server do
   the process behind `Datumo.Available.watch/3`. One per model and actor,
   under the model's `Datumo.App` when its `Datumo.Available` switch is on.
 
-    * It works the list out when it starts (`Datumo.Available.compute/5`)
+    * It works the list out when it starts (`Datumo.Available.compute/5`,
+      for the actor's homes' actions, `Datumo.Available.home_actions/2`)
       and replies to each watcher with it.
     * It waits for the event types the dry runs read, and only those: a
       relay process subscribes to them in the store, and is replaced by a
@@ -147,7 +148,8 @@ defmodule Datumo.Available.Server do
         model.__datumo_model__(),
         store,
         model.__datumo_identity__(),
-        actor
+        actor,
+        only: Datumo.Available.home_actions(model, actor)
       )
 
     :telemetry.execute(

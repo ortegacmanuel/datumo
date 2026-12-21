@@ -151,8 +151,10 @@ defmodule Datumo.Transport do
       view `Datumo.Loop.landing/4` lands on (args are the values it's read
       with: the ones its read model declares, none when it needs none), or
       `%{"home" => true}`;
-    * `"available"`: `Datumo.Available.list/5`'s entries, every status, each
-      with its `"slug"` (`nil` for one that can't be called from outside).
+    * `"available"`: `Datumo.Available.list/5`'s entries for the actions
+      the caller's homes offer (`Datumo.Available.home_actions/2`, since
+      0.7.83), every status, each with its `"slug"` (`nil` for one that
+      can't be called from outside).
   """
   def loop(model, %Slice{name: title}, params, events, actor) do
     served = slices(model)
@@ -185,7 +187,7 @@ defmodule Datumo.Transport do
   end
 
   defp available(model, slugs, actor) do
-    for entry <- model.available(actor) do
+    for entry <- model.available(actor, only: Datumo.Available.home_actions(model, actor)) do
       %{
         "title" => entry.title,
         "slug" => slugs[entry.title],

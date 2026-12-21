@@ -113,6 +113,11 @@ defmodule Datumo.AvailableTest do
     end
   end
 
+  test "the homes' actions: what a home offers, not what's about one record" do
+    assert Datumo.Available.home_actions(Model, @ana) == ["Leave all courses"]
+    assert Datumo.Available.home_actions(Model, @tea) == []
+  end
+
   describe "the switch" do
     test "off unless the app turns it on; a module outside any app gets the defaults" do
       assert Datumo.Available.config(Model) == [
@@ -200,14 +205,9 @@ defmodule Datumo.AvailableTransportTest do
 
   test "with the switch on for the actor: what they can do now, every status" do
     switch([enabled: true, actors: [:student]], fn ->
+      # What the home offers: "Enrol" is about one course, reached from
+      # a view's rows, not from the home.
       assert mcp("enrol", %{"course_id" => "c1"}, @ana)["available"] == [
-               %{
-                 "title" => "Enrol",
-                 "slug" => "enrol",
-                 "status" => "unknown",
-                 "reason" => nil,
-                 "says" => nil
-               },
                %{
                  "title" => "Leave all courses",
                  "slug" => "leave-all-courses",
@@ -239,8 +239,8 @@ defmodule Datumo.AvailableTransportTest do
                "args" => %{"course_id" => "c4"}
              }
 
-      # The list tries what the actor provides, not this command's params.
-      assert [%{"title" => "Open course", "status" => "available"}] = answer["available"]
+      # "Open course" is about one course: the teacher's home offers nothing.
+      assert answer["available"] == []
       assert [%{"type" => "CourseOpened"}] = answer["events"]
     end)
   end

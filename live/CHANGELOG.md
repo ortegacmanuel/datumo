@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.23 (2026-12-22)
+
+Needs Datumo 0.7.83.
+
+  * Experimental: "Available now" on the home. With the app's
+    `Datumo.Available` switch on for the actor, the home's actions are
+    tried first and kept up to date while the page is open
+    (`Model.watch_available/2`): an action the decider would refuse, or
+    has nothing to do for, goes; one it would accept or can't tell about
+    yet stays. With `show_refused: true` the refused ones are in
+    `@datumo.refused`, each with `says`, and the generated home shows them
+    greyed out (`message :refused` in the vocabulary says the default
+    words). The first render works the list out too, so nothing comes and
+    goes as the page connects. With the switch off the home is as before;
+    existing homes need no change (they don't show the refused ones).
+
 ## 0.1.22 (2026-12-21)
 
 Needs Datumo 0.7.78.

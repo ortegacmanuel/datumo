@@ -96,7 +96,7 @@ defmodule Datumo.AvailableServerTest do
     try do
       open(store, "c1")
       {:ok, _} = watch(@ana, quiet: 100)
-      assert_receive {^id, %{actions: 2, folds: 2}, %{types: types}}, 1_000
+      assert_receive {^id, %{actions: 1, folds: 1}, %{types: types}}, 1_000
       assert MapSet.member?(types, "StudentEnrolled")
 
       for course <- ["c1"], do: {:ok, _} = Model.execute("Enrol", %{"course_id" => course}, @ana)

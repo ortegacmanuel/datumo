@@ -146,6 +146,22 @@ defmodule Datumo.Available do
   end
 
   @doc """
+  The state changes `actor`'s homes offer (since 0.7.83): the actions of
+  each of its homes (`Datumo.Menu`, `as:` each one), together. What the
+  server keeps up to date and the transports answer: what a person finds
+  on a home, not every state change access allows (those about one record
+  are reached through a view's rows).
+  """
+  def home_actions(model, actor) when is_atom(model) do
+    menu = model.menu(actor)
+
+    homes =
+      if menu.homes == [], do: [menu], else: Enum.map(menu.homes, &model.menu(actor, as: &1))
+
+    homes |> Enum.flat_map(& &1.actions) |> Enum.uniq()
+  end
+
+  @doc """
   Tells the calling process what `actor` can do now, and again each time it
   changes (since 0.7.81, experimental): `{:ok, list}` now, then
   `{:datumo_available, list}` messages, as long as the caller lives. One

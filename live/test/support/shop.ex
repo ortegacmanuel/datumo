@@ -63,8 +63,17 @@ defmodule Datumo.LiveTest.Identity do
   def identify(_), do: nil
 end
 
+# The store a test that tries the model's decisions sets (the home's
+# "Available now").
+defmodule Datumo.LiveTest.Store do
+  def get, do: :persistent_term.get({__MODULE__, :store}, nil)
+end
+
 defmodule Datumo.LiveTest.Model do
-  use Datumo.Model, name: "Shop", identity: Datumo.LiveTest.Identity
+  use Datumo.Model,
+    name: "Shop",
+    identity: Datumo.LiveTest.Identity,
+    store: {Datumo.LiveTest.Store, :get, []}
 
   alias Datumo.LiveTest
 

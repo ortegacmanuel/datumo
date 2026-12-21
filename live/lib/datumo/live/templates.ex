@@ -515,7 +515,10 @@ defmodule Datumo.Live.Templates do
       Where each actor starts, and where it comes back to after a choice:
       the state of things as it sees it (a section per view, each with the
       choices its rows open) and what it may start (the header's buttons).
-      Nobody signed in: the app's landing (the `:public` slices).
+      Nobody signed in: the app's landing (the `:public` slices). With the
+      app's `Datumo.Available` switch on, the buttons are what the actor
+      can do now, kept up to date; `show_refused: true` greys out the rest
+      (`Datumo.Live.Home`).
 
       Who it's for and what's on it are the model's: its `actors`, each
       one's `home:` or the default (`Datumo.Live.home/4`). To choose here
@@ -539,6 +542,14 @@ defmodule Datumo.Live.Templates do
             <#{web}.UI.button :for={a <- @datumo.actions} navigate={Datumo.Live.link(a, %{})}>
               {a.label}
             </#{web}.UI.button>
+            <span
+              :for={a <- @datumo.refused}
+              title={a.says}
+              aria-disabled="true"
+              class="inline-flex cursor-not-allowed items-center rounded-field border border-line px-4 py-2 text-sm font-semibold text-ink-faint"
+            >
+              {a.label}
+            </span>
           </:actions>
           <div class="space-y-8">
             <#{web}.UI.empty
