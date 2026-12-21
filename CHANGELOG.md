@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.81 (2026-12-21)
+
+  * Experimental: what an actor can do now, kept up to date.
+    `Model.watch_available(actor)` (`Datumo.Available.watch/3`) answers
+    `{:ok, list}` and then sends the caller `{:datumo_available, list}`
+    each time the list changes. Behind it, one `Datumo.Available.Server`
+    per actor, however many watch: it waits for the event types its dry
+    runs read (and only those), works the list out again after a burst of
+    them (50 ms of quiet), and stops 30 s after its last watcher is gone.
+    One node only. `Datumo.App` starts its registry and supervisor only
+    when the app's `Datumo.Available` switch is on; with it off, nothing
+    changes and `watch_available` answers `{:error, :disabled}`.
+  * Each recompute emits `[:datumo, :available, :recompute]` (telemetry:
+    `duration`, `actions`, `folds`; `model`, `types`). Within a recompute,
+    state changes with the same decider and query share one fold.
+    `Datumo.Available.compute/5` returns the list with the types read and
+    the folds run. Datumo now declares `:telemetry` (it already came with
+    Ecto).
+  * `Datumo.Entry.try/7` takes a `fold:` option (the default is
+    `Datumo.Decide.fold/3`).
+
 ## 0.7.80 (2026-12-21)
 
   * MCP, HTTP and the CLI return the loop after a command: the answer to a

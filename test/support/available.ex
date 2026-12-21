@@ -178,10 +178,16 @@ defmodule Datumo.AvailableTest.Identity do
   end
 end
 
+# The test's store: its own (async tests), or the one a test shares with the
+# servers it starts, which run in other processes.
+defmodule Datumo.AvailableTest.Store do
+  def get, do: Process.get(:available_store) || :persistent_term.get({__MODULE__, :shared}, nil)
+end
+
 defmodule Datumo.AvailableTest.Model do
   use Datumo.Model,
     name: "School",
-    store: {Process, :get, [:available_store]},
+    store: {Datumo.AvailableTest.Store, :get, []},
     identity: Datumo.AvailableTest.Identity
 
   alias Datumo.AvailableTest, as: T

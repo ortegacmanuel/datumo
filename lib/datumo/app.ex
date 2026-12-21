@@ -116,7 +116,12 @@ defmodule Datumo.App do
     # The processes the capabilities the app uses need (`children/1`).
     capabilities = Datumo.Capability.children(model)
 
-    children = [indexes | layer] ++ [Datumo.RateLimit | capabilities] ++ processors
+    # The actors' servers of what they can do now, when the switch is on
+    # (`Datumo.Available.children/2`).
+    available = Datumo.Available.children(model)
+
+    children =
+      [indexes | layer] ++ [Datumo.RateLimit | capabilities] ++ available ++ processors
 
     Supervisor.init(children, strategy: :one_for_one)
   end

@@ -99,12 +99,14 @@ defmodule Datumo.Entry do
       `:forbidden`, `:store_unavailable`), or `{:error, %Ecto.Changeset{}}`
       for params that don't make a command for any reason but being empty.
   """
-  def try(%Datumo.Model{} = model, store, identity, name, params, actor) do
+  def try(%Datumo.Model{} = model, store, identity, name, params, actor, opts \\ []) do
+    fold = Keyword.get(opts, :fold, &Datumo.Decide.fold/3)
+
     with {:ok, slice} <- find(model, name, :state_change),
          :ok <- authorize(identity, slice, actor),
          {:ok, command, empty} <- trial_command(slice, params, actor),
          {:ok, store} <- resolve_store(store) do
-      with_store(name, fn -> dry_run(store, slice, command, empty) end)
+      with_store(name, fn -> dry_run(store, slice, command, empty, fold) end)
     end
   end
 
@@ -133,9 +135,10 @@ defmodule Datumo.Entry do
       :unknown
   end
 
-  defp dry_run(store, %Slice{decider: decider, name: name}, command, empty) do
-    {state, _last, _first, _read} =
-      Datumo.Decide.fold(decider, command, &Datumo.Store.read(store, &1))
+  # `fold` is `Datumo.Decide.fold/3` or one that wraps it (`Datumo.Available`
+  # shares folds and learns what was read).
+  defp dry_run(store, %Slice{decider: decider, name: name}, command, empty, fold) do
+    {state, _last, _first, _read} = fold.(decider, command, &Datumo.Store.read(store, &1))
 
     case {decider.execute(command, state), empty} do
       {{:ok, [_ | _]}, _} -> :available
@@ -382,9 +385,11 @@ defmodule Datumo.Entry do
       else: nil
   end
 
-  defp resolve_store(nil), do: raise(ArgumentError, "the model names no `store:`")
+  @doc false
+  # The store itself, from what a model names (`Datumo.Available.Server`).
+  def resolve_store(nil), do: raise(ArgumentError, "the model names no `store:`")
 
-  defp resolve_store(store) do
+  def resolve_store(store) do
     case store do
       {module, function, args} when is_atom(module) and is_atom(function) ->
         {:ok, apply(module, function, args)}

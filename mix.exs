@@ -1,7 +1,7 @@
 defmodule Datumo.MixProject do
   use Mix.Project
 
-  @version "0.7.80"
+  @version "0.7.81"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -35,6 +35,7 @@ defmodule Datumo.MixProject do
       {:fact, "~> 0.4.2"},
       {:ecto, "~> 3.12"},
       {:jason, "~> 1.4"},
+      {:telemetry, "~> 1.0"},
       {:igniter, "~> 0.8", optional: true},
       {:plug, "~> 1.16", optional: true},
       {:bandit, "~> 1.5", optional: true},

@@ -45,6 +45,18 @@ defmodule Datumo.Available do
 
   `config/1` reads it, from the app the model's module belongs to, and
   `on?/2` says whether it's on for an actor.
+
+  ## Kept up to date (since 0.7.81)
+
+  With the switch on, `Datumo.App` runs one `Datumo.Available.Server` per
+  actor someone is watching (`watch/3`, `Model.watch_available/2`). It keeps
+  the list, works it out again after the events its dry runs read (a burst
+  of them gives one recompute), and tells its watchers when it changed. It
+  stops a while after its last watcher is gone. One node only.
+
+  Each recompute emits `[:datumo, :available, :recompute]` (`:telemetry`):
+  measurements `duration` (native units), `actions` and `folds`; metadata
+  `model` and `types` (the event types it now waits for).
   """
 
   alias Datumo.Model
@@ -64,7 +76,7 @@ defmodule Datumo.Available do
   `config` is `config(model)` unless given.
   """
   def on?(model, actor, config \\ nil) when is_atom(model) do
-    config = config || config(model)
+    config = if config, do: Keyword.merge(@defaults, config), else: config(model)
 
     config[:enabled] == true and
       case config[:actors] do
@@ -79,17 +91,93 @@ defmodule Datumo.Available do
 
   @doc "What `actor` can do now. See the moduledoc."
   def list(%Model{} = model, store, identity, actor, opts \\ []) do
+    model |> compute(store, identity, actor, opts) |> elem(0)
+  end
+
+  @doc """
+  The list, with what it took: `{list, types, folds}`. `types` are the event
+  types its dry runs read (`:all` when one read every type): an event of one
+  of them may change the list, and no other can. `folds` counts the folds
+  run. Two state changes with the same decider and the same query share one
+  fold: the state only depends on those.
+  """
+  def compute(%Model{} = model, store, identity, actor, opts \\ []) do
     only = Keyword.get(opts, :only)
     params = opts |> Keyword.get(:values, %{}) |> Map.new(fn {k, v} -> {to_string(k), v} end)
+    memo = make_ref()
+    Process.put(memo, {%{}, MapSet.new(), 0})
 
-    for {_, %Slice{type: :state_change} = slice} <- Model.slices(model),
-        only == nil or slice.name in only,
-        Datumo.Entry.allowed?(identity, slice, actor) do
-      model
-      |> Datumo.Entry.try(store, identity, slice.name, params, actor)
-      |> entry(model, slice)
+    fold = fn decider, command, read ->
+      key = {decider, List.wrap(decider.query(command))}
+      {folds, types, count} = Process.get(memo)
+
+      case folds do
+        %{^key => result} ->
+          result
+
+        _ ->
+          {_, _, _, items} = result = Datumo.Decide.fold(decider, command, read)
+          Process.put(memo, {Map.put(folds, key, result), read_types(items, types), count + 1})
+          result
+      end
     end
+
+    list =
+      for {_, %Slice{type: :state_change} = slice} <- Model.slices(model),
+          only == nil or slice.name in only,
+          Datumo.Entry.allowed?(identity, slice, actor) do
+        model
+        |> Datumo.Entry.try(store, identity, slice.name, params, actor, fold: fold)
+        |> entry(model, slice)
+      end
+
+    {_, types, count} = Process.delete(memo)
+    {list, if(MapSet.member?(types, :all), do: :all, else: types), count}
   end
+
+  # A query item with no types reads every type (by its tags).
+  defp read_types(items, types) do
+    Enum.reduce(items, types, fn
+      %Datumo.Query{types: []}, acc -> MapSet.put(acc, :all)
+      %Datumo.Query{types: t}, acc -> MapSet.union(acc, MapSet.new(t))
+      :none, acc -> acc
+      _, acc -> MapSet.put(acc, :all)
+    end)
+  end
+
+  @doc """
+  Tells the calling process what `actor` can do now, and again each time it
+  changes (since 0.7.81, experimental): `{:ok, list}` now, then
+  `{:datumo_available, list}` messages, as long as the caller lives. One
+  `Datumo.Available.Server` per actor serves every caller, so two tabs cost
+  one. `{:error, :disabled}` when the switch is off for `actor`,
+  `{:error, :not_started}` when the app's `Datumo.App` isn't running it.
+  `opts`: `config:` instead of the app's (`on?/3`).
+  """
+  def watch(model, actor, opts \\ []) when is_atom(model) do
+    if on?(model, actor, opts[:config]),
+      do: Datumo.Available.Server.watch(model, actor, opts),
+      else: {:error, :disabled}
+  end
+
+  @doc """
+  The processes `Datumo.App` starts for `model` when the switch is on: the
+  registry of the actors' servers and their supervisor. None when it's off.
+  """
+  def children(model, config \\ nil) when is_atom(model) do
+    if (config || config(model))[:enabled] == true,
+      do: [
+        {Registry, keys: :unique, name: registry(model)},
+        {DynamicSupervisor, strategy: :one_for_one, name: supervisor(model)}
+      ],
+      else: []
+  end
+
+  @doc false
+  def registry(model), do: Module.concat([model, Datumo.Available.Registry])
+
+  @doc false
+  def supervisor(model), do: Module.concat([model, Datumo.Available.Supervisor])
 
   defp entry(:available, _model, slice), do: entry(slice, :available, nil, nil)
   defp entry(:nothing_to_do, _model, slice), do: entry(slice, :nothing_to_do, nil, nil)

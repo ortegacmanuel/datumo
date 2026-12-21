@@ -1276,6 +1276,12 @@ defmodule Datumo.Model do
             opts
           )
 
+      @doc """
+      Tells the calling process what `actor` can do now, and again when it
+      changes. Experimental. See `Datumo.Available.watch/3`.
+      """
+      def watch_available(actor, opts \\ []), do: Datumo.Available.watch(__MODULE__, actor, opts)
+
       @doc "The actors the model declares, in order. See `Datumo.Model.Actor`."
       def actors, do: __datumo_model__().actors
 
