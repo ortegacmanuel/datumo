@@ -160,11 +160,30 @@ defmodule Datumo.Decide do
   def fold(decider, cmd, read) do
     Code.ensure_loaded!(decider)
     first = List.wrap(decider.query(cmd))
-    {state, last, items} = follow(read, decider, read.(first), MapSet.new(first))
+    {state, last, items} = settle(read, decider, MapSet.new(first))
     {state, last, first, MapSet.to_list(items)}
   end
 
-  defp follow(read_fun, decider, events, read) do
+  # Each round reads **every** query item so far in one read and folds that
+  # read from scratch; it stops when `next_query/1` asks for nothing new. So
+  # the state and the anchor come from a single read of everything the
+  # condition watches: anything written after it is past the anchor and the
+  # condition catches it.
+  #
+  # Before 0.7.76 the follow-ups were read on their own and merged with the
+  # first read, and the anchor was the newest event of either. An event for
+  # the first query written between the two reads, followed by one for a
+  # follow-up, fell below the anchor unseen: a lost update
+  # (test/datumo/decide_anchor_test.exs). The fix costs no extra read: the
+  # last round reads the first query again along with the follow-ups.
+  defp settle(read_fun, decider, items) do
+    events =
+      items
+      |> MapSet.to_list()
+      |> read_fun.()
+      |> Enum.uniq_by(& &1["event_id"])
+      |> Enum.sort_by(& &1["store_position"])
+
     {state, last} =
       Enum.reduce(events, {decider.initial_state(), 0}, fn event, {state, _pos} ->
         {decider.apply_event(state, event), event["store_position"] || 0}
@@ -173,20 +192,12 @@ defmodule Datumo.Decide do
     new =
       if Datumo.Exported.exported?(decider, :next_query, 1),
         do:
-          state |> decider.next_query() |> List.wrap() |> Enum.reject(&MapSet.member?(read, &1)),
+          state |> decider.next_query() |> List.wrap() |> Enum.reject(&MapSet.member?(items, &1)),
         else: []
 
     case new do
-      [] ->
-        {state, last, read}
-
-      items ->
-        events =
-          (events ++ read_fun.(items))
-          |> Enum.uniq_by(& &1["event_id"])
-          |> Enum.sort_by(& &1["store_position"])
-
-        follow(read_fun, decider, events, MapSet.union(read, MapSet.new(items)))
+      [] -> {state, last, items}
+      more -> settle(read_fun, decider, MapSet.union(items, MapSet.new(more)))
     end
   end
 

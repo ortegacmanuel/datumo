@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.76 (2026-12-21)
+
+  * Fix: a decision that reads follow-up queries (`next_query/1`) could
+    miss a concurrent write. If another writer appended an event for the
+    first query and then one for a follow-up between Decide's two reads,
+    the append condition was anchored past the first event, which was
+    neither folded nor caught: the decision was made on stale state and
+    written (a lost update). Now each round reads every query item so far
+    in one read and folds it from scratch, so the state and the anchor come
+    from a single read of everything the condition watches. No extra read,
+    and no change for deciders without `next_query/1`.
+
 ## 0.7.75 (2026-12-18)
 
   * Repeats: a step that shows an existing slice again, later in the story,
