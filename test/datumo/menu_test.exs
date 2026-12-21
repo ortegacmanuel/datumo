@@ -50,6 +50,14 @@ defmodule Datumo.MenuTest.Model do
       access :librarian
     end
 
+    # Anyone may: on the public home, not on a signed-in default home.
+    state_change "Suggest a book" do
+      command Datumo.MenuTest.Announce, name: "Suggest"
+      decider EntryTest.Decider
+      produces Lending.BookLent
+      access :public
+    end
+
     state_view "My loans" do
       read_model EntryTest.MyLoans
       reads [Lending.BookLent]
@@ -87,7 +95,8 @@ defmodule Datumo.MenuTest do
   end
 
   # "Shelf's books" reads its args from the caller (`args/1`), so no default
-  # home shows it; "Loan" needs a loan; "Borrow book" a book.
+  # home shows it; "Loan" needs a loan; "Borrow book" a book; "Suggest a
+  # book" is anyone's, for the public home.
   test "an actor's default home: its views needing nothing, its changes about no one thing" do
     assert Model.menu(@ana) == %{
              actor: :member,
@@ -110,12 +119,12 @@ defmodule Datumo.MenuTest do
     assert %{actor: :member} = Model.menu(@both, as: :nobody_it_is)
   end
 
-  test "nobody: the public home" do
+  test "nobody: the public home, with what anyone may start" do
     assert Model.menu(nil) == %{
              actor: :public,
              label: "Visitor",
              views: [],
-             actions: [],
+             actions: ["Suggest a book"],
              homes: []
            }
   end

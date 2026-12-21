@@ -22,9 +22,11 @@ defmodule Datumo.Menu do
     * the views whose `access` is the actor's (or `:public`) that need
       nothing from the caller: no `args:` in the model and no `args/1`, or a
       `scope/1` that fills them from the actor ("My courses");
-    * the state changes whose `access` is the actor's (or `:public`) that
-      aren't about one thing: no id field (`id`, `*_id`) to fill
-      ("Open course", not "Enroll student", which a view's rows lead to).
+    * the state changes whose `access` is the actor's that aren't about one
+      thing: no id field (`id`, `*_id`) to fill ("Open course", not "Enroll
+      student", which a view's rows lead to). `:public` ones only on the
+      public home (since 0.7.82): someone signed in isn't offered to
+      register or to reset a password. A `home:` that lists one keeps it.
 
   Either way only slices the actor may call (`can?`): the model decides
   access, a home only chooses what to show.
@@ -80,7 +82,12 @@ defmodule Datumo.Menu do
           do: s
 
     {for(%Slice{type: :state_view} = s <- slices, needs_nothing?(s), do: s.name),
-     for(%Slice{type: :state_change} = s <- slices, not about_one?(s), do: s.name)}
+     for(
+       %Slice{type: :state_change} = s <- slices,
+       not about_one?(s),
+       s.access != :public or name in [nil, :public],
+       do: s.name
+     )}
   end
 
   @doc """

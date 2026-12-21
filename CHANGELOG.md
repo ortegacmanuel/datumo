@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.82 (2026-12-21)
+
+  * The default home (`Datumo.Menu`, an actor without `home:`) offers
+    `:public` state changes only on the public home: someone signed in is
+    no longer offered to register, accept an invitation or reset a
+    password. A `home:` that lists one keeps it, and public views stay on
+    every home. On datumo_live's default home, a signed-in actor's actions
+    may get shorter; nothing else changes for apps.
+
 ## 0.7.81 (2026-12-21)
 
   * Experimental: what an actor can do now, kept up to date.
