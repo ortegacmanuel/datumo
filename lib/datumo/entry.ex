@@ -79,6 +79,82 @@ defmodule Datumo.Entry do
     end
   end
 
+  @doc """
+  Tries the state change named `name` without writing anything (since
+  0.7.79): what `execute/6` would answer now, as advice. Experimental.
+
+  The access check and the command are as in `execute/6`, except that the
+  command's required fields may be empty: the person hasn't said them yet.
+  The decider folds and decides as it would; nothing is appended. What only
+  the real run decides (uniqueness, personal-data protection, a race with
+  another writer) isn't checked, so the answer can still change.
+
+    * `:available`: the decider would write events;
+    * `:nothing_to_do`: it would accept and write nothing (`{:ok, []}`);
+    * `{:refused, reason}`: it refuses with every required field given;
+    * `:unknown`: it can't tell yet. Some required fields are empty and the
+      decider didn't accept, or the decider (or the command's `generated/1`
+      for this actor) raised (logged);
+    * `{:error, reason}`: as `execute/6` (`:unknown_slice`, `:retired_slice`,
+      `:forbidden`, `:store_unavailable`), or `{:error, %Ecto.Changeset{}}`
+      for params that don't make a command for any reason but being empty.
+  """
+  def try(%Datumo.Model{} = model, store, identity, name, params, actor) do
+    with {:ok, slice} <- find(model, name, :state_change),
+         :ok <- authorize(identity, slice, actor),
+         {:ok, command, empty} <- trial_command(slice, params, actor),
+         {:ok, store} <- resolve_store(store) do
+      with_store(name, fn -> dry_run(store, slice, command, empty) end)
+    end
+  end
+
+  # The command from what the person has said so far: when the only errors
+  # are required fields left empty, the command is built anyway, with those
+  # fields nil, and they're returned.
+  # A command whose `generated/1` raises for this actor is unknown too
+  # (logged): `execute` would raise; a list of what's available shouldn't.
+  defp trial_command(%Slice{name: name, command: %{module: module}}, params, actor) do
+    case command(module, params, actor) do
+      {:ok, command} ->
+        {:ok, command, []}
+
+      {:error, %Ecto.Changeset{errors: errors} = changeset} ->
+        if Enum.all?(errors, fn {_, {_, opts}} -> opts[:validation] == :required end),
+          do: {:ok, Ecto.Changeset.apply_changes(changeset), Keyword.keys(errors)},
+          else: {:error, changeset}
+    end
+  rescue
+    e ->
+      Logger.warning(
+        "#{inspect(name)}: its command can't be built for this actor, so it's unknown: " <>
+          Exception.message(e)
+      )
+
+      :unknown
+  end
+
+  defp dry_run(store, %Slice{decider: decider, name: name}, command, empty) do
+    {state, _last, _first, _read} =
+      Datumo.Decide.fold(decider, command, &Datumo.Store.read(store, &1))
+
+    case {decider.execute(command, state), empty} do
+      {{:ok, [_ | _]}, _} -> :available
+      {{:ok, []}, []} -> :nothing_to_do
+      {{:error, reason}, []} -> {:refused, reason}
+      {_, _empty} -> :unknown
+    end
+  rescue
+    e ->
+      # With fields still empty a decider may well trip over a nil; with
+      # every field given, raising is a bug worth a warning.
+      text =
+        "#{inspect(name)}: the decider raised trying it, so it's unknown: " <>
+          Exception.message(e)
+
+      if empty == [], do: Logger.warning(text), else: Logger.debug(text)
+      :unknown
+  end
+
   @doc "Reads the state view named `name`. See the moduledoc."
   def read(%Datumo.Model{} = model, store, identity, name, args, actor) do
     with {:ok, slice} <- find(model, name, :state_view),

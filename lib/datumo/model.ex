@@ -1247,6 +1247,35 @@ defmodule Datumo.Model do
       def can?(slice, actor),
         do: Datumo.Entry.can?(__datumo_model__(), unquote(identity), slice, actor)
 
+      @doc """
+      Tries the state change `slice` with `params` for `actor` without
+      writing anything. Experimental. See `Datumo.Entry.try/6`.
+      """
+      def try(slice, params, actor),
+        do:
+          Datumo.Entry.try(
+            __datumo_model__(),
+            Datumo.Store.Personal.over(__MODULE__, unquote(Macro.escape(store))),
+            unquote(identity),
+            slice,
+            params,
+            actor
+          )
+
+      @doc """
+      What `actor` can do now: every state change it may call, tried with
+      what it provides. Experimental. See `Datumo.Available.list/5`.
+      """
+      def available(actor, opts \\ []),
+        do:
+          Datumo.Available.list(
+            __datumo_model__(),
+            Datumo.Store.Personal.over(__MODULE__, unquote(Macro.escape(store))),
+            unquote(identity),
+            actor,
+            opts
+          )
+
       @doc "The actors the model declares, in order. See `Datumo.Model.Actor`."
       def actors, do: __datumo_model__().actors
 

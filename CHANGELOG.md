@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.79 (2026-12-21)
+
+  * Experimental: what an actor can do now, headless, with no screen yet.
+    `Model.try(title, params, actor)` (`Datumo.Entry.try/6`) runs a state
+    change's decider without writing anything: `:available`,
+    `:nothing_to_do` (it accepts and writes nothing), `{:refused, reason}`,
+    `:unknown` (required fields the person hasn't said yet and the decider
+    didn't accept, or a decider or `generated/1` that raised, logged), or
+    `execute`'s errors. Uniqueness, personal-data protection and races are
+    only checked by the real run, so the answer is advice.
+  * `Model.available(actor, opts)` (`Datumo.Available.list/5`): every state
+    change the actor's access allows, in `model.ex` order, each tried with
+    what the actor provides, as `%{title:, status:, reason:, says:}`
+    (`says` is the model's words for a refusal, when it has some). `values:`
+    tries them with a row's values, `only:` limits the titles. Every status
+    is returned; each renderer chooses what to show.
+  * The switch, off by default: `config :app, Datumo.Available, enabled:,
+    actors:, show_refused:, row_cap:`, read with `Datumo.Available.config/1`
+    and `on?/2`. Nothing reads it yet; nothing changes for apps.
+
 ## 0.7.78 (2026-12-21)
 
   * The loop's row check moves to the model: `mix datumo.verify`'s `:loop`
