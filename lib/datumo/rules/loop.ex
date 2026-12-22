@@ -11,6 +11,13 @@ defmodule Datumo.Rules.Loop do
   reported too (`Datumo.Loop.blind_rows/2`). Until 0.7.78 that was
   `mix datumo.live.check`'s; it is the model's, so it is here.
 
+  A command offered on a screen with views (`screen/1` in `Datumo.Model`,
+  since 0.7.84) should show its result there: one of the screen's views
+  reads what it produces, or leads to it as a next step. Otherwise it is
+  reported with the view the person lands on instead
+  (`Datumo.Loop.screen_gaps/2`). A command on a screen of its own, a
+  focused page, is closed by where it lands.
+
   It runs on the model alone, so it holds for apps without pages too (API,
   MCP). Not served slices, `:system` ones and a pack's are left out.
 
@@ -48,6 +55,12 @@ defmodule Datumo.Rules.Loop do
         {view.name,
          "#{inspect(view.name)} (#{chapter}): its rows offer #{inspect(action)} and come back " <>
            "here, but this view doesn't read what it produces; the person won't see the change"}
+      end ++
+      for {screen, command, lands_on} <- Datumo.Loop.screen_gaps(model, module) do
+        {command,
+         "#{inspect(command)} is offered on the screen #{inspect(screen)}, but none of its views " <>
+           "shows what it produces: the person is taken to #{inspect(lands_on)}. Let a view of " <>
+           "#{inspect(screen)} read it, or give the command a screen of its own"}
       end
   end
 end

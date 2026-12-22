@@ -14,6 +14,12 @@
     in `screen`.
   * The `:screens` rule (a warning): the steps on one screen are for one
     actor, and its views that take arguments take the same ones.
+  * The `:loop` rule's screen clause (EM3, step 2; a warning): a command
+    offered on a screen with views should show its result there (one of
+    its views reads what it produces, or leads to it as a next step);
+    otherwise it says where the person is taken instead
+    (`Datumo.Loop.screen_gaps/2`). A command on a screen of its own (a
+    focused page) is closed by where it lands.
   * `screen` goes through the model's JSON (`to_map/1`, `from_map/1`).
     Nothing changes for a model without screens.
 

@@ -93,6 +93,33 @@ defmodule Datumo.Loop do
   end
 
   @doc """
+  Commands offered in place on a screen that doesn't show their result
+  (since 0.7.84, `Datumo.Model.screens/1`), as `{screen, command, lands_on}`:
+  the command names a screen that has views, none of those views reads what
+  it produces (directly or through automations), and none leads to it as a
+  next step (`next_step:`, `module`'s scenarios). `lands_on` is the view the
+  person is taken to instead (`landing_views/2`'s first). A command on a
+  screen of its own (no views) is closed by its landing; a command no view
+  shows at all is `blind/1`'s, not this.
+  """
+  def screen_gaps(%Model{} = model, module) when is_atom(module) do
+    for screen <- Model.screens(model),
+        screen.views != [],
+        %{title: command} <- screen.commands,
+        elsewhere = landing_views(model, command),
+        elsewhere != [],
+        not Enum.any?(elsewhere, &(&1.name in screen.views)),
+        not Enum.any?(screen.views, &(command in next_steps(module, &1))),
+        do: {screen.name, command, hd(elsewhere).name}
+  end
+
+  defp next_steps(module, view) do
+    if function_exported?(module, :__datumo_model__, 0),
+      do: Model.next_steps(module, view),
+      else: []
+  end
+
+  @doc """
   Where a person lands after the state change `title` went through, as a
   place in the model:
 

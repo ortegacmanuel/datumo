@@ -3,9 +3,10 @@ defmodule Datumo.Rules.Screens do
   A screen holds together (see `Datumo.Model.screen/1`, since 0.7.84). The
   steps that name one screen are what one person sees on one page, so:
 
-    * **one actor:** its slices' `access` agree. Steps for different actors
-      on one screen are two screens drawn alike, or a lane the board puts
-      in the wrong place;
+    * **one actor:** one person can be on every step: some step's access
+      reaches all the others' (`Datumo.Loop.visible?/2`; a student sees a
+      `:public` view). Steps for different actors on one screen are two
+      screens drawn alike, or a lane the board puts in the wrong place;
     * **one subject:** the views on it that take arguments (`args:` on the
       read model) take the same ones, of the same types: the page gets them
       once, from its address. A view without `args` fits any screen.
@@ -37,7 +38,7 @@ defmodule Datumo.Rules.Screens do
 
   defp offences(screen, by_name) do
     actors =
-      if length(screen.access) > 1,
+      if not one_person?(screen.access),
         do: [
           {screen.name,
            "screen #{inspect(screen.name)}: its steps are for different actors " <>
@@ -67,4 +68,11 @@ defmodule Datumo.Rules.Screens do
 
     actors ++ subjects
   end
+
+  # One person can be on every step: someone whose access reaches each
+  # step's (`Datumo.Loop.visible?/2`): a student sees a `:public` view.
+  defp one_person?(access) when length(access) < 2, do: true
+
+  defp one_person?(access),
+    do: Enum.any?(access, fn who -> Enum.all?(access, &Datumo.Loop.visible?(&1, who)) end)
 end

@@ -182,7 +182,90 @@ defmodule Datumo.ScreensTest do
 
     assert [{"Desk", actors}, {"Desk", subjects}] = warnings(module)
     assert actors =~ "different actors (:member, :librarian)"
+
+    public =
+      compile(
+        String.replace(
+          @lending,
+          ~s|reads [Lending.BookLent]\n    access :member|,
+          ~s|reads [Lending.BookLent]\n    access :public|
+        )
+      )
+
+    assert [%{access: [:public, :member]} | _] = Model.screens(public.__datumo_model__())
+    assert warnings(public) == []
     assert subjects =~ "different arguments"
     assert Datumo.Rules.severity(Datumo.Rules.Screens) == :warning
+  end
+
+  defp loop(module), do: Datumo.Rules.Loop.check(%Datumo.Rules{model: module})
+
+  test "loop: a command offered on a screen shows its result there, or it's its own screen" do
+    assert loop(compile(@lending)) == []
+
+    module =
+      compile("""
+      produced_elsewhere ["BookAdded"]
+
+      chapter "Lending" do
+        state_view "Shelf" do
+          read_model Lending.Loans
+          reads [Lending.BookAdded]
+          access :member
+          screen "Desk"
+        end
+
+        state_change "Lend" do
+          command Lending.LendBook
+          decider Lending.Decider
+          produces Lending.BookLent
+          access :member
+          screen "Desk"
+        end
+
+        state_view "Loans" do
+          read_model Lending.Loans
+          reads [Lending.BookLent]
+          access :member
+          screen "Loans"
+        end
+      end
+      """)
+
+    assert [{"Lend", message}] = loop(module)
+    assert message =~ ~s|offered on the screen "Desk"|
+    assert message =~ ~s|taken to "Loans"|
+
+    # Its own screen, a focused page: where it lands closes the loop.
+    own =
+      compile("""
+      produced_elsewhere ["BookAdded"]
+
+      chapter "Lending" do
+        state_view "Shelf" do
+          read_model Lending.Loans
+          reads [Lending.BookAdded]
+          access :member
+          screen "Desk"
+        end
+
+        state_change "Lend" do
+          command Lending.LendBook
+          decider Lending.Decider
+          produces Lending.BookLent
+          access :member
+          screen "Lend a book"
+        end
+
+        state_view "Loans" do
+          read_model Lending.Loans
+          reads [Lending.BookLent]
+          access :member
+          screen "Loans"
+        end
+      end
+      """)
+
+    assert loop(own) == []
   end
 end
