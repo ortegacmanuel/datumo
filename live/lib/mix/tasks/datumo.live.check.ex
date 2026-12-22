@@ -26,8 +26,14 @@ defmodule Mix.Tasks.Datumo.Live.Check do
 
       mix datumo.live.check
 
+  In a model that says its screens (`screen "…"`, `Datumo.Live.screens?/1`),
+  a screen is a page (`use Datumo.Live.Page, screen: "…"`): every screen
+  wants one, and a served slice on no screen has none, said in one line
+  (`"Title": no page (still served on API, MCP, CLI)`), not a problem.
+
   It exits non-zero when a page names a slice the model doesn't serve or a
-  served slice has no page.
+  screen it doesn't have, or a served slice (a screen, in a model with
+  screens) has no page.
   """
   use Mix.Task
 
@@ -62,14 +68,56 @@ defmodule Mix.Tasks.Datumo.Live.Check do
           title <- titles,
           do: title
 
+    screen_pages =
+      for m <- modules,
+          Code.ensure_loaded?(m) and function_exported?(m, :__datumo_live__, 0),
+          %{model: model, screen: name} <- [m.__datumo_live__()],
+          model == info.model,
+          do: {name, m}
+
+    screens = Datumo.Model.screens(info.model.__datumo_model__())
+    screens? = screens != []
+    names = Enum.map(screens, & &1.name)
+
+    # In a model with screens, a screen page is the page of each slice on it.
+    on_screen_pages =
+      for {name, _} <- screen_pages,
+          s <- screens,
+          s.name == name,
+          title <- s.views ++ Enum.map(s.commands, & &1.title),
+          do: title
+
+    screen_of =
+      for s <- screens,
+          title <- s.views ++ Enum.map(s.commands, & &1.title),
+          into: %{},
+          do: {title, s.name}
+
+    paged = Enum.map(pages, &elem(&1, 0)) ++ controllers ++ on_screen_pages
+    missing = for title <- Map.keys(served) -- paged, title not in without, do: title
+
     errors =
       for {title, m} <- pages, not Map.has_key?(served, title) do
         "#{inspect(m)}: #{inspect(title)} isn't a slice the model serves (retired, renamed, or no `access`)"
       end ++
-        for title <- Map.keys(served) -- (Enum.map(pages, &elem(&1, 0)) ++ controllers),
-            title not in without do
-          "#{inspect(title)} has no page: mix datumo.live.gen.page #{inspect(title)}"
+        for {name, m} <- screen_pages, name not in names do
+          "#{inspect(m)}: #{inspect(name)} isn't a screen of the model (no slice says `screen #{inspect(name)}`)"
+        end ++
+        if screens? do
+          for name <- missing |> Enum.map(&screen_of[&1]) |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+            "the screen #{inspect(name)} has no page: mix datumo.live.gen.page --screen #{inspect(name)}"
+          end
+        else
+          for title <- missing do
+            "#{inspect(title)} has no page: mix datumo.live.gen.page #{inspect(title)}"
+          end
         end
+
+    # A served slice on no screen: no page, by the model's say.
+    no_page = if screens?, do: Enum.filter(missing, &is_nil(screen_of[&1])), else: []
+
+    for title <- Enum.sort(no_page),
+        do: Mix.shell().info("#{inspect(title)}: no page (still served on API, MCP, CLI)")
 
     warnings =
       for {title, _} <- pages,
@@ -92,7 +140,8 @@ defmodule Mix.Tasks.Datumo.Live.Check do
     case errors do
       [] ->
         Mix.shell().info(
-          "datumo.live.check: #{length(pages)} page(s), every served slice has one"
+          "datumo.live.check: #{length(pages) + length(screen_pages)} page(s), " <>
+            if(screens?, do: "every screen has one", else: "every served slice has one")
         )
 
       errors ->

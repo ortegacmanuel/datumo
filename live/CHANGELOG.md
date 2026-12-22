@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.25 (2026-12-22)
+
+Needs Datumo 0.7.85 (`Datumo.Loop.leads_to/1`).
+
+  * Screens are pages. In a model that says its screens (`screen "…"` on
+    its slices, `Datumo.Live.screens?/1`), a page is a screen's:
+    `use Datumo.Live.Page, model: …, screen: "My courses"`
+    (`Datumo.Live.Screen`), every view on the screen and every state
+    change on it together. A model with no `screen` line works as before:
+    a page per served slice.
+  * In place: a row's action whose state change is on the same screen
+    runs there (nothing to type: at once; something to type: its form
+    opens on the page, prefilled with the row's ids). One on another
+    screen links to that screen's form; one offered only on another
+    screen's rows isn't offered.
+  * A view's own actions: a state change the view leads to through its
+    arguments alone (`kind: :subject`) is the page's, shown once and
+    filled from the URL (`Datumo.Live.subject_actions/4`), not each row's.
+  * Carried ids: an id a page was handed (the URL's query, a row) is
+    `carried: true` in its fields (`Datumo.Live.carry/2`); the installed
+    components keep it in the form, hidden.
+  * `Datumo.Live.pages/2` maps each slice on a screen to its screen page,
+    so landing, links and the navigation find it (one entry per screen,
+    named for it). No `__datumo_live_slices__` needed for a screen.
+  * `mix datumo.live.gen.page --screen "Name"`; `--all` writes a page per
+    screen in a model with screens.
+  * `mix datumo.live.check`: every screen wants a page; a served slice on
+    no screen says `no page (still served on API, MCP, CLI)`, not a problem.
+  * Components (`mix datumo.live.install`): `inputs` (carried ids hidden),
+    `screen`, and row actions that run in place. An app's own copy needs
+    them for screen pages: copy them from the new template.
+
 ## 0.1.24 (2026-12-22)
 
 Needs Datumo 0.7.83.

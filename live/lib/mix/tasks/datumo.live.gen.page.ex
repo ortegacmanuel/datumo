@@ -22,6 +22,17 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   `--all` writes the home and the pages of every served slice that has
   none.
 
+  In a model that says its screens (`screen "…"` on its slices), a page is a
+  screen's:
+
+      mix datumo.live.gen.page --screen "My courses"
+
+  writes `<App>Web.Pages.MyCourses` at `/my-courses`, `use Datumo.Live.Page,
+  screen: "My courses"` (`Datumo.Live.Screen`): its views and its state
+  changes together. `--all` then writes the home and a page per screen; a
+  served slice on no screen gets none (it's still served on the API, MCP
+  and the CLI).
+
   An app with areas (a signed-in panel, an admin area, each its own
   `live_session` with its own checks) puts a page in one of them:
 
@@ -52,25 +63,69 @@ defmodule Mix.Tasks.Datumo.Live.Gen.Page do
   def run(args) do
     {opts, titles} =
       OptionParser.parse!(args,
-        strict: [all: :boolean, home: :boolean, in: :string, path: :string]
+        strict: [
+          all: :boolean,
+          home: :boolean,
+          in: :string,
+          path: :string,
+          screen: :keep
+        ]
       )
 
     info = App.info()
     router = File.read!(info.router)
 
     served = Map.new(Datumo.Live.served(info.model), fn {_, s} -> {s.name, s} end)
+    screens = Datumo.Model.screens(info.model.__datumo_model__())
 
     if opts[:home] || opts[:all], do: home(info)
 
-    titles =
+    names =
       cond do
-        opts[:all] -> for {_, s} <- Datumo.Live.served(info.model), do: s.name
-        titles != [] or opts[:home] -> titles
-        true -> Mix.raise(~s|mix datumo.live.gen.page "Slice title" (or --home, --all)|)
+        opts[:all] and screens != [] -> Enum.map(screens, & &1.name)
+        true -> Keyword.get_values(opts, :screen)
       end
 
-    if (opts[:in] || opts[:path]) && length(titles) != 1,
-      do: Mix.raise("--in and --path place one page: give one slice title")
+    if (opts[:in] || opts[:path]) && length(names) + length(titles) > 1,
+      do: Mix.raise("--in and --path place one page: give one slice title or one screen")
+
+    for name <- names do
+      screen =
+        Enum.find(screens, &(&1.name == name)) ||
+          Mix.raise(
+            "#{inspect(name)} isn't a screen of the model; its screens: " <>
+              Enum.map_join(screens, ", ", &inspect(&1.name))
+          )
+
+      module = App.page_module(info.web, name)
+
+      App.write_new(
+        App.page_file(info, name),
+        Templates.page(info.web, module, info.model, name, :screen)
+      )
+
+      route(info, router, %{name: name, access: List.first(screen.access)}, module, opts)
+    end
+
+    titles =
+      cond do
+        opts[:all] and screens != [] ->
+          []
+
+        opts[:all] ->
+          for {_, s} <- Datumo.Live.served(info.model), do: s.name
+
+        names != [] ->
+          titles
+
+        titles != [] or opts[:home] ->
+          titles
+
+        true ->
+          Mix.raise(
+            ~s|mix datumo.live.gen.page "Slice title" (or --screen "Name", --home, --all)|
+          )
+      end
 
     for title <- titles do
       slice =

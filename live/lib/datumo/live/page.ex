@@ -5,6 +5,9 @@ defmodule Datumo.Live.Page do
       use CoursesWeb, :live_view
       use Datumo.Live.Page, model: Courses.Model, slice: "Enroll student"
 
+  or over one screen of it, its views and state changes together (`screen:
+  "My courses"`, since datumo_live 0.1.25: see `Datumo.Live.Screen`).
+
   It does the plumbing every such page repeats, through the model's entry
   point and nothing else, and leaves `render/1` (the layout, the look) to
   the page. Who is calling is `socket.assigns.actor`, set by the app's
@@ -15,6 +18,9 @@ defmodule Datumo.Live.Page do
 
     * `@form`: the command's form (`as: "command"`), filled in from the
       URL's query (`/enroll-student?course_id=c1`); generated fields never.
+      An id filled in that way is `carried: true` in `@datumo.fields`
+      (`Datumo.Live.carry/2`): the screen before chose it; the form keeps
+      it hidden.
     * `"validate"`: `Model.validate/2` as the person types; errors in the
       model's words in `@datumo.errors`.
     * `"submit"`: the fields first: a form that isn't right says so on
@@ -91,6 +97,14 @@ defmodule Datumo.Live.Page do
   """
 
   defmacro __using__(opts) do
+    if Keyword.has_key?(opts, :screen) do
+      quote do: use(Datumo.Live.Screen, unquote(opts))
+    else
+      slice_page(opts)
+    end
+  end
+
+  defp slice_page(opts) do
     model = Keyword.fetch!(opts, :model)
     title = Keyword.fetch!(opts, :slice)
     uploads = Keyword.get(opts, :uploads, [])
@@ -316,8 +330,10 @@ defmodule Datumo.Live.Page do
     given = Map.filter(params, fn {k, _} -> MapSet.member?(names, k) end)
     {:ok, changeset} = model.validate(title, given)
 
+    datumo = %{socket.assigns.datumo | fields: Live.carry(fields, given)}
+
     socket
-    |> assign(:datumo, Map.put(socket.assigns.datumo, :prefill, given))
+    |> assign(:datumo, Map.put(datumo, :prefill, given))
     |> form(%{changeset | action: nil})
   end
 

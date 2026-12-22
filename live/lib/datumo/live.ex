@@ -99,10 +99,11 @@ defmodule Datumo.Live do
   @doc """
   The fields a person fills in for the state change `title`: every field of
   its command but the `generated:` ones, in the command's order, each
-  `%{name:, label:, type:, input:, options:, required:}`. `input` is the
+  `%{name:, label:, type:, input:, options:, required:, carried:}`. `input` is the
   HTML input type (`"text"`, `"number"`, `"checkbox"`, `"date"`,
   `"datetime-local"`, `"time"`, `"select"`, `"textarea"`); `options` a
-  select's `[{text, value}]`.
+  select's `[{text, value}]`. `carried` is false here; a page sets it on an
+  id it was handed (`carry/2`).
   """
   def fields(model, title) do
     {_, slice} = slice!(model, title)
@@ -122,7 +123,8 @@ defmodule Datumo.Live do
         type: type,
         input: if(options != [], do: "select", else: input(type)),
         options: options,
-        required: name not in optional
+        required: name not in optional,
+        carried: false
       }
     end
   end
@@ -148,6 +150,19 @@ defmodule Datumo.Live do
   defp input(:map), do: "textarea"
   defp input({:array, _}), do: "textarea"
   defp input(_), do: "text"
+
+  @doc """
+  `fields` with the ids a page was handed (`given`, the URL's query or a
+  row's values) marked `carried: true`: an id (`id`, `*_id`) the person
+  doesn't type, because the screen before chose it. The page keeps it in
+  the form, hidden; it isn't drawn (the model's pictures don't draw it either).
+  """
+  def carry(fields, given) do
+    for f <- fields do
+      v = Map.get(given, to_string(f.name))
+      %{f | carried: id?(f.name) and v not in [nil, ""]}
+    end
+  end
 
   @doc """
   A form's errors in the model's words, by field (`Datumo.Vocabulary.errors/3`),
@@ -263,14 +278,77 @@ defmodule Datumo.Live do
   route of its page wherever the app put it (`/admin/products/:product_id/order`),
   or, for a slice the router has no page for, the slice's default path
   (`path/1`).
+
+  In a model with screens (`screens?/1`), a state change the view leads to
+  through its arguments alone is the page's, not each row's
+  (`subject_actions/5`): «Close the lot» on «Lot» shows once.
   """
   def actions(model, title, fields, actor, pages \\ %{}) do
     slice!(model, title)
+    subject = if screens?(model), do: subject_titles(model, title), else: []
 
-    for action <- Datumo.Loop.row_actions(model, title, Enum.map(fields, & &1.name), actor) do
+    for action <- Datumo.Loop.row_actions(model, title, Enum.map(fields, & &1.name), actor),
+        action.title not in subject do
       {_, s} = slice!(model, action.title)
       Map.merge(action, %{label: label(s), path: Map.get(pages, s.name, path(s.name))})
     end
+  end
+
+  @doc """
+  The state changes the view `title` leads to through its arguments alone
+  (`Datumo.Loop.leads_to/1`, `kind: :subject`): the page's own actions, not
+  a row's, each `%{title:, label:, path:, fields: [id]}` as `actions/5`, for
+  `actor`. `link/2` fills one from the view's arguments (the URL's query).
+  """
+  def subject_actions(model, title, actor, pages \\ %{}) do
+    for name <- subject_titles(model, title),
+        model.can?(name, actor) do
+      {_, s} = slice!(model, name)
+      ids = for(%{view: ^title, command: ^name, ids: ids} <- leads(model), do: ids) |> hd()
+
+      %{
+        title: name,
+        label: label(s),
+        path: Map.get(pages, name, path(name)),
+        fields: ids,
+        step: nil
+      }
+    end
+  end
+
+  defp subject_titles(model, title),
+    do: for(%{view: ^title, kind: :subject, command: c} <- leads(model), do: c)
+
+  defp leads(model), do: Datumo.Loop.leads_to(model.__datumo_model__())
+
+  ## Screens
+
+  @doc """
+  Whether the model says its screens (`screen "…"` on a slice): then a
+  screen is a page (`use Datumo.Live.Page, screen: "…"`), and a served slice
+  on no screen has none: it's still served on the API, MCP and the CLI. A
+  model with no `screen` line has a page per served slice, as before.
+  """
+  def screens?(model), do: Model.screens(model.__datumo_model__()) != []
+
+  @doc "The screen `name` of the model (`Datumo.Model.screens/1`), or raises."
+  def screen!(model, name) do
+    Enum.find(Model.screens(model.__datumo_model__()), &(&1.name == name)) ||
+      raise ArgumentError, "#{inspect(model)} has no screen #{inspect(name)}"
+  end
+
+  @doc "The router's screen pages: `%{screen name => path}`."
+  def screen_pages(router, model) do
+    for {%{screen: name}, path} <- live_pages(router, model), into: %{}, do: {name, path}
+  end
+
+  # The router's pages for the model: `{__datumo_live__ map, path}`.
+  defp live_pages(router, model) do
+    for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
+          Phoenix.Router.routes(router),
+        Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live__, 0),
+        %{model: ^model} = page <- [mod.__datumo_live__()],
+        do: {page, route.path}
   end
 
   @doc """
@@ -409,15 +487,27 @@ defmodule Datumo.Live do
 
   @doc """
   The pages `router` has for the model's slices: `%{title => path}`, and
-  `:home => path` when it has a home (`Datumo.Live.Home`).
+  `:home => path` when it has a home (`Datumo.Live.Home`). A screen page
+  (`use Datumo.Live.Page, screen: "…"`) is the page of each slice on its
+  screen; a slice's own page, if it has one too, comes first.
   """
   def pages(router, model) do
-    for %{plug: Phoenix.LiveView.Plug, metadata: %{phoenix_live_view: {mod, _, _, _}}} = route <-
-          Phoenix.Router.routes(router),
-        Code.ensure_loaded?(mod) and function_exported?(mod, :__datumo_live__, 0),
-        %{model: ^model} = page <- [mod.__datumo_live__()],
-        into: %{},
-        do: {Map.get(page, :slice, :home), route.path}
+    pages = live_pages(router, model)
+
+    on_screens =
+      for {%{screen: name}, path} <- pages,
+          s = screen!(model, name),
+          title <- s.views ++ Enum.map(s.commands, & &1.title),
+          into: %{},
+          do: {title, path}
+
+    own =
+      for {page, path} <- pages,
+          not Map.has_key?(page, :screen),
+          into: %{},
+          do: {Map.get(page, :slice, :home), path}
+
+    Map.merge(on_screens, own)
   end
 
   @doc """
@@ -453,6 +543,7 @@ defmodule Datumo.Live do
   """
   def nav(router, model, actor) do
     pages = pages(router, model)
+    screens = Map.new(screen_pages(router, model), fn {name, path} -> {path, name} end)
 
     home =
       case pages[:home] do
@@ -472,11 +563,20 @@ defmodule Datumo.Live do
               path = pages[s.name],
               path != nil,
               model.can?(s.name, actor),
-              do: %{title: s.name, label: label(s), path: path, kind: s.type}
-            ),
+              do: entry(screens, s, path)
+            )
+            |> Enum.uniq_by(& &1.path),
           entries != [] do
         %{chapter: chapter_label(model, chapter.name), pages: entries}
       end
+  end
+
+  # A slice's entry, or its screen's when its page is a screen page.
+  defp entry(screens, s, path) do
+    case screens[path] do
+      nil -> %{title: s.name, label: label(s), path: path, kind: s.type}
+      name -> %{title: {:screen, name}, label: name, path: path, kind: :screen}
+    end
   end
 
   # The home, or one per actor the actor is: `/?as=admin`, named for it.
