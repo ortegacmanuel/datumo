@@ -41,7 +41,8 @@ defmodule Datumo.Live.Screen do
   hidden `slice` (its title) beside the `command` fields.
 
   After a state change went through: the `:done` flash, and the landing the
-  model derives (`Datumo.Live.Landing`) with this page as the origin. When
+  model derives (`Datumo.Live.Landing`) with the page the person came from
+  as the origin (`?return_to=/…`), else this page. When
   that is this page, it stays and reads its views again; otherwise it goes
   there. Refused: the refusal's message on the form (or in the flash for a
   state change run at once).
@@ -139,7 +140,7 @@ defmodule Datumo.Live.Screen do
       caller: actor,
       nav: Live.nav(socket.router, model, actor),
       allowed?: sections != [] or forms != [] or Enum.any?(commands, &model.can?(&1, actor)),
-      forbidden: Live.words(model, :forbidden, "You can't see this."),
+      forbidden: Live.message(model, hd(commands ++ screen.views), :forbidden),
       refusal: nil,
       errors: %{},
       sections: sections,
@@ -147,6 +148,7 @@ defmodule Datumo.Live.Screen do
       page_actions: [],
       open: nil,
       here: nil,
+      return_to: nil,
       args: %{}
     }
 
@@ -211,7 +213,7 @@ defmodule Datumo.Live.Screen do
     %URI{path: path, query: query} = URI.parse(uri)
     here = if query, do: path <> "?" <> query, else: path
     args = Map.drop(params, ["_csrf_token", "return_to"])
-    datumo = %{socket.assigns.datumo | here: here, args: args}
+    datumo = %{socket.assigns.datumo | here: here, args: args, return_to: Page.return_to(params)}
 
     datumo =
       if datumo.allowed? do
@@ -374,7 +376,7 @@ defmodule Datumo.Live.Screen do
 
     ctx =
       Datumo.Live.Landing.context(
-        %{model: model, title: title, return_to: datumo.here},
+        %{model: model, title: title, return_to: datumo.return_to || datumo.here},
         socket.assigns[:actor],
         events,
         params,

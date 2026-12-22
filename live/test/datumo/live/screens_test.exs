@@ -119,6 +119,21 @@ defmodule Datumo.Live.ScreensTest do
     end
   end
 
+  test "submitted, it lands back where the person came from" do
+    s = open(Review, "/review", %{"book_id" => "b1", "return_to" => "/shelf"})
+    params = %{"slice" => "Review book", "command" => %{"book_id" => "b1", "text" => "Good"}}
+    {:noreply, s} = Review.handle_event("submit", params, s)
+    assert {:live, :redirect, %{to: "/shelf"}} = s.redirected
+  end
+
+  test "someone who may do nothing on a screen: the model's words" do
+    {:ok, s} =
+      Shelf.mount(%{}, %{}, %{socket() | assigns: %{__changed__: %{}, flash: %{}, actor: nil}})
+
+    refute s.assigns.datumo.allowed?
+    assert s.assigns.datumo.forbidden == Live.message(Model, "Lend book", :forbidden)
+  end
+
   test "a view's own action is the page's, filled from its arguments" do
     datumo = open(BookPage, "/book", %{"book_id" => "b1"}).assigns.datumo
     # its own, run here; reviewing, a link to its form; lending is the shelf's

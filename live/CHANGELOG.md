@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.26 (2026-12-22)
+
+  * A screen page lands back where the person came from (`?return_to=/…`,
+    what a home's and a view's links add), as a slice's page does; it
+    took itself as the origin.
+  * Someone who may do nothing on a screen reads the model's `:forbidden`
+    words, as on a slice's page, not a stock text.
+
 ## 0.1.25 (2026-12-22)
 
 Needs Datumo 0.7.85 (`Datumo.Loop.leads_to/1`).
