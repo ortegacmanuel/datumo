@@ -44,6 +44,10 @@ defmodule Datumo.Live.Home do
   `@datumo.refused`, each with `says` (the model's words for why, or
   `message :refused` in its vocabulary): a home shows them greyed out.
   With the switch off the home is as it always was.
+
+  A section's rows are tried too (since 0.1.24, `Datumo.Live.try_rows/4`):
+  a row doesn't offer an action the decider would refuse for it, or that
+  has nothing to do there. They're tried again when the view changes.
   """
 
   defmacro __using__(opts) do

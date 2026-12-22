@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.24 (2026-12-22)
+
+Needs Datumo 0.7.83.
+
+  * Experimental: a list's row links are tried first. With the app's
+    `Datumo.Available` switch on for the actor, each of a view's first
+    `row_cap` rows (20 by default) tries the actions it offers with what
+    the row fills their form with (`Datumo.Live.try_rows/4`, from
+    `Datumo.Live.Page.load/4`, so on a view's page and a home's sections):
+    an action the decider would refuse for that row, or that has nothing
+    to do, isn't offered there (`Datumo.Live.offered?/2`). One it can't
+    tell about stays, and so do the rows past the cap. The rows are tried
+    again when the view changes. Existing templates need no change: they
+    already ask `offered?/2`.
+
 ## 0.1.23 (2026-12-22)
 
 Needs Datumo 0.7.83.

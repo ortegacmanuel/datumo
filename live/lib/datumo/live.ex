@@ -275,12 +275,66 @@ defmodule Datumo.Live do
 
   @doc """
   Whether a row offers `action`: always, unless it's one of the view's next
-  steps (`step:`), offered only on the rows whose next step it is.
+  steps (`step:`), offered only on the rows whose next step it is, or the
+  row's dry run hid it (`try_rows/4`).
   """
-  def offered?(%{step: field, title: title}, row) when field != nil,
-    do: value(row, field) == title
+  def offered?(%{step: field, title: title} = action, row) when field != nil,
+    do: value(row, field) == title and not hidden?(action, row)
 
-  def offered?(_action, _row), do: true
+  def offered?(action, row), do: not hidden?(action, row)
+
+  defp hidden?(%{hidden: hidden, fields: fields}, row),
+    do: MapSet.member?(hidden, row_key(fields, row))
+
+  defp hidden?(_action, _row), do: false
+
+  # What a row fills an action's form with: rows that fill it alike get
+  # the same answer.
+  defp row_key(fields, row), do: Enum.map(fields, &value(row, &1))
+
+  @doc """
+  `actions` (a view's, `actions/5`) with each row tried first, when the app
+  has `Datumo.Available` on for `actor` (since datumo_live 0.1.24): for each
+  of the first `row_cap` rows, the actions it offers are tried
+  (`Model.available/2`) with what the row fills their form with. One the
+  decider would refuse, or that has nothing to do, gets the row in its
+  `:hidden`, and `offered?/2` leaves it out there. One it can't tell about
+  stays, and so do the rows past the cap: the real run decides.
+  """
+  def try_rows(model, actor, actions, rows) do
+    config = Datumo.Available.config(model)
+
+    if actions == [] or rows == [] or not Datumo.Available.on?(model, actor, config) do
+      actions
+    else
+      tried =
+        for row <- Enum.take(rows, config[:row_cap]),
+            {fields, group} <- Enum.group_by(rowed(actions, row), & &1.fields),
+            values = for(f <- fields, (v = value(row, f)) != nil, into: %{}, do: {f, v}),
+            %{status: status} = entry <-
+              model.available(actor, values: values, only: Enum.map(group, & &1.title)),
+            status in [:refused, :nothing_to_do],
+            do: {entry.title, row_key(fields, row)}
+
+      hidden = Enum.group_by(tried, &elem(&1, 0), &elem(&1, 1))
+
+      for action <- actions do
+        case Map.fetch(hidden, action[:title]) do
+          {:ok, keys} -> Map.put(action, :hidden, MapSet.new(keys))
+          :error -> action
+        end
+      end
+    end
+  end
+
+  # The actions a row offers that can be tried: ours (a title and the
+  # fields a row fills), not an app's own.
+  defp rowed(actions, row) do
+    for %{title: title, fields: fields} = a <- actions,
+        is_binary(title) and is_list(fields),
+        offered?(a, row),
+        do: a
+  end
 
   # A field that names a thing (`course_id`, `id`): what makes a row's
   # action about that row rather than about something alike.

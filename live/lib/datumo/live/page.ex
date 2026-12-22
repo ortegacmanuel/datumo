@@ -270,7 +270,8 @@ defmodule Datumo.Live.Page do
         }
 
         datumo = Map.put(datumo, :args, params)
-        %{datumo | actions: actions_fun.(datumo)}
+        actions = Live.try_rows(model, actor, actions_fun.(datumo), rows)
+        %{datumo | actions: actions}
     end
   end
 
