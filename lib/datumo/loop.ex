@@ -265,6 +265,51 @@ defmodule Datumo.Loop do
   end
 
   @doc """
+  Which served views lead to which served state changes, read from the
+  model alone (since 0.7.85), as `%{view:, command:, ids:, kind:}`: the
+  hand-over from one screen to the next. A view leads to a state change
+  when the state change takes ids (`Datumo.Menu.id?/1`, not `generated:`)
+  and the view has every one of them, among its fields (`fields:`), its
+  arguments (`args:`) or its next step (`next_step:`). From the view's own
+  chapter, or from any chapter when the view declares a next step, as
+  `row_actions/4`. `kind` is `:subject` when every id is one of the view's
+  arguments (the action is the page's, «Close the lot» on «Lot»), `:row`
+  otherwise (each row offers it, «Lend» on each book).
+
+  `Datumo.Model.screens/1` takes a command's carried ids from here, and the
+  model's pictures draw the arrows from one screen to the next with it.
+  """
+  def leads_to(%Model{} = model) do
+    slices = Model.slices(model)
+
+    for {chapter, %Slice{type: :state_view, access: access, read_model: rm} = view} <- slices,
+        access != nil and rm != nil,
+        args = names(rm.args),
+        have = MapSet.new(names(rm.fields) ++ args ++ List.wrap(rm.next_step)),
+        {c, %Slice{type: :state_change, access: served} = change} <- slices,
+        served != nil,
+        rm.next_step != nil or c == chapter,
+        ids = change |> input_fields() |> Enum.filter(&Datumo.Menu.id?/1),
+        ids != [] and Enum.all?(ids, &MapSet.member?(have, &1)) do
+      %{
+        view: view.name,
+        command: change.name,
+        ids: ids,
+        kind: if(Enum.all?(ids, &(&1 in args)), do: :subject, else: :row)
+      }
+    end
+  end
+
+  defp names(list) when is_list(list),
+    do:
+      Enum.map(list, fn
+        {name, _} -> name
+        name -> name
+      end)
+
+  defp names(_), do: []
+
+  @doc """
   The views whose rows lead to a state change that doesn't come back to
   them, as `{chapter, view, action}`: a row's action returns to its view,
   and when the view doesn't read what the action produces, directly or
@@ -290,17 +335,23 @@ defmodule Datumo.Loop do
   # The command fields a person or a row fills: all but the generated ones,
   # in the command's order.
   defp input_fields(%Slice{command: %{module: module} = command}) do
-    Code.ensure_loaded(module)
+    loaded? = module != nil and Code.ensure_loaded?(module)
 
     generated =
-      if function_exported?(module, :__datumo_generated__, 0),
+      if loaded? and function_exported?(module, :__datumo_generated__, 0),
         do: module.__datumo_generated__(),
         else: command.generated || []
 
+    # A model read back from JSON may have no module to ask.
     fields =
       case command do
-        %{fields: fields} when is_list(fields) -> Keyword.keys(fields)
-        _ -> module.__schema__(:fields)
+        %{fields: fields} when is_list(fields) ->
+          Keyword.keys(fields)
+
+        _ ->
+          if loaded? and function_exported?(module, :__schema__, 1),
+            do: module.__schema__(:fields),
+            else: []
       end
 
     fields -- generated

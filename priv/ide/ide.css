@@ -81,6 +81,12 @@ circle.dot.st-pass{fill:var(--pass)}circle.dot.st-fail{fill:var(--fail)}circle.d
 .k-repeat .title{fill:var(--cmd)}.k-repeat .field{fill:var(--muted)}
 .k-access rect{fill:#1b1c20;stroke:#3a3d44;stroke-dasharray:3 3}
 .k-access text{fill:var(--muted);font-size:11px}
+.k-screen .body{fill:#f3f4f6;stroke:#9aa0a8}.k-screen.repeat .body{stroke-dasharray:4 3;opacity:.85}
+.k-screen .bar{fill:#dfe2e6}.k-screen .title{fill:#1d2329;font-size:10.5px;font-weight:600}
+.k-screen .wf{fill:#2b3138;font-size:9.5px}.k-screen .wn{fill:#6b727b;font-size:9.5px;font-style:italic}
+.k-screen .th{fill:#dfe2e6}.k-screen .td,.k-screen .in{fill:#fff;stroke:#c9ced4}.k-screen .ln{stroke:#c9ced4}
+.k-screen .btn{fill:var(--cmd);stroke:var(--cmd-b)}.k-screen .wb{fill:#fff;font-size:9.5px}
+.edge.k-navigates{stroke:var(--cmd);opacity:.9}.edge.k-shows,.edge.k-opens{opacity:.5}
 .node:hover .body,.node:hover rect{filter:brightness(1.25)}
 
 /* semantic zoom: far out, names only */

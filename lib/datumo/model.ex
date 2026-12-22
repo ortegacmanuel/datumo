@@ -560,8 +560,10 @@ defmodule Datumo.Model do
                  %{chapter: "Enrollment", slice: "Enroll student", type: :state_change, repeat: false}],
          views: ["Course catalogue"],
          commands: [%{title: "Enroll student",
-                      fields: [%{name: :course_id, type: :string, origin: :carried, optional: false},
-                               %{name: :student_id, type: :string, origin: :generated, optional: false}]}],
+                      fields: [%{name: :course_id, type: :string, origin: :carried, optional: false,
+                                 from: ["Course catalogue"]},
+                               %{name: :student_id, type: :string, origin: :generated, optional: false,
+                                 from: []}]}],
          access: [:student]}]
 
   A repeat counts as its original slice (its views or command) on the screen
@@ -569,9 +571,13 @@ defmodule Datumo.Model do
 
   Each command field's `origin` says who fills it: `:generated` (the
   command's `generated:`, the system or the caller's identity),
-  `:carried` (a field of one of the screen's views: the row or record the
-  person is looking at), or `:typed` (the person). `fields` is `nil` when
-  the command doesn't declare its fields.
+  `:carried` (an id handed over by a view: one on the screen, the row or
+  record the person is looking at, or one on the screen they came from,
+  `Datumo.Loop.leads_to/1`), or `:typed` (the person). `from` lists the
+  views a carried id comes from (`[]` otherwise). Only ids are carried
+  (since 0.7.85): another field a view also shows may be filled in for the
+  person, who can still change it, so it is `:typed`. `fields` is `nil`
+  when the command doesn't declare its fields.
   """
   def screens(%__MODULE__{} = model) do
     by_name = for {_, s} <- slices(model), into: %{}, do: {s.name, s}
@@ -586,6 +592,10 @@ defmodule Datumo.Model do
           slice != nil,
           do: {screen, chapter, step, slice}
 
+    # command → [{view, ids}]: the views whose screen leads to it
+    leads =
+      Enum.group_by(Datumo.Loop.leads_to(model), & &1.command, &{&1.view, &1.ids})
+
     steps
     |> Enum.map(&elem(&1, 0))
     |> Enum.uniq()
@@ -596,12 +606,15 @@ defmodule Datumo.Model do
       commands =
         for({_, _, %Slice{type: :state_change} = c} <- mine, do: c) |> Enum.uniq_by(& &1.name)
 
+      # id → the views that hand it over: the screen's own, then those
+      # leading here from elsewhere (`Datumo.Loop.leads_to/1`)
       shown =
         for v <- views,
             v.read_model,
             f <- (v.read_model.fields || []) ++ (v.read_model.args || []),
-            into: MapSet.new(),
-            do: elem(f, 0)
+            reduce: %{} do
+          acc -> Map.update(acc, elem(f, 0), [v.name], &Enum.uniq(&1 ++ [v.name]))
+        end
 
       %{
         name: name,
@@ -610,30 +623,41 @@ defmodule Datumo.Model do
             %{chapter: chapter, slice: step.name, type: slice.type, repeat: step.type == :repeat}
           end,
         views: Enum.map(views, & &1.name),
-        commands: for(c <- commands, do: %{title: c.name, fields: screen_fields(c, shown)}),
+        commands:
+          for(c <- commands, do: %{title: c.name, fields: screen_fields(c, shown, leads[c.name])}),
         access: mine |> Enum.map(&elem(&1, 2).access) |> Enum.reject(&is_nil/1) |> Enum.uniq()
       }
     end)
   end
 
-  defp screen_fields(%Slice{command: %Element{fields: fields} = command}, shown)
+  defp screen_fields(%Slice{command: %Element{fields: fields} = command}, shown, leads)
        when is_list(fields) do
     generated = command.generated || []
     optional = command.optional || []
 
     for {name, type} <- fields do
+      from =
+        if Datumo.Menu.id?(name) and name not in generated do
+          Enum.uniq(
+            Map.get(shown, name, []) ++
+              for({view, ids} <- leads || [], name in ids, do: view)
+          )
+        else
+          []
+        end
+
       origin =
         cond do
           name in generated -> :generated
-          MapSet.member?(shown, name) -> :carried
+          from != [] -> :carried
           true -> :typed
         end
 
-      %{name: name, type: type, origin: origin, optional: name in optional}
+      %{name: name, type: type, origin: origin, optional: name in optional, from: from}
     end
   end
 
-  defp screen_fields(_slice, _shown), do: nil
+  defp screen_fields(_slice, _shown, _leads), do: nil
 
   ## The DSL
 

@@ -6,15 +6,18 @@ defmodule Datumo.IDE.Layout do
   #
   # Node: %{id, kind, name, module, fields, x, y, w, h, slice, column}
   #   kind: :command | :event | :view | :processor | :access | :portal | :repeat
+  #     | :screen (a step's wireframe, `rows` from `Datumo.Model.Wireframe`)
   #   fields: [{name, type, flag}] with flag :tag | :generated | nil
   # Edge: %{id, from, to, kind} with kind :produces | :reads | :todo | :issues
+  #   | :shows (view → its screen) | :opens (screen → its command)
+  #   | :navigates (a screen → the next one, derived)
   # Portal: an event a view reads that another chapter produces, drawn under
   #   the view and pointing at where it comes from.
   # Repeat: a step that shows another slice again; one node in the flow,
   #   pointing at the original's chapter.
 
   alias Datumo.Model
-  alias Datumo.Model.{Element, Slice}
+  alias Datumo.Model.{Element, Slice, Wireframe}
 
   @col 250
   @node_w 204
@@ -26,6 +29,8 @@ defmodule Datumo.IDE.Layout do
   @top 74
   @left 40
   @max_rows 10
+  @wire_row 15
+  @nav_lift 22
 
   def node_w, do: @node_w
   def head, do: @head
@@ -42,10 +47,11 @@ defmodule Datumo.IDE.Layout do
           do: {{:home, s.name}, n}
 
     producers = Map.merge(producers(model), homes)
+    ctx = Wireframe.context(model)
 
     model.chapters
     |> Enum.with_index(1)
-    |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers) end)
+    |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers, ctx) end)
   end
 
   # event name → [{chapter n, chapter name, slice name}]
@@ -64,17 +70,24 @@ defmodule Datumo.IDE.Layout do
     end
   end
 
-  defp chapter(n, chapter, producers) do
+  defp chapter(n, chapter, producers, ctx) do
     columns =
       chapter.slices
       |> Enum.with_index()
-      |> Enum.map(fn {slice, i} -> column(n, i, slice, chapter.name, producers) end)
+      |> Enum.map(fn {slice, i} ->
+        n |> column(i, slice, chapter.name, producers) |> with_screen(n, chapter.name, ctx)
+      end)
+
+    nav? =
+      Enum.any?(columns, fn c ->
+        Enum.any?(Wireframe.arrows(c.slice, ctx), &(elem(&1, 2) == chapter.name))
+      end)
 
     who_h = lane_height(columns, :who)
     flow_h = lane_height(columns, :flow)
     events_h = lane_height(columns, :events)
 
-    y_who = @top
+    y_who = if nav?, do: @top + @nav_lift, else: @top
     y_flow = y_who + who_h + 2 * @lane_pad
     y_events = y_flow + flow_h + 2 * @lane_pad
     height = y_events + events_h + 2 * @lane_pad + 40
@@ -116,7 +129,7 @@ defmodule Datumo.IDE.Layout do
           }
         end,
       nodes: nodes,
-      edges: edges(placed)
+      edges: (edges(placed) ++ screen_edges(placed, chapter.name, ctx)) |> number()
     }
   end
 
@@ -261,10 +274,38 @@ defmodule Datumo.IDE.Layout do
     %{i: i, slice: s, who: who, flow: flow, events: events ++ portals}
   end
 
+  # A step with a screen: its wireframe in the top lane, in place of who may
+  # call it (the wireframe's title says who).
+  defp with_screen(c, n, chapter, ctx) do
+    case Map.get(c.slice, :screen) do
+      nil ->
+        c
+
+      screen when c.slice.status != :retired ->
+        node = %{
+          slice: slice_id(n, c.i),
+          column: c.i,
+          id: "n#{n}-#{c.i + 1}-w",
+          kind: :screen,
+          name: screen,
+          module: nil,
+          fields: [],
+          rows: Wireframe.rows(c.slice, chapter, ctx),
+          repeat: c.slice.type == :repeat
+        }
+
+        %{c | who: [node | Enum.reject(c.who, &(&1.kind == :access))]}
+
+      _ ->
+        c
+    end
+  end
+
   defp view_name(%Slice{read_model: %Element{name: name}}) when is_binary(name), do: name
   defp view_name(%Slice{name: name}), do: name
 
   defp node_h(%{kind: :access}), do: 28
+  defp node_h(%{kind: :screen, rows: rows}), do: length(rows) * @wire_row + 2 * @pad
 
   defp node_h(%{fields: fields}),
     do:
@@ -291,6 +332,7 @@ defmodule Datumo.IDE.Layout do
   end
 
   def max_rows, do: @max_rows
+  def wire_row, do: @wire_row
 
   defp edges(placed) do
     events =
@@ -328,11 +370,51 @@ defmodule Datumo.IDE.Layout do
           local ++ portals
       end
     end)
+  end
+
+  # A screen and its step: a view shows on it, a command is issued from it;
+  # and from one screen to the next (`Datumo.Model.Wireframe.arrows/2`).
+  defp screen_edges(placed, chapter, ctx) do
+    screens = for c <- placed, node <- c.who, node.kind == :screen, do: {c, node}
+
+    own =
+      for {c, screen} <- screens, node <- c.flow do
+        case node.kind do
+          :view -> {node, screen, :shows}
+          :command -> {screen, node, :opens}
+          _ -> nil
+        end
+      end
+
+    navigates =
+      for {c, from} <- screens,
+          {command, to, ^chapter} <- Wireframe.arrows(c.slice, ctx),
+          {t, target} <- screens,
+          target.name == to,
+          %Slice{name: ^command} <- [Wireframe.original(t.slice, ctx.by_name)],
+          do: {from, target, :navigates}
+
+    Enum.reject(own, &is_nil/1) ++ navigates
+  end
+
+  defp number(edges) do
+    edges
     |> Enum.with_index()
     |> Enum.map(fn {{from, to, kind}, i} ->
-      %{id: "x#{i}", from: from.id, to: to.id, kind: kind, path: path(from, to)}
+      %{id: "x#{i}", from: from.id, to: to.id, kind: kind, path: path(from, to, kind)}
     end)
   end
+
+  # From one screen to the next: an arc over the screens.
+  defp path(from, to, :navigates) do
+    x1 = from.x + div(from.w, 2) + 14
+    x2 = to.x + div(to.w, 2) - 14
+    lift = @nav_lift + 6
+
+    "M#{x1},#{from.y} C#{x1},#{from.y - lift} #{x2},#{to.y - lift} #{x2},#{to.y}"
+  end
+
+  defp path(from, to, _kind), do: path(from, to)
 
   # Downwards inside a column (command → event, processor → command); upwards
   # into a view or a processor (event → view, view → processor).

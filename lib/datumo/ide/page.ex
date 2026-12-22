@@ -263,6 +263,26 @@ defmodule Datumo.IDE.Page do
     ]
   end
 
+  # A step's wireframe (`Datumo.Model.Wireframe`): what the person looks at
+  # and what they type there.
+  defp node_svg(%{kind: :screen} = n, _names) do
+    r = Layout.wire_row()
+    inner = n.w - 16
+
+    [
+      "<g class=\"node k-screen#{if n.repeat, do: " repeat", else: ""}\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\" ",
+      "data-screen=\"",
+      esc(n.name),
+      "\" transform=\"translate(#{n.x} #{n.y})\"><title>",
+      esc(n.name),
+      "</title><rect class=\"body\" width=\"#{n.w}\" height=\"#{n.h}\" rx=\"5\"/>",
+      for {row, j} <- Enum.with_index(n.rows) do
+        wire_row(row, 8, 6 + j * r, inner, r)
+      end,
+      "</g>"
+    ]
+  end
+
   defp node_svg(n, names) do
     rows = Layout.max_rows()
     {shown, rest} = Enum.split(n.fields, rows)
@@ -324,6 +344,64 @@ defmodule Datumo.IDE.Page do
       "</g>"
     ]
   end
+
+  defp wire_row({:title, text}, x, y, w, r),
+    do: [
+      "<rect class=\"bar\" x=\"0\" y=\"0\" width=\"#{w + 16}\" height=\"#{y + r}\" rx=\"5\"/>",
+      "<text class=\"title\" x=\"#{x}\" y=\"#{y + 11}\">",
+      esc(truncate(text, 30)),
+      "</text>"
+    ]
+
+  defp wire_row({:cols, names}, x, y, w, r) do
+    cw = div(w, length(names))
+
+    for {name, k} <- Enum.with_index(names) do
+      [
+        "<rect class=\"th\" x=\"#{x + k * cw}\" y=\"#{y + 2}\" width=\"#{cw - 2}\" height=\"#{r - 3}\"/>",
+        "<text class=\"wf\" x=\"#{x + k * cw + 3}\" y=\"#{y + 11}\">",
+        esc(truncate(human(name), div(cw, 6))),
+        "</text>"
+      ]
+    end
+  end
+
+  defp wire_row(:cell, x, y, w, r),
+    do: "<rect class=\"td\" x=\"#{x}\" y=\"#{y + 2}\" width=\"#{w}\" height=\"#{r - 3}\"/>"
+
+  defp wire_row({kind, name}, x, y, w, r) when kind in [:fact, :input] do
+    half = div(w, 2)
+
+    [
+      "<text class=\"wf\" x=\"#{x}\" y=\"#{y + 11}\">",
+      esc(truncate(human(name), div(half, 6))),
+      "</text>",
+      if(kind == :input,
+        do:
+          "<rect class=\"in\" x=\"#{x + half}\" y=\"#{y + 2}\" width=\"#{half}\" height=\"#{r - 3}\" rx=\"2\"/>",
+        else:
+          "<line class=\"ln\" x1=\"#{x + half}\" y1=\"#{y + 12}\" x2=\"#{x + w}\" y2=\"#{y + 12}\"/>"
+      )
+    ]
+  end
+
+  defp wire_row({:note, text}, x, y, _w, _r),
+    do: ["<text class=\"wn\" x=\"#{x}\" y=\"#{y + 11}\">", esc(truncate(text, 34)), "</text>"]
+
+  defp wire_row({:button, text}, x, y, w, r) do
+    bw = min(w, 16 + 6 * String.length(text))
+
+    [
+      "<rect class=\"btn\" x=\"#{x + w - bw}\" y=\"#{y + 1}\" width=\"#{bw}\" height=\"#{r - 2}\" rx=\"3\"/>",
+      "<text class=\"wb\" x=\"#{x + w - div(bw, 2)}\" y=\"#{y + 11}\" text-anchor=\"middle\">",
+      esc(truncate(text, div(bw, 6))),
+      "</text>"
+    ]
+  end
+
+  defp wire_row(_row, _x, _y, _w, _r), do: ""
+
+  defp human(name), do: name |> to_string() |> String.replace("_", " ")
 
   ## What the panel shows, rendered once
 

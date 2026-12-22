@@ -36,13 +36,14 @@ defmodule Datumo.Model.Diagram do
   """
 
   alias Datumo.Model
-  alias Datumo.Model.{Element, Scenario, Slice}
+  alias Datumo.Model.{Element, Scenario, Slice, Wireframe}
 
   @doc "The model as one self-contained HTML page."
   def html(%Model{} = model, opts \\ []) do
     chapters = chapters(model, opts)
     producers = producers(model)
     v = Keyword.get(opts, :verification)
+    env = env(model)
 
     IO.iodata_to_binary([
       "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
@@ -58,7 +59,7 @@ defmodule Datumo.Model.Diagram do
       "<main>\n",
       index(chapters, v),
       verification_page(chapters, v),
-      Enum.map(chapters, &chapter_page(&1, producers, v)),
+      Enum.map(chapters, &chapter_page(&1, producers, v, env)),
       "</main>\n</body>\n</html>\n"
     ])
   end
@@ -407,13 +408,33 @@ defmodule Datumo.Model.Diagram do
   @pad 8
   @gap 10
   @lane_label 26
+  @row 14
+  @nav_lift 26
 
-  defp chapter_page({n, chapter, slices}, producers, v) do
+  # What the timeline's screens need (`Datumo.Model.Wireframe`), and where
+  # each slice's card is, for the columns and the repeats to link to.
+  defp env(model) do
+    cards =
+      for {n, _, slices} <- chapters(model, []),
+          {s, i} <- Enum.with_index(slices, 1),
+          into: %{},
+          do: {s.name, "c#{n}-s#{i}"}
+
+    %{ctx: Wireframe.context(model), cards: cards}
+  end
+
+  defp chapter_page({n, chapter, slices}, producers, v, env) do
+    # the timeline: the chapter's slices, and the repeats that name a screen
+    timeline =
+      Enum.filter(chapter.slices, fn s ->
+        s in slices or (s.type == :repeat and Map.get(s, :screen) != nil)
+      end)
+
     [
       "<section class=\"page\" id=\"c#{n}\">\n<h1>",
       esc(chapter.name),
       "</h1>\n<div class=\"canvas\">",
-      svg(n, slices, v),
+      svg(n, chapter.name, timeline, v, env),
       "</div>\n<div class=\"cards\">\n",
       Enum.with_index(slices, 1)
       |> Enum.map(fn {s, i} -> card(n, i, s, chapter.name, producers, v) end),
@@ -421,14 +442,21 @@ defmodule Datumo.Model.Diagram do
     ]
   end
 
-  defp svg(n, slices, v) do
-    columns = slices |> Enum.with_index() |> Enum.map(fn {s, i} -> column(s, i) end)
+  defp svg(n, chapter, slices, v, env) do
+    columns =
+      slices |> Enum.with_index() |> Enum.map(fn {s, i} -> column(s, i, chapter, env.ctx) end)
 
     who_h = lane_height(columns, :who)
     flow_h = lane_height(columns, :flow)
     events_h = lane_height(columns, :events)
 
-    top = 30
+    # room over the screens for the arrows from one to the next
+    nav? =
+      Enum.any?(columns, fn c ->
+        Enum.any?(Wireframe.arrows(c.slice, env.ctx), &(elem(&1, 2) == chapter))
+      end)
+
+    top = if nav?, do: 30 + @nav_lift, else: 30
     y_who = top
     y_flow = y_who + who_h + 2 * @gap
     y_events = y_flow + flow_h + 2 * @gap
@@ -436,7 +464,7 @@ defmodule Datumo.Model.Diagram do
     width = @lane_label + length(slices) * @col + @gap
 
     placed = Enum.map(columns, &place(&1, y_who + @gap, y_flow + @gap, y_events + @gap))
-    edges = edges(placed)
+    edges = edges(placed) ++ screen_arrows(placed, chapter, env.ctx)
 
     [
       "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{width}\" height=\"#{height}\" ",
@@ -447,7 +475,7 @@ defmodule Datumo.Model.Diagram do
       lane(0, y_who, width, who_h + 2 * @gap, "who"),
       lane(1, y_flow, width, flow_h + 2 * @gap, "flow"),
       lane(2, y_events, width, events_h + 2 * @gap, "events"),
-      Enum.map(placed, &slice_head(&1, n, v)),
+      Enum.map(placed, &slice_head(&1, v, env)),
       Enum.map(edges, &edge(&1, n)),
       Enum.map(placed, &boxes/1),
       "</svg>"
@@ -464,12 +492,25 @@ defmodule Datumo.Model.Diagram do
     ]
   end
 
-  # A slice's boxes before they're placed: {kind, name, lines}
-  defp column(%Slice{} = s, i) do
+  # A slice's boxes before they're placed: {kind, name, lines}. A repeat
+  # with a screen is a light column: only its screen.
+  defp column(%Slice{type: :repeat} = s, i, chapter, ctx) do
+    who = [{:screen, s.screen, Wireframe.rows(s, chapter, ctx)}]
+    %{slice: s, i: i, who: who, flow: [], events: []}
+  end
+
+  # A retired slice (a tombstone) keeps only its events, as in the IDE.
+  defp column(%Slice{status: :retired} = s, i, _chapter, _ctx) do
+    events = for e <- s.produces, do: {:event, e.name, wrap(e.name)}
+    %{slice: s, i: i, who: [], flow: [], events: events}
+  end
+
+  defp column(%Slice{} = s, i, chapter, ctx) do
     who =
-      case s.type do
-        :automation -> [{:processor, s.processor.name}]
-        _ -> [{:access, if(s.access, do: to_string(s.access), else: "internal")}]
+      cond do
+        s.type == :automation -> [{:processor, s.processor.name}]
+        Map.get(s, :screen) -> [{:screen, s.screen, Wireframe.rows(s, chapter, ctx)}]
+        true -> [{:access, if(s.access, do: to_string(s.access), else: "internal")}]
       end
 
     flow =
@@ -480,7 +521,14 @@ defmodule Datumo.Model.Diagram do
 
     events = for e <- s.produces, do: {:event, e.name}
 
-    wrap = fn items -> Enum.map(items, fn {k, name} -> {k, name, wrap(name)} end) end
+    wrap =
+      fn items ->
+        Enum.map(items, fn
+          {:screen, name, rows} -> {:screen, name, rows}
+          {k, name} -> {k, name, wrap(name)}
+        end)
+      end
+
     %{slice: s, i: i, who: wrap.(who), flow: wrap.(flow), events: wrap.(events)}
   end
 
@@ -494,12 +542,15 @@ defmodule Datumo.Model.Diagram do
   defp stack_height(items),
     do:
       items
-      |> Enum.map(fn {_, _, lines} -> box_height(length(lines)) + @gap end)
+      |> Enum.map(fn {k, _, lines} -> item_height(k, lines) + @gap end)
       |> Enum.sum()
       |> Kernel.-(@gap)
       |> max(0)
 
   defp box_height(lines), do: lines * @line + 2 * @pad
+
+  defp item_height(:screen, rows), do: length(rows) * @row + 2 * @pad
+  defp item_height(_kind, lines), do: box_height(length(lines))
 
   # Gives each box its rectangle: {kind, name, lines, x, y, h}
   defp place(c, y_who, y_flow, y_events) do
@@ -508,7 +559,7 @@ defmodule Datumo.Model.Diagram do
     stack = fn items, y0 ->
       {placed, _} =
         Enum.map_reduce(items, y0, fn {k, name, lines}, y ->
-          h = box_height(length(lines))
+          h = item_height(k, lines)
           {%{kind: k, name: name, lines: lines, x: x, y: y, h: h}, y + h + @gap}
         end)
 
@@ -524,7 +575,20 @@ defmodule Datumo.Model.Diagram do
     |> Map.put(:x, x)
   end
 
-  defp slice_head(%{slice: s, i: i, x: x}, n, v) do
+  defp slice_head(%{slice: %Slice{type: :repeat} = s, x: x}, _v, env) do
+    [
+      "<a href=\"##{env.cards[s.repeats]}\"><text class=\"slice-name repeat\" x=\"#{x + div(@box, 2)}\" y=\"18\" ",
+      "text-anchor=\"middle\">↻ ",
+      esc(truncate(s.name, 28)),
+      "<title>",
+      esc(s.name),
+      " (repeats ",
+      esc(s.repeats),
+      ")</title></text></a>\n"
+    ]
+  end
+
+  defp slice_head(%{slice: s, x: x}, v, env) do
     [
       if(v,
         do: [
@@ -533,7 +597,7 @@ defmodule Datumo.Model.Diagram do
         ],
         else: []
       ),
-      "<a href=\"#c#{n}-s#{i + 1}\"><text class=\"slice-name\" x=\"#{x + div(@box, 2)}\" y=\"18\" ",
+      "<a href=\"##{env.cards[s.name]}\"><text class=\"slice-name\" x=\"#{x + div(@box, 2)}\" y=\"18\" ",
       "text-anchor=\"middle\">",
       esc(truncate(s.name, 30)),
       "<title>",
@@ -542,25 +606,103 @@ defmodule Datumo.Model.Diagram do
     ]
   end
 
-  defp boxes(%{who: who, flow: flow, events: events}) do
-    for b <- who ++ flow ++ events do
-      ty = b.y + @pad + @line - 3
+  defp boxes(%{slice: slice, who: who, flow: flow, events: events}) do
+    who = for b <- who, do: Map.put(b, :repeat, slice.type == :repeat)
+    for b <- who ++ flow ++ events, do: box(b)
+  end
 
+  defp box(%{kind: :screen} = b) do
+    [
+      "<g class=\"box screen#{if b[:repeat], do: " repeat", else: ""}\"><title>",
+      esc(b.name),
+      "</title><rect x=\"#{b.x}\" y=\"#{b.y}\" width=\"#{@box}\" height=\"#{b.h}\" rx=\"4\"/>",
+      b.lines
+      |> Enum.with_index()
+      |> Enum.map(fn {row, j} ->
+        screen_row(row, b.x + @pad, b.y + @pad + j * @row, @box - 2 * @pad)
+      end),
+      "</g>\n"
+    ]
+  end
+
+  defp box(b) do
+    ty = b.y + @pad + @line - 3
+
+    [
+      "<g class=\"box #{b.kind}\"><title>",
+      esc(b.name),
+      "</title><rect x=\"#{b.x}\" y=\"#{b.y}\" width=\"#{@box}\" height=\"#{b.h}\" rx=\"4\"/>",
+      for {line, j} <- Enum.with_index(b.lines) do
+        [
+          "<text x=\"#{b.x + div(@box, 2)}\" y=\"#{ty + j * @line}\" text-anchor=\"middle\">",
+          esc(line),
+          "</text>"
+        ]
+      end,
+      "</g>\n"
+    ]
+  end
+
+  defp screen_row({:title, text}, x, y, w) do
+    [
+      "<rect class=\"bar\" x=\"#{x - @pad}\" y=\"#{y - @pad}\" width=\"#{w + 2 * @pad}\" height=\"#{@row + @pad - 2}\" rx=\"4\"/>",
+      "<text class=\"st\" x=\"#{x}\" y=\"#{y + 9}\">",
+      esc(truncate(text, 30)),
+      "</text>"
+    ]
+  end
+
+  defp screen_row({:cols, names}, x, y, w) do
+    cw = div(w, length(names))
+
+    for {name, k} <- Enum.with_index(names) do
       [
-        "<g class=\"box #{b.kind}\"><title>",
-        esc(b.name),
-        "</title><rect x=\"#{b.x}\" y=\"#{b.y}\" width=\"#{@box}\" height=\"#{b.h}\" rx=\"4\"/>",
-        for {line, j} <- Enum.with_index(b.lines) do
-          [
-            "<text x=\"#{b.x + div(@box, 2)}\" y=\"#{ty + j * @line}\" text-anchor=\"middle\">",
-            esc(line),
-            "</text>"
-          ]
-        end,
-        "</g>\n"
+        "<rect class=\"th\" x=\"#{x + k * cw}\" y=\"#{y + 1}\" width=\"#{cw - 2}\" height=\"#{@row - 3}\"/>",
+        "<text class=\"sf\" x=\"#{x + k * cw + 3}\" y=\"#{y + 10}\">",
+        esc(truncate(human(name), div(cw, 6))),
+        "</text>"
       ]
     end
   end
+
+  defp screen_row(:cell, x, y, w),
+    do: "<rect class=\"td\" x=\"#{x}\" y=\"#{y + 1}\" width=\"#{w - 2}\" height=\"#{@row - 3}\"/>"
+
+  defp screen_row({:fact, name}, x, y, w), do: label_and(name, x, y, w, :line)
+  defp screen_row({:input, name}, x, y, w), do: label_and(name, x, y, w, :input)
+
+  defp screen_row({:note, text}, x, y, _w),
+    do: ["<text class=\"sn\" x=\"#{x}\" y=\"#{y + 10}\">", esc(text), "</text>"]
+
+  defp screen_row({:button, text}, x, y, w) do
+    bw = min(w, 14 + 6 * String.length(text))
+
+    [
+      "<rect class=\"btn\" x=\"#{x + w - bw}\" y=\"#{y + 1}\" width=\"#{bw}\" height=\"#{@row - 2}\" rx=\"3\"/>",
+      "<text class=\"sb\" x=\"#{x + w - div(bw, 2)}\" y=\"#{y + 10}\" text-anchor=\"middle\">",
+      esc(truncate(text, div(bw, 6))),
+      "</text>"
+    ]
+  end
+
+  defp label_and(name, x, y, w, what) do
+    half = div(w, 2)
+
+    [
+      "<text class=\"sf\" x=\"#{x}\" y=\"#{y + 10}\">",
+      esc(truncate(human(name), div(half, 6))),
+      "</text>",
+      case what do
+        :input ->
+          "<rect class=\"in\" x=\"#{x + half}\" y=\"#{y + 1}\" width=\"#{half - 2}\" height=\"#{@row - 3}\" rx=\"2\"/>"
+
+        :line ->
+          "<line class=\"ln\" x1=\"#{x + half}\" y1=\"#{y + 11}\" x2=\"#{x + w - 2}\" y2=\"#{y + 11}\"/>"
+      end
+    ]
+  end
+
+  defp human(name), do: name |> to_string() |> String.replace("_", " ")
 
   # {from box, to box, style}
   defp edges(placed) do
@@ -571,9 +713,13 @@ defmodule Datumo.Model.Diagram do
       s = c.slice
 
       case s.type do
+        _ when s.type == :repeat or s.status == :retired ->
+          []
+
         :state_change ->
           [cmd] = c.flow
-          for e <- c.events, do: {cmd, e, :down}
+          screen = for b <- c.who, b.kind == :screen, do: {b, cmd, :down}
+          screen ++ for e <- c.events, do: {cmd, e, :down}
 
         :automation ->
           [proc] = c.who
@@ -586,9 +732,36 @@ defmodule Datumo.Model.Diagram do
 
         :state_view ->
           [view] = c.flow
-          for name <- s.reads, e <- List.wrap(events[name]), do: {e, view, :up}
+          screen = for b <- c.who, b.kind == :screen, do: {view, b, :up}
+          screen ++ for name <- s.reads, e <- List.wrap(events[name]), do: {e, view, :up}
       end
     end)
+  end
+
+  # From a screen to the next one (`Datumo.Model.Wireframe.arrows/2`), when
+  # both are in this chapter; one in another chapter is a note on the screen.
+  defp screen_arrows(placed, chapter, ctx) do
+    screens =
+      for c <- placed, b <- c.who, b.kind == :screen, do: {c, b}
+
+    for {c, from} <- screens,
+        {command, to, ^chapter} <- Wireframe.arrows(c.slice, ctx),
+        {t, target} <- screens,
+        target.name == to,
+        %Slice{name: ^command} <- [Wireframe.original(t.slice, ctx.by_name)],
+        do: {from, target, :side}
+  end
+
+  # Over the screens, from the top of one to the top of the other.
+  defp edge({from, to, :side}, n) do
+    x1 = from.x + div(@box, 2) + 12
+    x2 = to.x + div(@box, 2) - 12
+    lift = @nav_lift - 2
+
+    [
+      "<path class=\"edge nav\" d=\"M#{x1},#{from.y} C#{x1},#{from.y - lift} ",
+      "#{x2},#{to.y - lift} #{x2},#{to.y}\" marker-end=\"url(#a#{n})\"/>\n"
+    ]
   end
 
   defp edge({from, to, dir}, n) do
@@ -606,7 +779,7 @@ defmodule Datumo.Model.Diagram do
         "M#{x1},#{y1} C#{x1},#{mid} #{x2},#{mid} #{x2},#{y2}"
       end
 
-    class = if from.kind == :view, do: "edge todo", else: "edge"
+    class = if from.kind == :view and to.kind != :screen, do: "edge todo", else: "edge"
     ["<path class=\"#{class}\" d=\"", path, "\" marker-end=\"url(#a#{n})\"/>\n"]
   end
 
@@ -843,6 +1016,19 @@ defmodule Datumo.Model.Diagram do
     .box.view rect{fill:var(--view);stroke:var(--view-b)}
     .box.processor rect{fill:var(--proc);stroke:var(--proc-b)}
     .box.access rect{fill:var(--who);stroke:var(--who-b);stroke-dasharray:3 2}
+    .box.screen>rect{fill:#fff;stroke:var(--who-b)}
+    .box.screen.repeat>rect{stroke-dasharray:4 3}.box.screen.repeat{opacity:.85}
+    .slice-name.repeat{fill:var(--muted);font-weight:500}
+    .edge.nav{stroke:var(--cmd-b);opacity:.9}
+    .box.screen .bar{fill:var(--who);stroke:none}
+    .box.screen .st{font-size:10px;font-weight:600;fill:var(--ink)}
+    .box.screen .sf{font-size:9px;fill:var(--ink)}
+    .box.screen .sn{font-size:9px;font-style:italic;fill:var(--muted)}
+    .box.screen .th{fill:var(--who);stroke:none}
+    .box.screen .td,.box.screen .in{fill:#fff;stroke:var(--line)}
+    .box.screen .ln{stroke:var(--line)}
+    .box.screen .btn{fill:var(--cmd);stroke:var(--cmd-b)}
+    .box.screen .sb{font-size:9px;fill:var(--ink)}
     .edge{fill:none;stroke:#7b8794;stroke-width:1.2;opacity:.75}
     .edge.todo{stroke-dasharray:5 4}
     .head{fill:#7b8794}

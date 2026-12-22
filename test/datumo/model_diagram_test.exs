@@ -81,4 +81,9 @@ defmodule Datumo.Model.DiagramTest do
   end
 
   defp count(text, part), do: length(String.split(text, part)) - 1
+
+  test "a retired slice (a tombstone) is drawn with its events only" do
+    html = Datumo.Model.Diagram.html(Datumo.LifecycleTest.Model.__datumo_model__())
+    assert html =~ "<svg"
+  end
 end

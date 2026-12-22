@@ -84,7 +84,11 @@ defmodule Datumo.ScreensTest do
     end
 
     assert origins.(loans) == %{loan_id: :generated, book_id: :carried, member_id: :generated}
-    assert origins.(lend) == %{loan_id: :generated, book_id: :typed, member_id: :generated}
+    # its own screen: the book comes from the screen the person came from
+    assert origins.(lend) == %{loan_id: :generated, book_id: :carried, member_id: :generated}
+
+    [%{fields: fields}] = lend.commands
+    assert %{name: :book_id, from: ["Loans"]} = Enum.find(fields, &(&1.name == :book_id))
   end
 
   test "a slice without screen has no UI; the model is as before" do
@@ -267,5 +271,78 @@ defmodule Datumo.ScreensTest do
       """)
 
     assert loop(own) == []
+  end
+
+  test "the chapter timeline draws each step's screen: a table to read, a form to fill" do
+    html = Datumo.Model.Diagram.html(compile(@lending).__datumo_model__(), chapter: "Lending")
+
+    assert html =~ ~s(<g class="box screen"><title>Loans</title>)
+    # the view: a table with its columns
+    assert html =~ ~s(class="th")
+    assert html =~ ">book id</text>"
+    # the form: the book travels with the screen, not drawn; the rest is the system's
+    refute html =~ "from the row"
+    assert html =~ "+2 set by the system"
+    assert html =~ ~s(class="btn")
+    # Lend's own screen is in another chapter: a button and a note
+    assert html =~ ">Lend →</text>"
+    assert html =~ "→ «Lend a book» (Focus)"
+
+    # a slice without a screen keeps its access box
+    plain =
+      @lending
+      |> String.replace(~s|screen "Loans"\n|, "")
+      |> String.replace(~s|, screen: "Lend a book"|, "")
+
+    refute Datumo.Model.Diagram.html(compile(plain).__datumo_model__()) =~ "box screen"
+  end
+
+  test "a repeat with a screen is a light column; an arrow goes from one screen to the next" do
+    module =
+      compile("""
+      chapter "Lending" do
+        state_view "Loans" do
+          read_model Lending.Loans, returns: :list, fields: [book_id: :string, title: :string]
+          reads [Lending.BookLent]
+          access :member
+          screen "Loans"
+        end
+
+        state_change "Lend" do
+          command Datumo.EntryTest.Borrow,
+            fields: [loan_id: :string, book_id: :string, member_id: :string],
+            generated: [:loan_id, :member_id]
+
+          decider Lending.Decider
+          produces Lending.BookLent
+          access :member
+        end
+
+        repeats "Lend", as: "Lend from the list", screen: "Lend a book"
+        repeats "Loans", as: "Loans again"
+      end
+      """)
+
+    m = module.__datumo_model__()
+    html = Datumo.Model.Diagram.html(m)
+
+    assert html =~ ~s(<g class="box screen repeat"><title>Lend a book</title>)
+    assert html =~ "↻ Lend from the list"
+    refute html =~ "Loans again"
+    assert html =~ ~s(class="edge nav")
+    # on the form, the book isn't drawn: it travels with the screen
+    assert html =~ "+2 set by the system"
+    refute html =~ ">book id</text><rect class=\"in\""
+
+    ide = Datumo.IDE.Layout.chapters(m) |> hd()
+    assert [%{kind: :navigates}] = Enum.filter(ide.edges, &(&1.kind == :navigates))
+    assert Enum.any?(ide.nodes, &(&1.kind == :screen and &1.name == "Lend a book" and &1.repeat))
+  end
+
+  test "which views lead to which commands: by the ids they have, fields or arguments" do
+    m = compile(@lending).__datumo_model__()
+
+    assert [%{view: "Loans", command: "Lend", ids: [:book_id], kind: :row}] =
+             Datumo.Loop.leads_to(m)
   end
 end

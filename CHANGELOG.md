@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.85 (2026-12-22)
+
+  * The timeline draws screens (EM3, step 3): in the model's HTML
+    (`Datumo.Model.Diagram.html/2`, `mix datumo.model --format html`) and in
+    the IDE, a step with `screen` shows a small wireframe in its top lane,
+    worked out from the model (`Datumo.Model.Wireframe`): a table with a
+    list view's columns, a record's fields, or a form with what the person
+    types, the fields the system sets counted, and its button. Not a
+    design: only where in the timeline the person reads data and where they
+    enter it.
+  * From one screen to the next: a view whose screen leads to a command on
+    a screen of its own gets the command's button ("Lend →") and an arrow to
+    that screen, derived, never declared; when that screen is in another
+    chapter, a note names it. A repeat that names a screen is drawn as a
+    light column, its screen only, linked to the original's card.
+  * `Datumo.Loop.leads_to/1`: which views lead to which commands, from the
+    model alone: the view has every id the command takes, among its fields,
+    arguments or next step (as row actions, now counting `args:`); `:row` or
+    `:subject` (every id an argument: the page's own action).
+  * `Datumo.Model.screens/1`: a command's ids handed over by the screen the
+    person came from are `:carried` too, not `:typed` (a form on a screen of
+    its own knows the book chosen on the list), and each field gets `from:`,
+    the views it comes from. Only ids are carried now: another field a view
+    also shows is `:typed`, the person can change it. Carried ids aren't
+    drawn on forms: as in Adam Dymitruk's notation, they travel with the
+    screen.
+  * Fix: the model's HTML (`Datumo.Model.Diagram.html/2`) no longer fails on
+    a retired slice (a tombstone, no command or view): it draws its events
+    only, as the IDE does.
+
 ## 0.7.84 (2026-12-22)
 
   * Screens in the model (EM3, step 1): `screen "…"` in a slice names the
