@@ -35,6 +35,7 @@ defmodule Datumo.Rules do
   | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
   | `:actors` | `Datumo.Rules.Actors` — every slice's `access` is a declared actor, and every actor some slice's, once the model declares actors |
   | `:loop` | `Datumo.Rules.Loop` — every state change a person calls has a view they may read showing its result (a warning) |
+  | `:screens` | `Datumo.Rules.Screens` — the steps on one screen are for one actor and one subject (a warning) |
 
   ## Warnings
 
@@ -85,7 +86,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.SliceTitles,
     Datumo.Rules.RefusalMessages,
     Datumo.Rules.Actors,
-    Datumo.Rules.Loop
+    Datumo.Rules.Loop,
+    Datumo.Rules.Screens
   ]
 
   # A rule no app can set aside: a deployed event never changes.

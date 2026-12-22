@@ -106,7 +106,8 @@ defmodule Datumo.LoopTest do
           :slice_titles,
           :refusal_messages,
           :actors,
-          :reference_model
+          :reference_model,
+          :screens
         ]
       )
 

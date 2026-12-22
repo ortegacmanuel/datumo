@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.84 (2026-12-22)
+
+  * Screens in the model (EM3, step 1): `screen "…"` in a slice names the
+    screen the person sees at that step, Event Modeling's UI element. Slices
+    that name the same screen are one screen, wherever they are (a view and
+    the commands offered on it; a subject's page with views of several
+    chapters). A slice without `screen` has no UI (datumo_live still gives
+    every served slice a page for now); an automation can't have one. A repeat names its own: `repeats "…", as: "…", screen: "…"`.
+  * `Datumo.Model.screens/1`: each screen with its steps, views, commands
+    and actors, and who fills each command field (`:generated`, `:carried`
+    from what the screen shows, or `:typed`). No fields, layout or words go
+    in `screen`.
+  * The `:screens` rule (a warning): the steps on one screen are for one
+    actor, and its views that take arguments take the same ones.
+  * `screen` goes through the model's JSON (`to_map/1`, `from_map/1`).
+    Nothing changes for a model without screens.
+
 ## 0.7.83 (2026-12-22)
 
   * Experimental: what an actor can do now follows its homes.

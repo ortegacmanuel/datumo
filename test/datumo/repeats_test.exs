@@ -173,7 +173,7 @@ defmodule Datumo.RepeatsTest do
   end
 
   test "a repeat has a title and nothing else" do
-    assert_raise ArgumentError, ~r/give the step's title, and only it/, fn ->
+    assert_raise ArgumentError, ~r/give the step's title \(as: /, fn ->
       compile(@lending <> ~s|chapter "F" do\n repeats "Lend", as: "X", access: :member\nend|)
     end
 

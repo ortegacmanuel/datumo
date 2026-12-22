@@ -319,9 +319,12 @@ defmodule Datumo.Model do
     `refusals` are the words for the reasons its decider refuses with
     (`[{reason, text}]`, see `Datumo.Model.expected_refusals/1`).
 
+    `screen` (since 0.7.84) names the screen the person sees at this step,
+    `nil` for a step with no UI (see `Datumo.Model.screen/1`).
+
     A **repeat** (since 0.7.75, `Datumo.Model.repeats/2`) is a step that shows
     another slice again: `type` `:repeat`, its title in `name` and the
-    original slice's title in `repeats`; nothing else.
+    original slice's title in `repeats`, and its own `screen`; nothing else.
     """
     defstruct name: nil,
               repeats: nil,
@@ -339,6 +342,7 @@ defmodule Datumo.Model do
               scenarios: nil,
               scenarios_module: nil,
               access: nil,
+              screen: nil,
               status: nil,
               since: nil,
               sunset: nil,
@@ -405,6 +409,7 @@ defmodule Datumo.Model do
     todo: 1,
     scenarios: 1,
     access: 1,
+    screen: 1,
     status: 1,
     status: 2,
     produced_elsewhere: 1,
@@ -546,6 +551,90 @@ defmodule Datumo.Model do
     for {_, %Slice{type: :repeat}} = pair <- steps(model), do: pair
   end
 
+  @doc """
+  The model's screens (since 0.7.84): every name some step gives with
+  `screen/1`, in the order it first appears, with what it's made of.
+
+      [%{name: "Course catalogue",
+         steps: [%{chapter: "Enrollment", slice: "Course catalogue", type: :state_view, repeat: false},
+                 %{chapter: "Enrollment", slice: "Enroll student", type: :state_change, repeat: false}],
+         views: ["Course catalogue"],
+         commands: [%{title: "Enroll student",
+                      fields: [%{name: :course_id, type: :string, origin: :carried, optional: false},
+                               %{name: :student_id, type: :string, origin: :generated, optional: false}]}],
+         access: [:student]}]
+
+  A repeat counts as its original slice (its views or command) on the screen
+  it names. Retired slices are left out.
+
+  Each command field's `origin` says who fills it: `:generated` (the
+  command's `generated:`, the system or the caller's identity),
+  `:carried` (a field of one of the screen's views: the row or record the
+  person is looking at), or `:typed` (the person). `fields` is `nil` when
+  the command doesn't declare its fields.
+  """
+  def screens(%__MODULE__{} = model) do
+    by_name = for {_, s} <- slices(model), into: %{}, do: {s.name, s}
+
+    # `Map.get`: a pack's slices may come from a module built before 0.7.84.
+    steps =
+      for {chapter, step} <- steps(model),
+          screen = Map.get(step, :screen),
+          screen != nil,
+          step.status != :retired,
+          slice = if(step.type == :repeat, do: by_name[step.repeats], else: step),
+          slice != nil,
+          do: {screen, chapter, step, slice}
+
+    steps
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.uniq()
+    |> Enum.map(fn name ->
+      mine = for {^name, chapter, step, slice} <- steps, do: {chapter, step, slice}
+      views = for({_, _, %Slice{type: :state_view} = v} <- mine, do: v) |> Enum.uniq_by(& &1.name)
+
+      commands =
+        for({_, _, %Slice{type: :state_change} = c} <- mine, do: c) |> Enum.uniq_by(& &1.name)
+
+      shown =
+        for v <- views,
+            v.read_model,
+            f <- (v.read_model.fields || []) ++ (v.read_model.args || []),
+            into: MapSet.new(),
+            do: elem(f, 0)
+
+      %{
+        name: name,
+        steps:
+          for {chapter, step, slice} <- mine do
+            %{chapter: chapter, slice: step.name, type: slice.type, repeat: step.type == :repeat}
+          end,
+        views: Enum.map(views, & &1.name),
+        commands: for(c <- commands, do: %{title: c.name, fields: screen_fields(c, shown)}),
+        access: mine |> Enum.map(&elem(&1, 2).access) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+      }
+    end)
+  end
+
+  defp screen_fields(%Slice{command: %Element{fields: fields} = command}, shown)
+       when is_list(fields) do
+    generated = command.generated || []
+    optional = command.optional || []
+
+    for {name, type} <- fields do
+      origin =
+        cond do
+          name in generated -> :generated
+          MapSet.member?(shown, name) -> :carried
+          true -> :typed
+        end
+
+      %{name: name, type: type, origin: origin, optional: name in optional}
+    end
+  end
+
+  defp screen_fields(_slice, _shown), do: nil
+
   ## The DSL
 
   defmacro __using__(opts) do
@@ -570,6 +659,7 @@ defmodule Datumo.Model do
           todo: 1,
           scenarios: 1,
           access: 1,
+          screen: 1,
           status: 1,
           status: 2,
           produced_elsewhere: 1,
@@ -685,14 +775,16 @@ defmodule Datumo.Model do
       do:
         raise(ArgumentError, "repeats takes the original slice's title, not #{inspect(original)}")
 
-    unless Keyword.keyword?(opts) and Keyword.keys(opts) == [:as] and is_binary(opts[:as]),
-      do:
-        raise(
-          ArgumentError,
-          "repeats #{inspect(original)}: give the step's title, and only it (as: \"…\"), not #{inspect(opts)}"
-        )
+    unless Keyword.keyword?(opts) and Keyword.keys(opts) -- [:as, :screen] == [] and
+             is_binary(opts[:as]) and screen_name?(Keyword.get(opts, :screen, "x")),
+           do:
+             raise(
+               ArgumentError,
+               "repeats #{inspect(original)}: give the step's title (as: \"…\") and, when it has a UI, " <>
+                 "its screen (screen: \"…\"), not #{inspect(opts)}"
+             )
 
-    %Slice{type: :repeat, name: opts[:as], repeats: original}
+    %Slice{type: :repeat, name: opts[:as], repeats: original, screen: opts[:screen]}
   end
 
   @doc """
@@ -876,6 +968,35 @@ defmodule Datumo.Model do
   See `Datumo.Identity`.
   """
   defmacro access(name), do: put(:access, name)
+
+  @doc """
+  The screen the person sees at this step (since 0.7.84): Event Modeling's
+  UI element, named as the board names it.
+
+      state_view "Course catalogue" do
+        …
+        screen "Course catalogue"
+      end
+
+      state_change "Enroll student" do
+        …
+        screen "Course catalogue"
+      end
+
+  Slices that name the same screen are **one screen** (Dymitruk's "same
+  screen across slices"), wherever they are in the model, chapters
+  included: a view and the commands offered in place on it, or a subject's
+  page (a lot) that shows views of several chapters. A command whose screen
+  is its own name has its own page, reached from the screen that leads to
+  it. A slice without `screen` has no UI: it is served to the API, MCP or
+  automations only. An automation has none.
+
+  The screen holds no fields, layout or words: what it shows and asks for
+  are the views' and commands' fields (`screens/1` says where each command
+  field comes from), how it looks is the app's. A repeat names its own
+  screen (`repeats "…", as: "…", screen: "…"`).
+  """
+  defmacro screen(name), do: put(:screen, name)
 
   @doc """
   Where the slice is in its life. A slice without `status` is live.
@@ -1694,8 +1815,25 @@ defmodule Datumo.Model do
     {slice, p7} = resolve_scenarios(slice)
     {slice, p9} = resolve_refusals(slice)
 
-    {slice, p0 ++ p1 ++ p2 ++ p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9}
+    {slice,
+     p0 ++
+       p1 ++
+       p2 ++
+       p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9 ++ screen_problems(slice)}
   end
+
+  defp screen_problems(%Slice{screen: nil}), do: []
+
+  defp screen_problems(%Slice{type: :automation}),
+    do: ["an automation has no screen: it acts as `:system`, nobody sees it"]
+
+  defp screen_problems(%Slice{screen: screen}) do
+    if screen_name?(screen),
+      do: [],
+      else: ["`screen` takes the screen's name, a non-empty string, not #{inspect(screen)}"]
+  end
+
+  defp screen_name?(name), do: is_binary(name) and String.trim(name) != ""
 
   # A slice's own words for its refusals: reasons its scenarios expect.
   defp resolve_refusals(%Slice{refusals: []} = slice), do: {slice, []}
@@ -3027,7 +3165,9 @@ defmodule Datumo.Model do
   end
 
   defp slice_to_map(%Slice{type: :repeat} = s),
-    do: %{"name" => s.name, "type" => "repeat", "repeats" => s.repeats}
+    do:
+      %{"name" => s.name, "type" => "repeat", "repeats" => s.repeats}
+      |> put_some("screen", Map.get(s, :screen))
 
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
@@ -3042,6 +3182,7 @@ defmodule Datumo.Model do
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
     |> put_some("scenarios_module", module_name(s.scenarios_module))
     |> put_some("access", s.access && to_string(s.access))
+    |> put_some("screen", Map.get(s, :screen))
     |> put_some("reads_purposes", Enum.map(s.reads_purposes, &to_string/1))
     |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
     |> put_some("status", s.status && to_string(s.status))
@@ -3254,14 +3395,14 @@ defmodule Datumo.Model do
   end
 
   defp slice_from_map(%{"type" => "repeat"} = map) do
-    known!(map, ~w(name type repeats), "a repeat")
-    %Slice{type: :repeat, name: map["name"], repeats: map["repeats"]}
+    known!(map, ~w(name type repeats screen), "a repeat")
+    %Slice{type: :repeat, name: map["name"], repeats: map["repeats"], screen: map["screen"]}
   end
 
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access status since sunset refusals),
+      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals),
       "a slice"
     )
 
@@ -3287,6 +3428,7 @@ defmodule Datumo.Model do
       scenarios_module: module_from_name(map["scenarios_module"]),
       scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1),
       access: map["access"] && String.to_atom(map["access"]),
+      screen: map["screen"],
       status: status_from_map(map["status"]),
       since: map["since"] && Date.from_iso8601!(map["since"]),
       sunset: map["sunset"] && Date.from_iso8601!(map["sunset"]),
