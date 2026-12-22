@@ -7,6 +7,8 @@ defmodule Datumo.Transport do
 
   A slice can be called from outside when it's a state change or a state
   view and declares an `access`; one without `access` isn't there at all.
+  `screen` plays no part: a screen is the page a person sees, not a
+  channel, and every slice with `access` is on every transport.
   """
 
   alias Datumo.Model.Slice

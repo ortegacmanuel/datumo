@@ -244,6 +244,37 @@ They're part of the model: `mix datumo.model` prints each scenario's `given`,
 `when`, `then` and `error`, and `diff/2` compares them with the reference's for
 every slice that has scenarios in the code.
 
+### Screens
+
+A step a person sees names its screen, Event Modeling's UI element: first in
+a state change (screen → command → events), last in a view (events → read
+model → screen).
+
+```elixir
+state_change "Lend book" do
+  screen "Lend a book"
+  command LendBook.LendBook
+  ...
+end
+
+state_view "Catalogue" do
+  read_model Catalogue.ReadModel
+  reads [LendBook.BookLent]
+  screen "Catalogue"
+end
+```
+
+Slices that name the same screen are one screen. What it shows, what the
+person types and what travels from the screen before are worked out from the
+model (`Datumo.Model.screens/1`), and the pictures draw each screen as a small
+wireframe on the timeline, with arrows from one screen to the next.
+
+A screen is **not a channel**: it doesn't limit how a slice is called. Every
+slice with `access` is served on every way in (below), screen or not; a
+script, a program or an agent calls the same state change a person calls
+from the screen. Nor is it technical: screens are a means to understand the
+data flow and the whole feature.
+
 ### Seeing the model
 
 The model is data, so Datumo draws it; nobody draws it by hand:
@@ -387,7 +418,8 @@ actor)` and `MyApp.Model.read(view, args, actor)` check the slice's
 `access` against the actor (`use Datumo.Model, identity: MyApp.Identity`;
 see `Datumo.Identity`) before anything is decided. The transports are thin
 layers over those two calls, so a screen, a request and an agent are checked
-the same way:
+the same way. A slice's `screen` changes none of this: every slice with
+`access` is on all of them.
 
 - **HTTP** — `Datumo.Web`: `POST /commands/<slug>`, `GET /views/<slug>`,
   the OpenAPI description at `/openapi.json`.

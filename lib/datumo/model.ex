@@ -995,25 +995,43 @@ defmodule Datumo.Model do
 
   @doc """
   The screen the person sees at this step (since 0.7.84): Event Modeling's
-  UI element, named as the board names it.
+  UI element, named as the board names it. Write it where the data flows
+  through it: first in a state change (screen → command → events), last in
+  a view (events → read model → screen).
 
       state_view "Course catalogue" do
-        …
+        read_model …
+        reads […]
+        access :public
         screen "Course catalogue"
       end
 
       state_change "Enroll student" do
-        …
-        screen "Course catalogue"
+        screen "Enroll in a course"
+        command …
+        decider …
+        produces …
+        access :student
       end
+
+  **A screen is not a channel.** It doesn't limit how a slice is called:
+  whether it names a screen or not, a slice with `access` is served on
+  every transport, the entry point (`execute/3`, `read/3`), HTTP, MCP and
+  the remote CLI, to whoever its `access` allows. A script, a program with
+  an API key or an agent over MCP calls the same state change a person
+  calls from the screen. Nor is it technical: a screen is a means to
+  understand the data flow and the whole feature, for the people who
+  model it, where a person reads and where they enter data. It's drawn
+  that way (`Datumo.Model.Wireframe`), and nothing about transports is.
 
   Slices that name the same screen are **one screen** (Dymitruk's "same
   screen across slices"), wherever they are in the model, chapters
   included: a view and the commands offered in place on it, or a subject's
-  page (a lot) that shows views of several chapters. A command whose screen
-  is its own name has its own page, reached from the screen that leads to
-  it. A slice without `screen` has no UI: it is served to the API, MCP or
-  automations only. An automation has none.
+  page (a lot) that shows views of several chapters. A command with a
+  screen of its own has its own page, reached from the screen that leads
+  to it (`Datumo.Loop.leads_to/1`). A slice without `screen` has no screen
+  for a person: no page, and still served on every transport. An
+  automation has none: its processor acts.
 
   The screen holds no fields, layout or words: what it shows and asks for
   are the views' and commands' fields (`screens/1` says where each command

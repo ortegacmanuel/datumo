@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+  * Docs: a screen is not a channel. `screen/1`, `Datumo.Transport`,
+    `Datumo.MCP` and the README say it: a slice with `access` is served on
+    every transport, screen or not, and a screen is a means to understand
+    the data flow and the feature, not a technical setting. The convention:
+    `screen` first in a state change, last in a view. The old sentence
+    ("a slice without screen is served to the API, MCP or automations
+    only") was wrong.
+
 ## 0.7.85 (2026-12-22)
 
   * The timeline draws screens (EM3, step 3): in the model's HTML

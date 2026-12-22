@@ -2,7 +2,9 @@ defmodule Datumo.MCP do
   @moduledoc """
   The model as an MCP server (Model Context Protocol): each command and each
   view a tool, called through the model's entry point (`Datumo.Entry`), so an
-  agent is checked exactly as a screen or a request is.
+  agent is checked exactly as a screen or a request is. Every slice with
+  `access` is a tool, whether it names a `screen` or not: a screen is the
+  page a person sees, not a channel.
 
   This module is the protocol alone, JSON-RPC 2.0 messages in and out, with
   no transport. `Datumo.MCP.Plug` serves it over HTTP (Streamable HTTP);
