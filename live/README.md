@@ -46,3 +46,16 @@ needs them, `landing/2` (where to go after an action, as a place in the
 model) and `actions/2`. After an action a page lands where the change
 shows, never on the form again (`Datumo.Live.Landing`), and
 `mix datumo.live.check` warns when it can't. See `Datumo.Live.Page`.
+
+## What a person can do now (experimental)
+
+With `config :my_app, Datumo.Available, enabled: true` the pages offer only
+what would work: a home's buttons and each list row's links are tried first
+(a dry run of the decider, nothing written), and what the decider would
+refuse, or has nothing to do, isn't offered. Kept up to date while the page
+is open; `show_refused: true` keeps a refused home button, greyed, with the
+model's words for why. Off by default: the pages are then exactly as
+without it. Datumo's guide [«What a person can do
+now»](https://hexdocs.pm/datumo/available-now.html) has the settings, the
+cost and the limits; `Datumo.Live.Home` and `Datumo.Live.try_rows/4` the
+details.

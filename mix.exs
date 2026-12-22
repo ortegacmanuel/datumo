@@ -62,6 +62,7 @@ defmodule Datumo.MixProject do
         "guides/people-and-sign-in.md",
         "guides/fifteen-minutes.md",
         "guides/capabilities.md",
+        "guides/available-now.md",
         "CHANGELOG.md"
       ],
       groups_for_extras: [Guides: ~r{guides/}],

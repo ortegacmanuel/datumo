@@ -23,8 +23,10 @@ defmodule Datumo.Available do
       `:store_unavailable`). Worth offering: the real run decides.
 
   It's advice: what only the real run checks (uniqueness, races) can still
-  refuse. datumo_live shows the first, the second and the last, and the
-  refused ones only with `show_refused:`. MCP, HTTP and the CLI return them all.
+  refuse. datumo_live keeps the available and unknown ones on a home and on
+  a list's rows, drops the others, and shows the refused ones greyed only
+  with `show_refused:`. MCP, HTTP and the CLI return them all. The guide
+  «What a person can do now» puts it all together.
 
   Options:
 
