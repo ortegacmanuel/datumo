@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.86 (2026-12-22)
 
+  * Fix: `screen` is among the words `mix format` writes without
+    parentheses (`.formatter.exs`, exported to apps with `import_deps:
+    [:datumo]`); 0.7.84 and 0.7.85 left it out, so an app's formatter wrote
+    `screen("…")`.
   * Docs: a screen is not a channel. `screen/1`, `Datumo.Transport`,
     `Datumo.MCP` and the README say it: a slice with `access` is served on
     every transport, screen or not, and a screen is a means to understand

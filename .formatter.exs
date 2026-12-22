@@ -19,6 +19,7 @@ locals_without_parens = [
   scenarios: 1,
   produced_elsewhere: 1,
   access: 1,
+  screen: 1,
   status: 1,
   status: 2,
   retired: 2,
