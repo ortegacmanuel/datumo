@@ -1,9 +1,11 @@
 defmodule Datumo.Vocabulary do
   @moduledoc """
-  The words a person reads for the model (since 0.7.59): a field's label, an
-  enum value's, and a refusal's message, as the model says them
-  (`vocabulary`, a command's or a read model's `labels:` and `values:`, a
-  slice's `refusals`; see «The vocabulary» in `Datumo.Model`).
+  The words a person reads for the model (since 0.7.59): a refusal's
+  message (a scenario's `says:`), and a field's label and an enum value's
+  where a model still says them (the old `vocabulary`, a command's or a read
+  model's `labels:` and `values:`, a slice's `refusals`; see «A refusal's
+  words» in `Datumo.Model`). Otherwise a field's words are its name made
+  readable; a page says its own (`datumo_live`'s `labels:`, `values:`).
 
       Datumo.Vocabulary.label(Library.Model, "Lend book", :due_on)
       #=> "Return by"

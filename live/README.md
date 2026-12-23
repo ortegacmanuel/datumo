@@ -10,8 +10,11 @@ refusals in the model's words. Then make it yours.
 **What follows mechanically from `model.ex` is worked out at runtime; how it
 looks is the app's from the first day.**
 
-  * `model.ex` says the facts: fields, labels and values (`vocabulary`),
-    refusal messages, a view's shape (`returns:`, `fields:`), access.
+  * `model.ex` says the facts: fields, refusal words (a scenario's
+    `says:`), a view's shape (`returns:`, `fields:`), screens, access.
+  * A page says its own words for its fields (`labels:`, `values:` on its
+    `use` line, `Datumo.Live.Words`); the screens' own words ("done", "yes")
+    are the app's config (`config :datumo_live, words: [...]`).
   * `Datumo.Live` turns them into fields, columns, cells, actions and
     navigation when a page renders, so a model change reaches the pages
     with no edit.

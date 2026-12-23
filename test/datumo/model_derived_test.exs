@@ -182,6 +182,34 @@ defmodule Datumo.ModelDerivedTest do
     assert error.description =~ "scenarios say :book_not_found in different words"
   end
 
+  test "the refusal check holds once a scenario says words, with no vocabulary" do
+    ns = ns()
+
+    Code.compile_string(
+      decider(ns) <>
+        model(ns, """
+        scenarios do
+          scenario "Never added" do
+            decide %LendBook{loan_id: "l1", book_id: "b9", member_id: "m1"}
+            expect {:error, :book_not_found}, says: "There's no such book."
+          end
+
+          scenario "Lent already" do
+            given [%BookLent{loan_id: "l0", book_id: "b9", member_id: "m0"}]
+            decide %LendBook{loan_id: "l1", book_id: "b9", member_id: "m1"}
+            expect {:error, :book_already_lent}
+          end
+        end
+        """)
+    )
+
+    rules = %Datumo.Rules{model: Module.concat(ns, "Model")}
+
+    assert [{"Lend book", text}] = Datumo.Rules.RefusalMessages.check(rules)
+    assert text =~ ":book_already_lent has no words"
+    assert text =~ "says:"
+  end
+
   test "`says:` belongs to a refusal" do
     assert_raise CompileError, ~r/`says:` the words for a refusal/, fn ->
       Code.compile_string("""

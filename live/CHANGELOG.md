@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.27 (2026-12-23)
+
+  * A page says its own words for its fields: `labels:` and `values:` on
+    its `use Datumo.Live.Page` line (`labels: [title: "Course"], values:
+    [status: [waitlisted: "On the waitlist"]]`). They reach its forms
+    (labels, a select's options), its columns and its cells, on a slice's
+    page and on a screen's. A field the page doesn't name keeps the words
+    it had: the model's old `vocabulary` if it has one, else its name made
+    readable. `Datumo.Live.Words`; `Datumo.Live.cell/3` draws a column's
+    value in them.
+  * The screens' own words are the app's config: `config :datumo_live,
+    words: [done: "Saved.", empty: "Nothing yet.", yes: "Yes", no: "No"]`
+    (also `:submit`, `:forbidden`, `:store_unavailable`, the uploads'
+    `:too_large`, `:not_accepted`, `:too_many_files`). A slice's own words
+    (a scenario's `says:`, an old vocabulary) still come first.
+  * `mix datumo.live.gen.page` copies the words a model still says in its
+    old `vocabulary` (labels, values) onto the new page's `use` line, so an
+    app can take them out of `model.ex`.
+
 ## 0.1.26 (2026-12-22)
 
   * A screen page lands back where the person came from (`?return_to=/…`,

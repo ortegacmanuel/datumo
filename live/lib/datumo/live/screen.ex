@@ -50,7 +50,7 @@ defmodule Datumo.Live.Screen do
   A state change that takes a file keeps its own page (`slice:`, `uploads:`).
   """
 
-  import Phoenix.Component, only: [assign: 3, to_form: 2]
+  import Phoenix.Component, only: [to_form: 2]
 
   alias Datumo.Live
   alias Datumo.Live.Page
@@ -58,13 +58,16 @@ defmodule Datumo.Live.Screen do
   defmacro __using__(opts) do
     model = Keyword.fetch!(opts, :model)
     screen = Keyword.fetch!(opts, :screen)
+    words = Keyword.take(opts, [:labels, :values])
 
-    quote bind_quoted: [model: model, screen: screen] do
+    quote bind_quoted: [model: model, screen: screen, words: words] do
       @datumo_live_model model
       @datumo_live_screen screen
+      @datumo_live_words Datumo.Live.Words.from_options(words)
 
       @doc false
-      def __datumo_live__, do: %{model: @datumo_live_model, screen: @datumo_live_screen}
+      def __datumo_live__,
+        do: %{model: @datumo_live_model, screen: @datumo_live_screen, words: @datumo_live_words}
 
       @impl true
       def mount(params, session, socket),
@@ -149,14 +152,15 @@ defmodule Datumo.Live.Screen do
       open: nil,
       here: nil,
       return_to: nil,
-      args: %{}
+      args: %{},
+      words: Map.get(page.__datumo_live__(), :words)
     }
 
     if Phoenix.LiveView.connected?(socket) do
       for s <- sections, do: model.watch(s.title, actor)
     end
 
-    {:ok, assign(socket, :datumo, datumo)}
+    {:ok, Live.assign_datumo(socket, datumo)}
   end
 
   # The state changes the screen's views lead to: offered on them, not as forms.
@@ -203,7 +207,7 @@ defmodule Datumo.Live.Screen do
   end
 
   defp submit_label(model, title, label) do
-    if Datumo.Vocabulary.message?(model, title, :submit),
+    if Live.message?(model, title, :submit),
       do: Live.message(model, title, :submit),
       else: label
   end
@@ -223,7 +227,7 @@ defmodule Datumo.Live.Screen do
         datumo
       end
 
-    {:noreply, assign(socket, :datumo, datumo)}
+    {:noreply, Live.assign_datumo(socket, datumo)}
   end
 
   # A form filled in from `given`: only the fields a person fills; the ids
@@ -367,7 +371,7 @@ defmodule Datumo.Live.Screen do
     end)
   end
 
-  defp update(socket, fun), do: assign(socket, :datumo, fun.(socket.assigns.datumo))
+  defp update(socket, fun), do: Live.assign_datumo(socket, fun.(socket.assigns.datumo))
 
   # Went through: the flash, then where the model lands, staying when that's here.
   defp done(socket, title, events, params) do
@@ -388,7 +392,7 @@ defmodule Datumo.Live.Screen do
     if URI.parse(path).path == URI.parse(datumo.here).path do
       forms = for f <- datumo.forms, do: prefill(model, form_spec(model, f.title), datumo.args)
       datumo = %{datumo | open: nil, forms: forms}
-      {:noreply, assign(socket, :datumo, read(datumo, socket))}
+      {:noreply, Live.assign_datumo(socket, read(datumo, socket))}
     else
       {:noreply, Phoenix.LiveView.push_navigate(socket, to: path)}
     end
@@ -403,7 +407,7 @@ defmodule Datumo.Live.Screen do
         if s.title == title, do: load(s, datumo, socket), else: s
       end
 
-    {:noreply, assign(socket, :datumo, %{datumo | sections: sections})}
+    {:noreply, Live.assign_datumo(socket, %{datumo | sections: sections})}
   end
 
   def handle_info(_page, _message, socket), do: {:noreply, socket}

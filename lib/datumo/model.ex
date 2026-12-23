@@ -113,36 +113,35 @@ defmodule Datumo.Model do
   `access :public`); a slice without `access` can't be called this way. See
   `Datumo.Entry` and `Datumo.Identity`.
 
-  ## The vocabulary: labels and messages
+  ## A refusal's words
 
-  The words a person reads for the model's data (since 0.7.59): what a field
-  is called, what each value of an enum field says, and what a refusal tells
-  whoever was refused. They're the domain's, so they're the model's, once,
-  where every screen, transport and tool reads them (`Datumo.Vocabulary`).
+  What a person is told when a state change refuses is its scenario's
+  `says:` (since 0.7.87), next to the rule that refuses:
 
-      vocabulary do
-        label :due_on, "Due date"
-        label :format, "Format", values: [paperback: "Paperback", ebook: "E-book"]
-        message :book_already_lent, "Someone has this book already."
-        message :store_unavailable, "We can't save right now. Try again in a moment."
-      end
+      expect {:error, :book_already_lent}, says: "Someone has this book already."
 
-  `label` names a field wherever it appears, in any command or view; a
-  command or a read model can say otherwise for its own fields
-  (`command LendBook.LendBook, labels: [due_on: "Return by"]`, and
-  `values:` likewise). `message` says a refusal's reason in words, for every
-  slice that refuses with it, and the entry point's own errors
-  (`:store_unavailable`, `:forbidden`, `:unknown_slice`, `:retired_slice`).
-  A slice can say its own with `refusals`:
+  Every screen, transport and tool reads it (`Datumo.Vocabulary`): the
+  API's 409, MCP, `datumo_live`. Once the model says words for any refusal,
+  the `:refusal_messages` rule (`Datumo.Rules`) holds that every reason a
+  scenario expects has them.
 
-      state_change "Lend book" do
-        # …
-        refusals book_already_lent: "This copy is out; reserve it instead."
-      end
+  The other words a person reads aren't the model's (since 0.7.89). A
+  field's label and its values' words are each page's (`labels:` and
+  `values:` on a `datumo_live` page), else the field's name made readable
+  (`due_on` → "Due on"); the screens' own words ("done", "yes", "nothing
+  here") are the app's `datumo_live` config; the entry point's errors
+  (`:store_unavailable`, `:forbidden`, …) have Datumo's
+  (`Datumo.Vocabulary.defaults/0`).
 
-  A slice's `refusals` name only reasons its scenarios expect. Once the model
-  declares a vocabulary, the `:refusal_messages` rule (`Datumo.Rules`) holds
-  that every reason a scenario expects has its words.
+  ### The old vocabulary
+
+  Before 0.7.89 the model said those words itself, and a model that still
+  does keeps working: a `vocabulary` block (`label :due_on, "Due date",
+  values: […]`, `message :reason, "…"`), a command's or read model's
+  `labels:` and `values:`, a slice's `refusals`. They come after a
+  scenario's `says:` and before Datumo's own. An app moves them out when it
+  can: refusal words to `says:`, labels to its pages, the screens' words to
+  config; `mix datumo.live.gen.page` copies a model's labels onto a new page.
 
   ## Actors
 
@@ -1316,9 +1315,11 @@ defmodule Datumo.Model do
   end
 
   @doc """
-  The model's vocabulary (since 0.7.59): the words for its fields, their
-  values and its refusals, once for the whole model. Outside any chapter;
-  holds `label/2,3` and `message/2`. See «The vocabulary» above.
+  The model's old vocabulary (0.7.59–0.7.88, still read): the words for its
+  fields, their values and its refusals, once for the whole model. Outside
+  any chapter; holds `label/2,3` and `message/2`. See «The old vocabulary»
+  above: a refusal's words are now its scenario's `says:`, a field's its
+  page's.
   """
   defmacro vocabulary(do: block) do
     quote do

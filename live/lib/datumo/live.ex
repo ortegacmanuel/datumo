@@ -91,8 +91,39 @@ defmodule Datumo.Live do
     end
   end
 
-  @doc "A message of the model's (`Datumo.Vocabulary.message/3`)."
-  def message(model, title, reason), do: Vocabulary.message(model, title, reason)
+  @doc """
+  The words for `reason` on a page: the slice's own (a scenario's `says:`,
+  or the model's old `vocabulary`), else the app's screen words
+  (`config :datumo_live, words: [done: "Saved.", empty: "Nothing yet."]`,
+  since 0.1.27), else Datumo's (`Datumo.Vocabulary.message/3`).
+
+  The screen's own words go in that config: `:done`, `:empty`, `:yes`,
+  `:no`, `:submit`, `:forbidden`, `:store_unavailable`, an upload's
+  `:too_large`, `:not_accepted`, `:too_many_files`, and the home's and
+  areas' `:home_empty`, `:open`, `:refused`, `:error`, `:area_sign_in`,
+  `:area_elsewhere`.
+  """
+  def message(model, title, reason) do
+    if Vocabulary.message?(model, title, reason),
+      do: Vocabulary.message(model, title, reason),
+      else: screen_word(reason) || Vocabulary.message(model, title, reason)
+  end
+
+  @doc "Whether the slice, the model or the app's screen words say `reason`."
+  def message?(model, title, reason),
+    do: Vocabulary.message?(model, title, reason) or screen_word(reason) != nil
+
+  defp screen_word(reason) when is_atom(reason),
+    do: :datumo_live |> Application.get_env(:words, []) |> Keyword.get(reason)
+
+  defp screen_word(_reason), do: nil
+
+  @doc """
+  `@datumo` assigned with the page's own words on it (`Datumo.Live.Words`,
+  since 0.1.27): what `Datumo.Live.Page` and `Datumo.Live.Screen` assign.
+  """
+  def assign_datumo(socket, datumo),
+    do: Phoenix.Component.assign(socket, :datumo, Datumo.Live.Words.apply(datumo, datumo[:words]))
 
   ## A state change's form
 
@@ -213,6 +244,20 @@ defmodule Datumo.Live do
   """
   def columns(model, title, rows \\ []) do
     for field <- view_fields(model, title, rows), not id?(field.name), do: field
+  end
+
+  @doc """
+  What a cell shows for `value` in `column` of a page's view (since
+  0.1.27): the page's words for the value (`Datumo.Live.Words`), else
+  `cell/4`'s.
+  """
+  def cell(datumo, column, value) do
+    words = Map.get(column, :values, %{})
+
+    case value do
+      nil -> nil
+      v -> Map.get(words, to_string(v)) || cell(datumo.model, datumo.title, column.name, v)
+    end
   end
 
   @doc """
@@ -605,7 +650,7 @@ defmodule Datumo.Live do
   def words(model, reason, default) do
     if Vocabulary.message?(model, nil, reason),
       do: Vocabulary.message(model, nil, reason),
-      else: default
+      else: screen_word(reason) || default
   end
 
   @doc """

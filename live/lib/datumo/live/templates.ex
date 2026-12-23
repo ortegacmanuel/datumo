@@ -584,11 +584,11 @@ defmodule Datumo.Live.Templates do
         """
       end
 
-      # A cell: the model's words for the value, or a quiet mark for nothing.
+      # A cell: the page's words for the value (else the model's), or a quiet mark for nothing.
       defp cell(datumo, column, row) do
         value = Datumo.Live.value(row, column.name)
 
-        case Datumo.Live.cell(datumo.model, datumo.title, column.name, value) do
+        case Datumo.Live.cell(datumo, column, value) do
           nil -> Phoenix.HTML.raw(~s(<span class="text-ink-faint" aria-label="none">·</span>))
           text -> text
         end
@@ -695,16 +695,32 @@ defmodule Datumo.Live.Templates do
         do: {"screen", "screen: #{inspect(title)}"},
         else: {"page", "slice: #{inspect(title)}"}
 
+    titles =
+      if kind == :screen do
+        screen = Datumo.Live.screen!(model, title)
+        screen.views ++ Enum.map(screen.commands, & &1.title)
+      else
+        [title]
+      end
+
+    words = model |> Datumo.Live.Words.said(titles) |> Datumo.Live.Words.options()
+
+    use_page =
+      if words == "",
+        do: "use Datumo.Live.Page, model: #{inspect(model)}, #{use}",
+        else: "\n  use Datumo.Live.Page,\n    model: #{inspect(model)},\n    #{use}#{words}"
+
     ~s'''
     defmodule #{module} do
       @moduledoc """
-      The #{what} «#{title}» (#{inspect(model)}). Yours: its layout and anything
-      special it shows. Its fields, columns, words and actions come from the
+      The #{what} «#{title}» (#{inspect(model)}). Yours: its layout, anything
+      special it shows, and its words for its fields (`labels:`, `values:`,
+      `Datumo.Live.Words`). Its fields, columns and actions come from the
       model, so a change there needs no edit here. See `Datumo.Live.Page` for
       what it may override.
       """
       use #{web}, :live_view
-      use Datumo.Live.Page, model: #{inspect(model)}, #{use}
+      #{use_page}
 
       import #{web}.ModelComponents
 
@@ -718,5 +734,6 @@ defmodule Datumo.Live.Templates do
       end
     end
     '''
+    |> String.replace(~r/ +\n/, "\n")
   end
 end

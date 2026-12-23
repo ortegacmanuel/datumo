@@ -1,7 +1,12 @@
 defmodule Mix.Tasks.Datumo.Gen.Words do
-  @shortdoc "Says the model's words: a field's label, a reason's message"
+  @shortdoc "Retired: the model's old vocabulary (use says: and page words)"
   @moduledoc """
-  Writes the model's vocabulary (see «The vocabulary» in `Datumo.Model`):
+  Retired since 0.7.89: the words a person reads aren't the model's any
+  more (see «A refusal's words» in `Datumo.Model`). A refusal's words are
+  its scenario's `says:`; a field's label and its values' words are each
+  page's (`labels:`, `values:` on a `datumo_live` page); the screens' own
+  are the app's `datumo_live` config. It still writes the old vocabulary,
+  for a model that has one, and says so:
 
       mix datumo.gen.words label due_on "Due date"
       mix datumo.gen.words label format "Format" --value paperback=Paperback --value ebook=E-book
@@ -34,6 +39,13 @@ defmodule Mix.Tasks.Datumo.Gen.Words do
       end
 
     if elem(words, 0) != :label and opts != [], do: Mix.raise("only `label` takes --value")
+
+    Mix.shell().info([
+      :yellow,
+      "datumo.gen.words is retired: a refusal's words go in its scenario (`says:`), " <>
+        "a field's on its page (`labels:`, `values:`). Writing the old vocabulary.",
+      :reset
+    ])
 
     ctx = Mix.DatumoGen.setup()
     Mix.DatumoGen.apply_change(Datumo.Gen.Change.put_words(ctx, words), said(words))

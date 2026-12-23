@@ -108,15 +108,22 @@ defmodule Datumo.Live.Page do
     model = Keyword.fetch!(opts, :model)
     title = Keyword.fetch!(opts, :slice)
     uploads = Keyword.get(opts, :uploads, [])
+    words = Keyword.take(opts, [:labels, :values])
 
-    quote bind_quoted: [model: model, title: title, uploads: uploads] do
+    quote bind_quoted: [model: model, title: title, uploads: uploads, words: words] do
       @datumo_live_model model
       @datumo_live_slice title
       @datumo_live_uploads uploads
+      @datumo_live_words Datumo.Live.Words.from_options(words)
 
       @doc false
       def __datumo_live__,
-        do: %{model: @datumo_live_model, slice: @datumo_live_slice, uploads: @datumo_live_uploads}
+        do: %{
+          model: @datumo_live_model,
+          slice: @datumo_live_slice,
+          uploads: @datumo_live_uploads,
+          words: @datumo_live_words
+        }
 
       @impl true
       def mount(params, session, socket),
@@ -194,7 +201,8 @@ defmodule Datumo.Live.Page do
       allowed?: model.can?(title, actor),
       forbidden: Live.message(model, title, :forbidden),
       refusal: nil,
-      errors: %{}
+      errors: %{},
+      words: Map.get(page.__datumo_live__(), :words)
     }
 
     uploads = Map.get(page.__datumo_live__(), :uploads, [])
@@ -213,7 +221,7 @@ defmodule Datumo.Live.Page do
           Map.merge(datumo, view_spec(model, title))
       end
 
-    socket = assign(socket, :datumo, datumo)
+    socket = Live.assign_datumo(socket, datumo)
 
     socket =
       if slice.type == :state_change,
@@ -224,7 +232,7 @@ defmodule Datumo.Live.Page do
       if slice.type == :state_view and datumo.allowed? and Phoenix.LiveView.connected?(socket) do
         case model.watch(title, actor) do
           :ok -> socket
-          {:error, reason} -> assign(socket, :datumo, refused(datumo, reason))
+          {:error, reason} -> Live.assign_datumo(socket, refused(datumo, reason))
         end
       else
         socket
@@ -300,7 +308,7 @@ defmodule Datumo.Live.Page do
   def return_to(_params), do: nil
 
   defp submit_label(model, title, label) do
-    if Datumo.Vocabulary.message?(model, title, :submit),
+    if Live.message?(model, title, :submit),
       do: Live.message(model, title, :submit),
       else: label
   end
@@ -314,7 +322,7 @@ defmodule Datumo.Live.Page do
       |> Map.put(:here, if(query, do: path <> "?" <> query, else: path))
       |> Map.put(:return_to, return_to(params))
 
-    socket = assign(socket, :datumo, datumo)
+    socket = Live.assign_datumo(socket, datumo)
 
     cond do
       not datumo.allowed? -> {:noreply, socket}
@@ -333,7 +341,7 @@ defmodule Datumo.Live.Page do
     datumo = %{socket.assigns.datumo | fields: Live.carry(fields, given)}
 
     socket
-    |> assign(:datumo, Map.put(datumo, :prefill, given))
+    |> Live.assign_datumo(Map.put(datumo, :prefill, given))
     |> form(%{changeset | action: nil})
   end
 
@@ -342,14 +350,14 @@ defmodule Datumo.Live.Page do
 
     socket
     |> assign(:form, to_form(changeset, as: "command"))
-    |> assign(:datumo, %{datumo | errors: Live.errors(model, title, changeset)})
+    |> Live.assign_datumo(%{datumo | errors: Live.errors(model, title, changeset)})
   end
 
   defp read(page, socket, params) do
     datumo =
       load(socket.assigns.datumo, params, socket.assigns[:actor], &page.actions(&1, socket))
 
-    assign(socket, :datumo, datumo)
+    Live.assign_datumo(socket, datumo)
   end
 
   @doc false
@@ -400,7 +408,7 @@ defmodule Datumo.Live.Page do
     case model.execute(title, params, socket.assigns[:actor]) do
       {:ok, events} ->
         datumo = datumo |> Map.merge(%{refusal: nil, errors: %{}}) |> Map.put(:submitted, params)
-        page.after_success(events, assign(socket, :datumo, datumo))
+        page.after_success(events, Live.assign_datumo(socket, datumo))
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, form(socket, submitted(%{changeset | action: :validate}))}
@@ -430,7 +438,7 @@ defmodule Datumo.Live.Page do
 
     socket
     |> form(%{changeset | action: nil})
-    |> assign(:datumo, refused(socket.assigns.datumo, reason))
+    |> Live.assign_datumo(refused(socket.assigns.datumo, reason))
   end
 
   ## Uploads
@@ -485,12 +493,12 @@ defmodule Datumo.Live.Page do
         {name, reasons |> Enum.uniq() |> Enum.map(&upload_word(model, title, &1))}
       end
 
-    assign(socket, :datumo, Map.put(datumo, :upload_errors, errors))
+    Live.assign_datumo(socket, Map.put(datumo, :upload_errors, errors))
   end
 
   @doc false
   def upload_word(model, title, reason) do
-    if Datumo.Vocabulary.message?(model, title, reason),
+    if Live.message?(model, title, reason),
       do: Live.message(model, title, reason),
       else: @upload_words[reason] || Live.message(model, title, reason)
   end

@@ -29,8 +29,7 @@ command, the decider's fold) and stops before the append:
 
 `Model.available/2` tries every state change the actor may call, or `only:`
 some, in `model.ex` order, each as `%{title:, status:, reason:, says:}`
-(`says`: the model's sentence for the reason, from the slice's refusals or
-the vocabulary's `message`). `values:` fills the commands' fields: a row's
+(`says`: the model's sentence for the reason, a scenario's `says:`). `values:` fills the commands' fields: a row's
 values, to ask about that row. `Datumo.Available` has the details.
 
 It is advice. What only the real run checks (uniqueness, a race with

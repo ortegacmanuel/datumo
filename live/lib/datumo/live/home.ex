@@ -8,6 +8,9 @@ defmodule Datumo.Live.Home do
       use CoursesWeb, :live_view
       use Datumo.Live.Home, model: Courses.Model
 
+  Its sections' fields read as the model says, or as the home says them
+  (`labels:`, `values:`, as on a page: `Datumo.Live.Words`).
+
   Who it's for is the model's (`Model.menu/2`): the first of its `actors`
   the person is, or the one `?as=admin` names when they're several (the
   navigation links each); nobody signed in, the `:public` home.
@@ -52,12 +55,14 @@ defmodule Datumo.Live.Home do
 
   defmacro __using__(opts) do
     model = Keyword.fetch!(opts, :model)
+    words = Keyword.take(opts, [:labels, :values])
 
-    quote bind_quoted: [model: model] do
+    quote bind_quoted: [model: model, words: words] do
       @datumo_live_model model
+      @datumo_live_words Datumo.Live.Words.from_options(words)
 
       @doc false
-      def __datumo_live__, do: %{model: @datumo_live_model}
+      def __datumo_live__, do: %{model: @datumo_live_model, words: @datumo_live_words}
 
       @doc "What's on this home for `actor`. See `Datumo.Live.Home`."
       def home(_actor, default), do: default
@@ -77,8 +82,6 @@ defmodule Datumo.Live.Home do
       defoverridable home: 2, mount: 3, handle_params: 3, handle_info: 2
     end
   end
-
-  import Phoenix.Component, only: [assign: 3]
 
   alias Datumo.Live
   alias Datumo.Live.Page
@@ -132,7 +135,8 @@ defmodule Datumo.Live.Home do
           {_, slice} = Live.slice!(model, title)
           %{title: title, label: Live.label(slice), path: pages[title], fields: []}
         end,
-      here: pages[:home]
+      here: pages[:home],
+      words: Map.get(page.__datumo_live__(), :words)
     }
 
     connected? = Phoenix.LiveView.connected?(socket)
@@ -142,7 +146,7 @@ defmodule Datumo.Live.Home do
     end
 
     available = available(model, actor, actions, connected?)
-    {:ok, assign(socket, :datumo, offer(datumo, available))}
+    {:ok, Live.assign_datumo(socket, offer(datumo, available))}
   end
 
   # What the actor can do now, when the switch is on for it: kept up to date
@@ -209,7 +213,7 @@ defmodule Datumo.Live.Home do
         refused: Enum.map(datumo.refused, &Map.put(&1, :return_to, path))
     }
 
-    {:noreply, assign(socket, :datumo, datumo)}
+    {:noreply, Live.assign_datumo(socket, datumo)}
   end
 
   @doc false
@@ -223,11 +227,11 @@ defmodule Datumo.Live.Home do
           else: s
       end
 
-    {:noreply, assign(socket, :datumo, %{datumo | sections: sections})}
+    {:noreply, Live.assign_datumo(socket, %{datumo | sections: sections})}
   end
 
   def handle_info(_page, {:datumo_available, list}, socket),
-    do: {:noreply, assign(socket, :datumo, offer(socket.assigns.datumo, list))}
+    do: {:noreply, Live.assign_datumo(socket, offer(socket.assigns.datumo, list))}
 
   def handle_info(_page, _message, socket), do: {:noreply, socket}
 

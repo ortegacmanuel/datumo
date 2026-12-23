@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.89 (2026-12-23)
+
+  * The words a person reads leave `model.ex`. A refusal's words are its
+    scenario's `says:` (0.7.87); a field's label and its values' words are
+    each page's (`datumo_live` 0.1.27: `labels:`, `values:` on the page);
+    the screens' own words are the app's `datumo_live` config; the entry
+    point's errors keep Datumo's. A field nobody names reads as its name
+    made readable.
+  * The old forms still compile and are still read: `vocabulary` (`label`,
+    `message`), a command's or read model's `labels:`/`values:`, a slice's
+    `refusals`. Docs call them the old vocabulary («A refusal's words» in
+    `Datumo.Model`). `mix datumo.gen.words` is retired: it still writes
+    the old vocabulary, and says so.
+  * The `:refusal_messages` rule holds once the model says words for any
+    refusal (a `says:`, a pack's words), not only once it has a
+    `vocabulary`; its hint names `says:`.
+
 ## 0.7.88 (2026-12-23)
 
   * One word for a slice's events: `event`. In a state change or an
