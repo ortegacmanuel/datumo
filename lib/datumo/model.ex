@@ -26,7 +26,7 @@ defmodule Datumo.Model do
             processor SendReminder.Processor, name: "Reminder sender"
             todo "Overdue loans to remind"
             command SendReminder.SendReminder
-            produces SendReminder.ReminderSent
+            event SendReminder.ReminderSent
           end
         end
       end
@@ -868,14 +868,17 @@ defmodule Datumo.Model do
   defmacro decider(module), do: put(:decider, module)
 
   @doc """
-  The event(s) the slice's command produces: a module or a list. Adds to the
-  events declared with `event/2`.
+  The old word for `event/2` (since 0.7.88): the event(s) the slice produces,
+  a module or a list, without details. Models written with it still compile;
+  write `event` instead, one line per event, as on the board.
   """
   defmacro produces(modules), do: add(:produces, quote(do: List.wrap(unquote(modules))))
 
   @doc """
-  An event the slice produces, with its fields and tags; it adds the event to
-  `produces`:
+  An event the slice produces, one line per event, with its fields and tags
+  (both optional): what follows the command in a state change is what it
+  produces. `event` is the word since 0.7.88; `produces/1` is its old alias.
+
 
       event Slices.LendBook.BookLent,
         fields: [loan_id: :string, book_id: :string, member_id: :string],
@@ -1038,7 +1041,7 @@ defmodule Datumo.Model do
 
       state_change "Open course" do
         command Slices.OpenCourse.OpenCourse
-        produces Slices.OpenCourse.CourseOpened
+        event Slices.OpenCourse.CourseOpened
 
         scenarios do
           scenario "A course opens" do
@@ -1117,8 +1120,7 @@ defmodule Datumo.Model do
       state_change "Enroll student" do
         screen "Enroll in a course"
         command …
-        decider …
-        produces …
+        event …
         access :student
       end
 
@@ -1162,7 +1164,7 @@ defmodule Datumo.Model do
       status :retired, since: ~D[2026-12-05]
 
   **Retired** makes the slice a tombstone: it keeps its name, its kind and
-  what it `produces`, and nothing else. `slices/1` leaves it out, so it isn't
+  the events it produces (`event`), and nothing else. `slices/1` leaves it out, so it isn't
   served (a call gets `{:error, :retired_slice}`, 410 on the web), its
   processor won't start, and its scenarios don't run. What stays:
 

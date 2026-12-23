@@ -163,7 +163,7 @@ carries.
 Using a Datumo app is reading a choose-your-own-adventure book: you see the
 state of the world, you choose, and you land on a page where the world has
 changed. That loop is the framework's job, not each page's, and it needs
-nothing new in the model: a state change says what it `produces`, a view
+nothing new in the model: a state change says the events it produces (`event`), a view
 what it `reads`, each slice its `access`. So Datumo knows which views show
 what an action did (`Datumo.Loop`), following the automations it sets
 going.

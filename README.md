@@ -147,7 +147,7 @@ defmodule MyApp.Model do
   chapter "Lending library" do
     state_change "Lend book" do
       command LendBook.LendBook
-      produces LendBook.BookLent
+      event LendBook.BookLent
     end
 
     state_view "Catalogue" do
@@ -184,8 +184,9 @@ state_change "Lend book" do
 end
 ```
 
-`event` adds the event to what the slice produces; `produces` still works for
-events declared elsewhere. Both are optional. Declared, the model is the
+`event` is one event the slice produces, one line per event; `produces`
+is its old word, still read (a module or a list, without details). `fields:`
+and `tags:` are optional. Declared, the model is the
 truth and the code has to follow it: the command's schema fields and types,
 the event's struct keys and its `@derive {Datumo.Event, tags: …}`. A
 difference is a `CompileError`. The types are Ecto's (`:string`, `:integer`,
@@ -523,7 +524,7 @@ end
 
 state_change "Survey plot" do
   status :retired, since: ~D[2026-11-01]
-  produces Slices.SurveyPlot.PlotSurveyed    # only what it produced
+  event Slices.SurveyPlot.PlotSurveyed       # only what it produced
 end
 
 retired Slices.SurveyPlot.PlotSurveyed, because: :dropped

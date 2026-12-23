@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.88 (2026-12-23)
+
+  * One word for a slice's events: `event`. In a state change or an
+    automation, `event Module, fields: …, tags: …` is one event the slice
+    produces, one line per event, as on the board; `fields:` and `tags:`
+    stay optional. `produces` is its old alias (a module or a list, without
+    details): models written with it compile as before. The generators
+    already write `event`. Docs, the README and the guides use `event`.
+
 ## 0.7.87 (2026-12-23)
 
   * A slice's decider and scenarios come from its title: the model no longer

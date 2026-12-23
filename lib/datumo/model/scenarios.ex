@@ -22,7 +22,7 @@ defmodule Datumo.Model.Scenarios do
       # the model: the scenarios (and the decider) are the slice's by its title
       state_change "Lend book" do
         command Slices.LendBook.LendBook
-        produces Slices.LendBook.BookLent
+        event Slices.LendBook.BookLent
       end
 
   A scenario is the board's: `given` the events in the store (optional: none),
