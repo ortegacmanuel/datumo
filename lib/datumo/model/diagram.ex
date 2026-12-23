@@ -918,6 +918,10 @@ defmodule Datumo.Model.Diagram do
   defp scenarios(%Slice{scenarios: []}, _), do: "<p class=\"none\">No scenarios.</p>\n"
 
   defp scenarios(%Slice{scenarios: scenarios} = slice, v) do
+    data = scenario_data(slice)
+    repeated = repeated_given(data)
+    source = scenarios_source(slice.scenarios_module)
+
     rows =
       for %Scenario{} = sc <- scenarios do
         result = v && Datumo.Verify.outcome(v, slice.name, sc.name)
@@ -938,6 +942,7 @@ defmodule Datumo.Model.Diagram do
           "</td><td>",
           outcome(sc),
           "</td></tr>\n",
+          scenario_detail(sc, Map.get(data, sc.name), repeated, source),
           case result do
             {:fail, message} ->
               [
@@ -960,11 +965,138 @@ defmodule Datumo.Model.Diagram do
     ]
   end
 
-  defp outcome(%Scenario{error: error}) when is_binary(error),
-    do: ["<span class=\"error\">", esc(error), "</span>"]
+  defp outcome(%Scenario{error: error, says: says}) when is_binary(error),
+    do: [
+      "<span class=\"error\">",
+      esc(error),
+      "</span>",
+      if(says, do: [" <q class=\"says\">", esc(says), "</q>"], else: "")
+    ]
 
   defp outcome(%Scenario{then: then, when: nil}) when then in [nil, []], do: "the view"
   defp outcome(%Scenario{then: then}), do: names(then, "no events")
+
+  # Each scenario's data, from its compiled module (since 0.7.87): `%{name =>
+  # %{given:, input:, expect:}}`, empty when the module isn't loaded (a
+  # model read from JSON).
+  defp scenario_data(%Slice{scenarios_module: module, scenarios: scenarios})
+       when is_atom(module) and module != nil do
+    if Code.ensure_loaded?(module) and function_exported?(module, :__datumo_scenario__, 1) do
+      for %Scenario{name: name} <- scenarios, into: %{} do
+        {name, module.__datumo_scenario__(name)}
+      end
+    else
+      %{}
+    end
+  rescue
+    _ -> %{}
+  end
+
+  defp scenario_data(_slice), do: %{}
+
+  # A `given` event written the same in two scenarios or more of the slice is
+  # their shared background: it folds to one line, opened on demand.
+  defp repeated_given(data) do
+    data
+    |> Map.values()
+    |> Enum.flat_map(fn d -> if is_list(d.given), do: Enum.uniq(d.given), else: [] end)
+    |> Enum.frequencies()
+    |> Enum.filter(fn {_, n} -> n > 1 end)
+    |> Map.new()
+  end
+
+  defp scenarios_source(module) when is_atom(module) and module != nil do
+    with true <- Code.ensure_loaded?(module),
+         source when is_list(source) <- module.__info__(:compile)[:source] do
+      Path.relative_to_cwd(List.to_string(source))
+    else
+      _ -> nil
+    end
+  end
+
+  defp scenarios_source(_), do: nil
+
+  defp scenario_detail(%Scenario{} = sc, data, repeated, source) do
+    where =
+      if source,
+        do: [
+          " <code class=\"where\">",
+          esc(source),
+          if(sc.line, do: ":#{sc.line}", else: ""),
+          "</code>"
+        ],
+        else: ""
+
+    body =
+      case data do
+        nil ->
+          []
+
+        %{given: given, input: input, expect: expect} ->
+          [
+            "<dl class=\"data\">",
+            "<dt>Given</dt><dd>",
+            given_data(given, repeated),
+            "</dd>",
+            if(sc.when,
+              do: ["<dt>When</dt><dd>", event_data(input), "</dd>"],
+              else: ["<dt>Read</dt><dd><pre>", esc(inspect(input, pretty: true)), "</pre></dd>"]
+            ),
+            "<dt>Then</dt><dd><pre>",
+            esc(expect),
+            "</pre>",
+            if(sc.says, do: ["<q class=\"says\">", esc(sc.says), "</q>"], else: ""),
+            "</dd></dl>"
+          ]
+      end
+
+    if body == [] and where == "",
+      do: "",
+      else: [
+        "<tr class=\"data\"><td colspan=\"4\"><details><summary>the data",
+        where,
+        "</summary>",
+        body,
+        "</details></td></tr>\n"
+      ]
+  end
+
+  defp given_data(given, repeated) when is_list(given) and given != [] do
+    {shared, own} = Enum.split_with(given, &Map.has_key?(repeated, &1))
+
+    [
+      if(shared == [],
+        do: "",
+        else: [
+          "<details class=\"folded\"><summary>",
+          shared |> Enum.map(&event_label/1) |> Enum.map(&esc/1) |> Enum.intersperse(", "),
+          " <span class=\"muted\">(repeated in other scenarios)</span></summary>",
+          Enum.map(shared, &event_data/1),
+          "</details>"
+        ]
+      ),
+      Enum.map(own, &event_data/1)
+    ]
+  end
+
+  defp given_data(given, _repeated) when given in [nil, []],
+    do: "<span class=\"unknown\">no events</span>"
+
+  defp given_data(given, _repeated), do: event_data(given)
+
+  # Structs by their last segment, as a scenario writes them.
+  defp event_data(value) do
+    text =
+      value
+      |> inspect(pretty: true, limit: :infinity, width: 72)
+      |> String.replace(~r/%(?:[A-Z][A-Za-z0-9_]*\.)+([A-Z][A-Za-z0-9_]*)\{/, "%\\1{")
+
+    ["<pre>", esc(text), "</pre>"]
+  end
+
+  defp event_label(%{__struct__: module}), do: module |> Module.split() |> List.last()
+  defp event_label(%{type: type}) when is_binary(type), do: type
+  defp event_label(other), do: inspect(other, limit: 3)
 
   defp names(nil, _), do: "<span class=\"unknown\">a pattern (see the scenario)</span>"
   defp names([], none), do: ["<span class=\"unknown\">", none, "</span>"]
@@ -1045,6 +1177,11 @@ defmodule Datumo.Model.Diagram do
     .error{background:#fde2e1;color:#8c1d18;border-radius:3px;padding:0 4px}
     .tags,.from,.unknown{color:var(--muted);font-size:12px}
     .scenarios{width:100%;font-size:13px}
+    .scenarios tr.data td{padding-top:0}.scenarios tr.data summary{color:var(--muted);cursor:pointer;font-size:12px}
+    .scenarios dl.data{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:4px 0}
+    .scenarios dl.data pre{margin:2px 0;white-space:pre-wrap;font-size:12px}
+    .scenarios details.folded>summary{font-size:12px}.scenarios .muted{color:var(--muted)}
+    .scenarios q.says{display:block;font-style:italic;color:var(--ink)}.scenarios code.where{font-size:11px;color:var(--muted)}
     .none{color:#b3261e;margin:0}
     .chip{margin-left:auto;padding:2px 10px;border-radius:12px;text-decoration:none;font-size:13px}
     .chip.ok{background:#d6f3df;color:#14532d}.chip.bad{background:#fde2e1;color:#8c1d18}

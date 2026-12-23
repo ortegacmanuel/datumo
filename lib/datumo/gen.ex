@@ -641,6 +641,8 @@ defmodule Datumo.Gen do
   otherwise.
   """
   def model_entry(spec, prefix) do
+    derived = Map.get(spec, :derived, false)
+
     slices = "#{spec.namespace}.Slices."
 
     name = fn module ->
@@ -662,15 +664,15 @@ defmodule Datumo.Gen do
           [
             "processor #{name.(spec.processor.module)}, name: #{inspect(spec.processor.name)}",
             "todo #{inspect(spec.todo)}"
-          ] ++ decision_lines(spec, name)
+          ] ++ decision_lines(spec, name, derived)
 
         :state_change ->
-          decision_lines(spec, name)
+          decision_lines(spec, name, derived)
       end
 
     lines =
       lines ++
-        ["scenarios #{name.(spec.scenarios)}"] ++
+        if(derived, do: [], else: ["scenarios #{name.(spec.scenarios)}"]) ++
         if(spec.access, do: ["access #{inspect(spec.access)}"], else: [])
 
     """
@@ -680,18 +682,29 @@ defmodule Datumo.Gen do
     """
   end
 
+  @doc """
+  Whether the slice's decider and scenarios are the ones its title gives
+  under `model` (`Datumo.Model.derived_module/3`, since 0.7.87): then the
+  model's entry leaves both lines out.
+  """
+  def derived?(spec, model) do
+    inspect(Model.derived_module(model, spec.title, "Scenarios")) == spec.scenarios and
+      (spec.decider == nil or
+         inspect(Model.derived_module(model, spec.title, "Decider")) == spec.decider)
+  end
+
   defp read_ref(%{module: nil, type: type}, _name), do: inspect(type)
 
   defp read_ref(%{module: module}, name), do: name.(module)
 
-  defp decision_lines(spec, name) do
+  defp decision_lines(spec, name, derived) do
     command = spec.command
 
     [
       "command #{name.(command.module)}#{opt_name(command.name)}, fields: #{fields(command.fields, :model)}" <>
-        marks_opts(command),
-      "decider #{name.(spec.decider)}"
+        marks_opts(command)
     ] ++
+      if(derived, do: [], else: ["decider #{name.(spec.decider)}"]) ++
       for e <- spec.events do
         "event #{name.(e.module)}, fields: #{fields(e.fields, :model)}, tags: #{inspect(e.tags)}"
       end

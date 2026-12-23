@@ -29,6 +29,12 @@ defmodule Datumo.Model.Test do
         :ok = Datumo.Capability.register(@datumo_model_module)
       end
 
+      # A scenarios module no slice takes (a title that changed, a typo in
+      # `slice:`) would never run: it fails here instead.
+      test "every scenarios module is a slice's" do
+        assert Datumo.Model.Test.orphan_scenarios(@datumo_model_module) == []
+      end
+
       for {_chapter, slice} <-
             Datumo.Model.slices(Keyword.fetch!(opts, :model).__datumo_model__()),
           slice.scenarios_module != nil do
@@ -42,6 +48,34 @@ defmodule Datumo.Model.Test do
           end
         end
       end
+    end
+  end
+
+  @doc """
+  The scenarios modules under the model's `Slices` namespace, in its
+  application, that no slice of the model takes, with the slice each says it's for: `[{module, slice_title}]`.
+  Under 0.7.87 a slice finds its scenarios by its title, so a module whose
+  name or `slice:` drifted from the title would otherwise never run.
+  """
+  def orphan_scenarios(model_module) do
+    taken =
+      for {_, slice} <- Datumo.Model.slices(model_module.__datumo_model__()),
+          slice.scenarios_module != nil,
+          into: MapSet.new(),
+          do: slice.scenarios_module
+
+    prefix = (model_module |> Module.split() |> Enum.drop(-1)) ++ ["Slices"]
+
+    with app when app != nil <- Application.get_application(model_module),
+         {:ok, modules} <- :application.get_key(app, :modules) do
+      for module <- modules,
+          Enum.take(Module.split(module), length(prefix)) == prefix,
+          not MapSet.member?(taken, module),
+          Code.ensure_loaded?(module),
+          function_exported?(module, :__datumo_scenarios__, 0),
+          do: {module, module.__datumo_scenarios__().slice}
+    else
+      _ -> []
     end
   end
 

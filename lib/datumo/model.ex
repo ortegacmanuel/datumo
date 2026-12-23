@@ -12,8 +12,6 @@ defmodule Datumo.Model do
             command LendBook.LendBook,
               fields: [loan_id: :string, book_id: :string, member_id: :string]
 
-            decider LendBook.Decider
-
             event LendBook.BookLent,
               fields: [loan_id: :string, book_id: :string, member_id: :string],
               tags: [:book_id, :member_id]
@@ -28,11 +26,16 @@ defmodule Datumo.Model do
             processor SendReminder.Processor, name: "Reminder sender"
             todo "Overdue loans to remind"
             command SendReminder.SendReminder
-            decider SendReminder.Decider
             produces SendReminder.ReminderSent
           end
         end
       end
+
+  A slice's decider and scenarios aren't written here: they're the slice's
+  by its title (since 0.7.87, `derived_module/3`), "Lend book" →
+  `Library.Slices.LendBook.Decider` and `….Scenarios`. A `decider` or
+  `scenarios` line names another module; `scenarios do … end` writes them in
+  the slice.
 
   The three slice kinds are the board's: a **state change** (a command, its
   decider, the events it produces), a **state view** (a read model and the
@@ -346,7 +349,8 @@ defmodule Datumo.Model do
               status: nil,
               since: nil,
               sunset: nil,
-              refusals: []
+              refusals: [],
+              derived: []
 
     @type t :: %__MODULE__{}
   end
@@ -360,7 +364,14 @@ defmodule Datumo.Model do
     of `{:error, reason}`), and whether it's still a `draft`. See
     `Datumo.Model.Scenarios`.
     """
-    defstruct name: nil, given: nil, when: nil, then: nil, error: nil, draft: false
+    defstruct name: nil,
+              given: nil,
+              when: nil,
+              then: nil,
+              error: nil,
+              says: nil,
+              line: nil,
+              draft: false
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -368,6 +379,8 @@ defmodule Datumo.Model do
             when: String.t() | nil,
             then: [String.t()] | nil,
             error: String.t() | nil,
+            says: String.t() | nil,
+            line: pos_integer() | nil,
             draft: boolean()
           }
   end
@@ -755,7 +768,7 @@ defmodule Datumo.Model do
 
         @datumo_slice %Datumo.Model.Slice{name: unquote(name), type: unquote(kind)}
         unquote(block)
-        @datumo_slices @datumo_slice
+        @datumo_slices Datumo.Model.__derive__(__MODULE__, @datumo_slice)
         @datumo_slice nil
       end
     end
@@ -791,6 +804,38 @@ defmodule Datumo.Model do
 
       @datumo_slices Datumo.Model.__repeat__(unquote(original), unquote(opts))
     end
+  end
+
+  @doc """
+  The module a slice's part has by the title (since 0.7.87): the model's
+  namespace, `Slices`, the title as a module name (`Datumo.Gen.module_name/1`)
+  and the part. `Courses.Model`'s "Open course" decider is
+  `Courses.Slices.OpenCourse.Decider`.
+  """
+  def derived_module(model_module, title, part) do
+    namespace = model_module |> Module.split() |> Enum.drop(-1)
+    Module.concat(namespace ++ ["Slices", Datumo.Gen.module_name(title), part])
+  end
+
+  # A slice that doesn't name its decider or its scenarios has them by its
+  # title: a state change's or an automation's decider, any slice's
+  # scenarios. A retired slice has neither.
+  @doc false
+  def __derive__(model_module, %Slice{} = slice) do
+    retired? = match?({:retired, _}, slice.status)
+
+    {slice, derived} =
+      if slice.type in [:state_change, :automation] and slice.decider == nil and not retired?,
+        do: {%{slice | decider: derived_module(model_module, slice.name, "Decider")}, [:decider]},
+        else: {slice, []}
+
+    if slice.scenarios_module == nil and not retired?,
+      do: %{
+        slice
+        | scenarios_module: derived_module(model_module, slice.name, "Scenarios"),
+          derived: derived ++ [:scenarios_module]
+      },
+      else: %{slice | derived: derived}
   end
 
   @doc false
@@ -979,10 +1024,73 @@ defmodule Datumo.Model do
   defmacro todo(name), do: put(:todo, name)
 
   @doc """
-  The slice's scenarios: a module that `use`s `Datumo.Model.Scenarios`, in
-  the slice's folder.
+  The slice's scenarios. Without this line they're the scenarios module by
+  the slice's title (since 0.7.87), in the slice's folder:
+  `Courses.Slices.OpenCourse.Scenarios` for "Open course". A slice without
+  that module has no scenarios.
+
+  `scenarios Module` names another module (`use Datumo.Model.Scenarios`).
+
+  `scenarios do … end` writes them here, in the slice (since 0.7.87): for a
+  slice with few, or a small app. The block is a scenarios module's body,
+  with the slice's command and events aliased; the module is the one by the
+  title. When they grow, they move to the slice's folder as they are.
+
+      state_change "Open course" do
+        command Slices.OpenCourse.OpenCourse
+        produces Slices.OpenCourse.CourseOpened
+
+        scenarios do
+          scenario "A course opens" do
+            decide %OpenCourse{course_id: "c1", title: "Elixir", capacity: 2}
+            expect {:ok, [%CourseOpened{course_id: "c1"}]}
+          end
+        end
+      end
   """
+  defmacro scenarios(do: block) do
+    model = __CALLER__.module
+
+    quote do
+      unless @datumo_slice,
+        do: raise(ArgumentError, "scenarios outside a slice")
+
+      defmodule Datumo.Model.derived_module(__MODULE__, @datumo_slice.name, "Scenarios") do
+        use Datumo.Model.Scenarios,
+          slice: Module.get_attribute(unquote(model), :datumo_slice).name
+
+        Datumo.Model.__inline_aliases__(unquote(model))
+        unquote(block)
+      end
+
+      @datumo_slice Map.put(
+                      @datumo_slice,
+                      :scenarios_module,
+                      Datumo.Model.derived_module(__MODULE__, @datumo_slice.name, "Scenarios")
+                    )
+    end
+  end
+
   defmacro scenarios(module), do: put(:scenarios_module, module)
+
+  # Inline scenarios name the slice's command and events by their last
+  # segment.
+  @doc false
+  defmacro __inline_aliases__(model) do
+    slice = Module.get_attribute(model, :datumo_slice)
+
+    modules =
+      for part <- [slice.command | List.wrap(slice.produces)],
+          module = element_module(part),
+          is_atom(module) and module != nil,
+          uniq: true,
+          do: module
+
+    {:__block__, [], for(module <- modules, do: quote(do: alias(unquote(module))))}
+  end
+
+  defp element_module({:element, module, _opts}), do: module
+  defp element_module(module), do: module
 
   @doc """
   Who may call the slice through the model's entry point (`execute/3`,
@@ -1825,6 +1933,16 @@ defmodule Datumo.Model do
       ])
 
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
+
+    p2 =
+      if :decider in slice.derived,
+        do:
+          Enum.map(p2, fn problem ->
+            problem <>
+              " (the decider by the slice's title; `decider` names another module)"
+          end),
+        else: p2
+
     {produces, p3} = slice.produces |> List.wrap() |> Enum.map_reduce([], &event_element/2)
     {reads_purposes, p8} = reads_purposes(slice.read_model)
 
@@ -1856,12 +1974,15 @@ defmodule Datumo.Model do
 
     {slice, p7} = resolve_scenarios(slice)
     {slice, p9} = resolve_refusals(slice)
+    {slice, p10} = resolve_says(slice)
+    slice = %{slice | derived: []}
 
     {slice,
      p0 ++
        p1 ++
        p2 ++
-       p3 ++ p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9 ++ screen_problems(slice)}
+       p3 ++
+       p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9 ++ p10 ++ screen_problems(slice)}
   end
 
   defp screen_problems(%Slice{screen: nil}), do: []
@@ -1876,6 +1997,34 @@ defmodule Datumo.Model do
   end
 
   defp screen_name?(name), do: is_binary(name) and String.trim(name) != ""
+
+  # A refusal scenario's `says:` (since 0.7.87) is the slice's words for its
+  # reason, as `refusals` says them: one sentence per reason in a slice.
+  defp resolve_says(%Slice{scenarios: scenarios} = slice) when is_list(scenarios) do
+    said =
+      for %Scenario{error: error, says: text} <- scenarios,
+          is_binary(error) and is_binary(text),
+          do: {String.to_atom(error), text}
+
+    conflicts =
+      for {reason, texts} <- Enum.group_by(said, &elem(&1, 0), &elem(&1, 1)),
+          length(Enum.uniq(texts)) > 1,
+          do:
+            "scenarios say :#{reason} in different words: #{Enum.map_join(Enum.uniq(texts), " / ", &inspect/1)}"
+
+    said = Enum.uniq_by(said, &elem(&1, 0))
+
+    disagree =
+      for {reason, text} <- said,
+          own = Keyword.get(slice.refusals, reason),
+          own != nil and own != text,
+          do: "`refusals` and a scenario's `says:` give :#{reason} different words"
+
+    refusals = said ++ Enum.reject(slice.refusals, fn {r, _} -> Keyword.has_key?(said, r) end)
+    {%{slice | refusals: refusals}, conflicts ++ disagree}
+  end
+
+  defp resolve_says(slice), do: {slice, []}
 
   # A slice's own words for its refusals: reasons its scenarios expect.
   defp resolve_refusals(%Slice{refusals: []} = slice), do: {slice, []}
@@ -1986,6 +2135,19 @@ defmodule Datumo.Model do
   defp resolve_scenarios(%Slice{status: :retired} = slice), do: {slice, []}
 
   defp resolve_scenarios(%Slice{scenarios_module: module} = slice) do
+    if :scenarios_module in slice.derived and not scenarios_module?(module),
+      do: {%{slice | scenarios_module: nil}, []},
+      else: resolve_scenarios_module(slice, module)
+  end
+
+  # The scenarios by the slice's title are there only when that module is a
+  # scenarios module: a slice without scenarios has none.
+  defp scenarios_module?(module) do
+    match?({:module, _}, Code.ensure_compiled(module)) and
+      Datumo.Exported.exported?(module, :__datumo_scenarios__, 0)
+  end
+
+  defp resolve_scenarios_module(slice, module) do
     with {:module, _} <- Code.ensure_compiled(module),
          true <- Datumo.Exported.exported?(module, :__datumo_scenarios__, 0) do
       %{slice: owner, scenarios: metas} = module.__datumo_scenarios__()
@@ -2050,6 +2212,8 @@ defmodule Datumo.Model do
       when: command,
       then: then,
       error: meta.error,
+      says: Map.get(meta, :says),
+      line: Map.get(meta, :line),
       draft: Map.get(meta, :draft, false)
     }
 
@@ -3239,6 +3403,8 @@ defmodule Datumo.Model do
     |> put_some("when", s.when)
     |> put_known("then", s.then)
     |> put_some("error", s.error)
+    |> put_some("says", s.says)
+    |> put_some("line", s.line)
     |> put_some("draft", if(s.draft, do: true))
   end
 
@@ -3484,7 +3650,7 @@ defmodule Datumo.Model do
   defp status_from_map(other), do: raise(ArgumentError, "unknown slice status #{inspect(other)}")
 
   defp scenario_from_map(map) do
-    known!(map, ~w(name given when then error draft), "a scenario")
+    known!(map, ~w(name given when then error says line draft), "a scenario")
 
     %Scenario{
       name: map["name"],
@@ -3492,6 +3658,8 @@ defmodule Datumo.Model do
       when: map["when"],
       then: map["then"],
       error: map["error"],
+      says: map["says"],
+      line: map["line"],
       draft: map["draft"] == true
     }
   end

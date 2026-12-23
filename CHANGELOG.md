@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.87 (2026-12-23)
+
+  * A slice's decider and scenarios come from its title: the model no longer
+    needs `decider …` or `scenarios …`. "Open course" in `Courses.Model` has
+    `Courses.Slices.OpenCourse.Decider` and `Courses.Slices.OpenCourse.Scenarios`
+    (`Datumo.Model.derived_module/3`, the generators' naming rule). A line still
+    names another module, so existing models compile as they are. A slice with
+    no scenarios module by its title has no scenarios; a decider missing by
+    its title is a `CompileError` that names the module it looked for. The
+    generators no longer write the two lines when the title gives them.
+  * Inline scenarios: `scenarios do … end` in a slice writes its scenarios in
+    the model, for a slice with few or a small app; the slice's command and
+    events are aliased. When they grow, they move to the slice's folder as
+    they are.
+  * `says:` in a refusal scenario: `expect {:error, :course_full}, says: "The
+    course is full."` gives the reason its words, for the slice, on every
+    screen and transport. It takes the place of `refusals` and of the
+    vocabulary's `message` for slice refusals (both still work). One reason,
+    one sentence in a slice.
+  * `use Datumo.Model.Test` adds "every scenarios module is a slice's": a
+    scenarios module under the model's `Slices` that no slice takes (a title
+    that changed) fails instead of never running
+    (`Datumo.Model.Test.orphan_scenarios/1`).
+  * The model's HTML and the IDE show each scenario's data under its row: the
+    given events, the command (or the view's args), the expected result, the
+    `says:` sentence and the file and line it's written at. A given event
+    written the same in more than one scenario of the slice folds to one
+    line, opened on demand. A scenario's `says` and `line` are in the
+    model's JSON.
+
 ## 0.7.86 (2026-12-22)
 
   * Fix: `screen` is among the words `mix format` writes without

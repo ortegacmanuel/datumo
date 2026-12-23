@@ -37,7 +37,7 @@ defmodule Datumo.Rules.RefusalMessages do
           do:
             {slice.name,
              "#{chapter} / #{slice.name}: :#{reason} has no words " <>
-               "(the slice's `refusals`, or `message :#{reason}, \"…\"` in the vocabulary)"}
+               "(`expect {:error, :#{reason}}, says: \"…\"` in a scenario, the slice's `refusals`, or `message :#{reason}, \"…\"` in the vocabulary)"}
     else
       []
     end

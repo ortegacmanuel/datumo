@@ -56,13 +56,10 @@ chapter "Enrollment" do
       fields: [course_id: :string, title: :string, capacity: :integer],
       generated: [:course_id]
 
-    decider Slices.OpenCourse.Decider
-
     event Slices.OpenCourse.CourseOpened,
       fields: [course_id: :string, title: :string, capacity: :integer],
       tags: [:course_id]
 
-    scenarios Slices.OpenCourse.Scenarios
     access :admin
   end
   # …
@@ -70,7 +67,10 @@ end
 ```
 
 and writes the slice's folder: the command, the event, the decider with its
-leaves stubbed, and a draft scenario.
+leaves stubbed, and a draft scenario. The model doesn't name the decider or
+the scenarios: they're the slice's by its title, `Slices.OpenCourse.Decider`
+and `Slices.OpenCourse.Scenarios`. A line `decider …` or `scenarios …` names
+another module when one is needed.
 
 ## 3. The spec: scenarios
 

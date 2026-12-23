@@ -19,12 +19,10 @@ defmodule Datumo.Model.Scenarios do
         end
       end
 
-      # the model
+      # the model: the scenarios (and the decider) are the slice's by its title
       state_change "Lend book" do
         command Slices.LendBook.LendBook
-        decider Slices.LendBook.Decider
         produces Slices.LendBook.BookLent
-        scenarios Slices.LendBook.Scenarios
       end
 
   A scenario is the board's: `given` the events in the store (optional: none),
@@ -39,6 +37,15 @@ defmodule Datumo.Model.Scenarios do
   produced by some slice of the model, and names are unique. `use
   Datumo.Model.Test` runs them as tests, through `Datumo.Scenario`: the
   production queries read the `given`.
+
+  A refusal says its words to whoever was refused (since 0.7.87): `expect
+  {:error, :book_already_lent}, says: "Someone has this book already."`.
+  They're the slice's words for that reason, on every screen and transport
+  (`Datumo.Vocabulary.message/3`); a reason has one sentence in a slice.
+
+  Without a `scenarios` line the model takes the module by the slice's title
+  (`Library.Slices.LendBook.Scenarios`), and `scenarios do … end` writes them
+  in the slice itself (`Datumo.Model.scenarios/1`).
 
   A `given` event is a struct, or the shape FACT appends (`%{type: "…", data:
   %{…}, tags: ["…"]}`) for an event no struct carries.
@@ -105,8 +112,13 @@ defmodule Datumo.Model.Scenarios do
       input: struct_module(input, __CALLER__),
       then: then_types(action, parts.expect, __CALLER__),
       error: error_reason(action, parts.expect),
+      says: parts[:says],
+      line: __CALLER__.line,
       draft: Keyword.get(opts, :draft, false)
     }
+
+    if meta.says && meta.error == nil,
+      do: fail(__CALLER__, name, "`says:` the words for a refusal: it expects `{:error, reason}`")
 
     pattern = parts.expect
     expect = Macro.to_string(pattern)
@@ -137,6 +149,24 @@ defmodule Datumo.Model.Scenarios do
 
     parts =
       Enum.reduce(exprs, %{}, fn
+        {:expect, _, [arg, opts]}, acc ->
+          if Map.has_key?(acc, :expect), do: fail(caller, name, "says `expect` twice")
+
+          says =
+            case opts do
+              [says: text] when is_binary(text) and text != "" ->
+                text
+
+              _ ->
+                fail(
+                  caller,
+                  name,
+                  "has `expect …, #{Macro.to_string(opts)}`; the only option is `says: \"…\"`"
+                )
+            end
+
+          acc |> Map.put(:expect, arg) |> Map.put(:says, says)
+
         {word, _, [arg]}, acc when word in [:given, :decide, :read, :expect] ->
           key = if word in [:decide, :read], do: :action, else: word
           value = if key == :action, do: {word, arg}, else: arg

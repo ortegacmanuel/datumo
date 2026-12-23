@@ -147,7 +147,6 @@ defmodule MyApp.Model do
   chapter "Lending library" do
     state_change "Lend book" do
       command LendBook.LendBook
-      decider LendBook.Decider
       produces LendBook.BookLent
     end
 
@@ -158,6 +157,12 @@ defmodule MyApp.Model do
   end
 end
 ```
+
+A slice's decider and scenarios are its own by its title (since 0.7.87):
+"Lend book" has `MyApp.Slices.LendBook.Decider` and, when it has scenarios,
+`MyApp.Slices.LendBook.Scenarios`; `decider …` or `scenarios …` in the slice
+names another module. Scenarios can also be written in the slice itself,
+`scenarios do … end`, while they're few.
 
 A decider that isn't a `Datumo.StateChange`, an event a view reads that no
 slice produces, an automation whose to-do list isn't a view of the model:
@@ -172,8 +177,6 @@ A command and an event can say what they carry, and an event its tags:
 state_change "Lend book" do
   command LendBook.LendBook,
     fields: [loan_id: :string, book_id: :string, member_id: :string]
-
-  decider LendBook.Decider
 
   event LendBook.BookLent,
     fields: [loan_id: :string, book_id: :string, member_id: :string],

@@ -214,6 +214,7 @@ defmodule Mix.DatumoGen do
       end)
 
     source = slices_alias(source, ctx, spec.namespace)
+    spec = Map.put(spec, :derived, Gen.derived?(spec, ctx.config.model))
     entry = Gen.model_entry(spec, Gen.prefix(source, spec.namespace))
 
     model =
