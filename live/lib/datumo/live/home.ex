@@ -25,17 +25,19 @@ defmodule Datumo.Live.Home do
 
   ## What's on it
 
-  The model's: an actor's `home:` in its `actors` block, or the default
-  (`Datumo.Live.home/4`). A home page may still choose with `home/2`, given
-  the actor and the model's menu (`menu.actor` is who it's for):
+  Where the actor starts, as the model derives it (`Model.menu/2`,
+  `Datumo.Menu`): the same on this page, the API, MCP or a CLI. The app may
+  choose to show fewer of them here, per actor, in its config:
 
-      def home(_actor, %{actor: :admin} = menu),
-        do: %{menu | views: ["Courses at a glance"]}
+      config :courses, Datumo.Live.Home,
+        homes: [admin: [views: ["Courses at a glance"], actions: ["Open course"]]]
 
-      def home(_actor, menu), do: menu
-
-  What it names still has to be a page the actor may use (`can?`): the
-  model decides access, the home only chooses.
+  A home shows what it names, in its order, of what the actor starts from:
+  it can leave out and reorder, never add (`mix datumo.live.check` says
+  when it names one that isn't there). Without one, the whole start. An
+  actor's `home:` in the model (before Datumo 0.7.90) is read the same way
+  until the config says one. `home/2` on the page (before 0.1.28) still
+  works, with a warning when the page compiles: say it in the config.
 
   ## Available now (experimental, since 0.1.23)
 
@@ -64,9 +66,6 @@ defmodule Datumo.Live.Home do
       @doc false
       def __datumo_live__, do: %{model: @datumo_live_model, words: @datumo_live_words}
 
-      @doc "What's on this home for `actor`. See `Datumo.Live.Home`."
-      def home(_actor, default), do: default
-
       @impl true
       def mount(params, session, socket),
         do: Datumo.Live.Home.mount(__MODULE__, params, session, socket)
@@ -79,7 +78,90 @@ defmodule Datumo.Live.Home do
       def handle_info(message, socket),
         do: Datumo.Live.Home.handle_info(__MODULE__, message, socket)
 
-      defoverridable home: 2, mount: 3, handle_params: 3, handle_info: 2
+      defoverridable mount: 3, handle_params: 3, handle_info: 2
+
+      @before_compile Datumo.Live.Home
+    end
+  end
+
+  @doc false
+  defmacro __before_compile__(env) do
+    if Module.defines?(env.module, {:home, 2}) do
+      IO.warn(
+        "#{inspect(env.module)}.home/2 is retired (datumo_live 0.1.28): say the home in the " <>
+          "app's config, `config :my_app, Datumo.Live.Home, homes: [actor: [views: [...], " <>
+          "actions: [...]]]`",
+        Macro.Env.stacktrace(env)
+      )
+    end
+
+    :ok
+  end
+
+  @doc """
+  What the app chose to show on `actor_name`'s home, or `nil` for the whole
+  start: its config's `homes:` entry, else the actor's `home:` in the model
+  (before Datumo 0.7.90). `%{views: [title], actions: [title]}`.
+  """
+  def chosen(model, actor_name) do
+    homes = config(model)[:homes] || []
+
+    case Keyword.fetch(homes, actor_name || :public) do
+      {:ok, home} ->
+        %{views: home[:views] || [], actions: home[:actions] || []}
+
+      :error ->
+        Enum.find_value(model.actors(), &(&1.name == actor_name && &1.home))
+    end
+  end
+
+  @doc false
+  def config(model) do
+    case Application.get_application(model) do
+      nil -> []
+      app -> Application.get_env(app, __MODULE__, [])
+    end
+  end
+
+  @doc """
+  What `mix datumo.live.check` holds a chosen home to: `{problems,
+  warnings}`. A config home names a declared actor (or `:public`) and only
+  what that actor starts from; a `home:` in the model is retired.
+  """
+  def check(model) do
+    m = model.__datumo_model__()
+    names = [:public | Enum.map(m.actors, & &1.name)]
+
+    problems =
+      for {actor, home} <- config(model)[:homes] || [],
+          problem <- home_problems(m, names, actor, home),
+          do: "config #{inspect(__MODULE__)} homes: #{inspect(actor)} #{problem}"
+
+    warnings =
+      for a <- m.actors, a.home do
+        "actor #{inspect(a.name)}: `home:` in the model is retired (Datumo 0.7.90); say it in " <>
+          "config: config :my_app, #{inspect(__MODULE__)}, homes: [#{a.name}: " <>
+          "[views: #{inspect(a.home.views)}, actions: #{inspect(a.home.actions)}]]"
+      end
+
+    {problems, warnings}
+  end
+
+  defp home_problems(m, names, actor, home) do
+    cond do
+      actor not in names ->
+        ["isn't a declared actor"]
+
+      not Keyword.keyword?(home) or Keyword.keys(home) -- [:views, :actions] != [] ->
+        ["is `[views: [\"…\"], actions: [\"…\"]]`, not #{inspect(home)}"]
+
+      true ->
+        start = Datumo.Menu.start(m, actor)
+
+        for {key, have} <- [views: start.views, actions: start.actions],
+            title <- home[key] || [],
+            title not in have,
+            do: "#{inspect(title)} isn't one of its start's #{key} (Model.menu: #{inspect(have)})"
     end
   end
 
@@ -93,7 +175,7 @@ defmodule Datumo.Live.Home do
     router = socket.router
     pages = Live.pages(router, model)
     menu = Live.home(router, model, actor, as: params["as"])
-    chosen = page.home(actor, menu)
+    chosen = if function_exported?(page, :home, 2), do: page.home(actor, menu), else: menu
 
     usable = fn title -> Map.has_key?(pages, title) and model.can?(title, actor) end
     views = chosen |> Map.get(:views, []) |> Enum.filter(usable)

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.90 (2026-12-23)
+
+  * A slice's `access` is who the slice is for (on the board, its lane);
+    the `actors` block is the legend of those names: the words a person
+    reads, the board's `lanes:`, the order a caller is matched in. The
+    words are optional now: `actor :student` reads "Student" (the name
+    made readable). Declaring an actor grants nothing; the identity says
+    which ones an account is.
+  * Where an actor starts is derived, never declared: `Model.menu/2`
+    (`Datumo.Menu`) gives the views that need nothing chosen and the state
+    changes about no one thing, the actor's own first, then
+    `:signed_in`'s, then `:public`'s, each in the model's order, the same
+    on a page, the API, MCP and a CLI. `Datumo.Menu.start/2` gives it
+    before asking who's calling. "Available now" tries what the start
+    offers.
+  * An actor's `home:` in the model is retired: it still compiles and is
+    still read, by `datumo_live` (0.1.28) as the home page's choice; say
+    it in the app's config there (`config :my_app, Datumo.Live.Home,
+    homes: [...]`). `mix datumo.gen.actor` takes no words when the name
+    says it; `--home-view` and `--home-action` still write `home:`, with
+    a notice.
+
 ## 0.7.89 (2026-12-23)
 
   * The words a person reads leave `model.ex`. A refusal's words are its

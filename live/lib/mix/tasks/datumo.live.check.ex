@@ -31,7 +31,13 @@ defmodule Mix.Tasks.Datumo.Live.Check do
   wants one, and a served slice on no screen has none, said in one line
   (`"Title": no page (still served on API, MCP, CLI)`), not a problem.
 
-  It exits non-zero when a page names a slice the model doesn't serve or a
+  A home that the app chooses (`config :<app>, Datumo.Live.Home, homes:`)
+  names a declared actor and only what it starts from (`Datumo.Menu`): it
+  may leave out and reorder, never add. An actor's `home:` in the model is
+  retired: a warning, with the config line to write.
+
+  It exits non-zero when a home names what its actor doesn't start from,
+  when a page names a slice the model doesn't serve or a
   screen it doesn't have, or a served slice (a screen, in a model with
   screens) has no page.
   """
@@ -119,11 +125,15 @@ defmodule Mix.Tasks.Datumo.Live.Check do
     for title <- Enum.sort(no_page),
         do: Mix.shell().info("#{inspect(title)}: no page (still served on API, MCP, CLI)")
 
+    {home_problems, home_warnings} = Datumo.Live.Home.check(info.model)
+    errors = errors ++ home_problems
+
     warnings =
-      for {title, _} <- pages,
-          %{type: :state_view, read_model: %{returns: nil}} <- [served[title]] do
-        "#{inspect(title)}: its view doesn't say its shape; columns come from its first row (mix datumo.gen.shape)"
-      end ++
+      home_warnings ++
+        for {title, _} <- pages,
+            %{type: :state_view, read_model: %{returns: nil}} <- [served[title]] do
+          "#{inspect(title)}: its view doesn't say its shape; columns come from its first row (mix datumo.gen.shape)"
+        end ++
         next_step_warnings(info, pages, served) ++
         without_page_warnings(without_page, served) ++
         Datumo.Live.Check.loop_warnings(info.model, router(info), pages) ++

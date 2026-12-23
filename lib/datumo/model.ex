@@ -145,24 +145,32 @@ defmodule Datumo.Model do
 
   ## Actors
 
-  Who uses the system (since 0.7.61): each `access` the slices name is
-  someone, and the model can say who, in the words a person reads, and what
-  their home shows.
+  Who a slice is for is its `access` (on the board, the lane it sits in):
+  `access :student`. That name is what every transport checks, deny by
+  default (`Datumo.Entry`), against the caller the app's identity knows
+  (an account, `allowed?(account, :student)`). The model can add a legend
+  of those names (since 0.7.61):
 
       actors do
-        actor :member, "Member", lanes: ["Member"]
-        actor :librarian, "Librarian", home: [views: ["Loans due"], actions: ["Add book"]]
+        actor :member, lanes: ["Member"]
+        actor :librarian, "Librarian"
         actor :public, "Visitor"
       end
 
-  `lanes:` records the board's lanes the actor stands for. `home:` (slice
-  titles) says what its home shows; without it the home is the default:
-  `Model.menu(actor)` (`Datumo.Menu`) gives what an actor finds there, the
-  actor it is matched as (the first declared that the identity's
-  `allowed?/2` says it is), and its other homes. `:public` is nobody signed
-  in; `:system` can't be declared. `Model.actors/0` lists them. Once the
-  model declares actors, the `:actors` rule (`Datumo.Rules`) holds that every
-  slice's `access` is one of them, and each of them some slice's.
+  Each actor says the name in the words a person reads (without them, the
+  name made readable: `:member` is "Member"), and `lanes:` records the
+  board's lanes it stands for. The order is the order a caller is matched
+  in. `:public` is nobody signed in; `:system` can't be declared.
+  `Model.actors/0` lists them. Once the model declares actors, the
+  `:actors` rule (`Datumo.Rules`) holds that every slice's `access` is one
+  of them, and each of them some slice's.
+
+  Where an actor starts is derived, not declared (since 0.7.90):
+  `Model.menu(actor)` (`Datumo.Menu`) gives the views it reads and the
+  state changes it may start that need nothing chosen first, its own first,
+  then `:signed_in`'s, then `:public`'s, the same on a page, the API, MCP
+  or a CLI. A home page may show fewer of them (`datumo_live`'s config);
+  an actor's `home:` here (before 0.7.90) is read only as that.
 
   Every problem is reported at once, with its chapter and slice, as a
   `CompileError`: a model that breaks them doesn't compile.
@@ -1383,11 +1391,12 @@ defmodule Datumo.Model do
   end
 
   @doc """
-  An actor, inside `actors`: `actor :student, "Student"`, with the board's
-  `lanes:` it stands for and, when the model says it, its `home:`
-  (`[views: [...], actions: [...]]`, slice titles).
+  An actor, inside `actors`: `actor :student`, or `actor :student,
+  "Student"` to say it in other words than the name's, with the board's
+  `lanes:` it stands for. `home:` (before 0.7.90) is still read, as the
+  home page's choice: say it in the app's config now (`datumo_live`).
   """
-  defmacro actor(name, label, opts \\ []) do
+  defmacro actor(name, label \\ nil, opts \\ []) do
     quote do
       unless @datumo_in_actors,
         do: raise(ArgumentError, "actor #{inspect(unquote(name))} outside `actors`")
@@ -1560,8 +1569,8 @@ defmodule Datumo.Model do
       def actors, do: __datumo_model__().actors
 
       @doc """
-      What `actor` finds on its home: the views it reads and the state
-      changes it may start. See `Datumo.Menu.menu/4`.
+      Where `actor` starts: the views it reads and the state changes it may
+      start without choosing anything first. See `Datumo.Menu.menu/4`.
       """
       def menu(actor, opts \\ []),
         do: Datumo.Menu.menu(__datumo_model__(), unquote(identity), actor, opts)

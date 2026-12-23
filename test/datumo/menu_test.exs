@@ -107,16 +107,65 @@ defmodule Datumo.MenuTest do
            }
   end
 
-  test "the home the model says, only what the actor may call" do
-    assert %{actor: :librarian, views: ["Shelf's books"], actions: ["Announce"]} =
-             Model.menu(@lia)
+  # The librarian's `home:` (before 0.7.90) is the home page's choice now:
+  # where it starts is derived, the same on every transport.
+  test "a declared home: no longer the start" do
+    assert %{actor: :librarian, views: [], actions: ["Announce"]} = Model.menu(@lia)
   end
 
   test "several actors: the first declared, the others to switch to" do
     assert %{actor: :member, homes: [:member, :librarian]} = Model.menu(@both)
-    assert %{actor: :librarian, views: views} = Model.menu(@both, as: :librarian)
-    assert views == ["Shelf's books", "My loans"]
+
+    assert %{actor: :librarian, views: [], actions: ["Announce"]} =
+             Model.menu(@both, as: :librarian)
+
     assert %{actor: :member} = Model.menu(@both, as: :nobody_it_is)
+  end
+
+  test "the start's order: the actor's own, then :signed_in's, then :public's" do
+    model = %{
+      Model.__datumo_model__()
+      | chapters: [
+          %{
+            hd(Model.__datumo_model__().chapters)
+            | slices: [
+                view("Everyone's shelf", :public),
+                view("Account", :signed_in),
+                view("My loans", :member),
+                view("The desk", :librarian)
+              ]
+          }
+        ]
+    }
+
+    assert Datumo.Menu.start(model, :member).views == ["My loans", "Account", "Everyone's shelf"]
+    assert Datumo.Menu.start(model, :public).views == ["Everyone's shelf"]
+
+    assert Datumo.Menu.start(model, nil).views ==
+             ["Everyone's shelf", "Account", "My loans", "The desk"]
+  end
+
+  defp view(title, access) do
+    %Datumo.Model.Slice{
+      name: title,
+      type: :state_view,
+      access: access,
+      read_model: %{module: Datumo.EntryTest.MyLoans, args: nil}
+    }
+  end
+
+  test "an actor's words: the name made readable, unless said" do
+    {actors, []} =
+      Datumo.Model.Actor.build(
+        [{:signed_in, nil, []}, {:member, [lanes: ["Member"]], []}, {:clerk, "Desk clerk", []}],
+        []
+      )
+
+    assert Enum.map(actors, &{&1.name, &1.label, &1.lanes}) == [
+             {:signed_in, "Signed in", []},
+             {:member, "Member", ["Member"]},
+             {:clerk, "Desk clerk", []}
+           ]
   end
 
   test "what S tries: the actions of every home the actor has, together" do

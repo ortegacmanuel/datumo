@@ -1,8 +1,9 @@
 defmodule Datumo.Menu do
   @moduledoc """
-  What an actor finds on its home (since 0.7.61): the state of things as it
-  sees it, and the choices it may start from there. Headless: a screen, the
-  API, MCP or a CLI renders it (`datumo_live`'s home does).
+  Where an actor starts (since 0.7.61; derived only since 0.7.90): the
+  views it reads and the state changes it may start without choosing
+  anything first. Headless: a screen, the API, MCP or a CLI renders it
+  (`datumo_live`'s home page does, and may show fewer of them).
 
       Courses.Model.menu(actor)
       #=> %{actor: :student, label: "Student",
@@ -13,23 +14,26 @@ defmodule Datumo.Menu do
   that `actor` is, as the model's identity says (`allowed?(actor, :student)`).
   `homes` are all of them, so a screen can offer the others (`as: :admin`
   picks one). Nobody, or someone no declared actor matches, gets the public
-  home: `actor: :public`. A model without actors has one home for everyone,
-  `actor: nil`, built from every slice the actor may call.
+  start: `actor: :public`. A model without actors has one start for
+  everyone, `actor: nil`, built from every slice the actor may call.
 
-  What's on it: the actor's `home:` when the model says one, else the
-  default:
+  What's on it is derived from the model, never declared (`start/2`):
 
-    * the views whose `access` is the actor's (or `:public`) that need
-      nothing from the caller: no `args:` in the model and no `args/1`, or a
-      `scope/1` that fills them from the actor ("My courses");
-    * the state changes whose `access` is the actor's that aren't about one
-      thing: no id field (`id`, `*_id`) to fill ("Open course", not "Enroll
-      student", which a view's rows lead to). `:public` ones only on the
-      public home (since 0.7.82): someone signed in isn't offered to
-      register or to reset a password. A `home:` that lists one keeps it.
+    * the views that need nothing from the caller: no `args:` in the model
+      and no `args/1`, or a `scope/1` that fills them from the actor ("My
+      courses");
+    * the state changes that aren't about one thing: no id field (`id`,
+      `*_id`) to fill ("Open course", not "Enroll student", which a view's
+      rows lead to). `:public` ones only on the public start (since
+      0.7.82): someone signed in isn't offered to register or to reset a
+      password;
 
-  Either way only slices the actor may call (`can?`): the model decides
-  access, a home only chooses what to show.
+  the actor's own first (`access` its name), then `:signed_in`'s, then
+  `:public`'s, each in the model's order (since 0.7.90), and only those the
+  actor may call (`can?`). A home page that shows fewer chooses among
+  these; it can't add to them. An actor's `home:` in the model (before
+  0.7.90) no longer changes the start: `datumo_live` reads it as the home
+  page's choice until the app's config says one.
   """
 
   alias Datumo.Model
@@ -50,21 +54,13 @@ defmodule Datumo.Menu do
 
     declared = Enum.find(model.actors, &(&1.name == name))
     callable = &Datumo.Entry.can?(model, identity, &1, actor)
-
-    {views, actions} =
-      case declared do
-        %{home: %{views: views, actions: actions}} ->
-          {Enum.filter(views, callable), Enum.filter(actions, callable)}
-
-        _ ->
-          default(model, name, callable)
-      end
+    %{views: views, actions: actions} = start(model, name)
 
     %{
       actor: name,
       label: declared && declared.label,
-      views: views,
-      actions: actions,
+      views: Enum.filter(views, callable),
+      actions: Enum.filter(actions, callable),
       homes: homes
     }
   end
@@ -73,21 +69,39 @@ defmodule Datumo.Menu do
   defp is?(nil, _actor, _name), do: false
   defp is?(identity, actor, name), do: identity.allowed?(actor, name) == true
 
-  defp default(model, name, callable) do
-    slices =
-      for {_, %Slice{access: access} = s} <- Model.slices(model),
-          access != nil,
-          name == nil or access in [name, :public],
-          callable.(s.name),
-          do: s
+  @doc """
+  What the actor named `name` starts from, before asking who's calling
+  (see the moduledoc): `%{views: [title], actions: [title]}`, its own
+  first, then `:signed_in`'s, then `:public`'s. `name` `nil` (a model
+  without actors): every slice with `access`, in the model's order.
+  `Datumo.Menu.menu/4` keeps the ones the caller may call; a home page
+  (`datumo_live`) may show fewer, never others.
+  """
+  def start(%Model{} = model, name) do
+    slices = for {_, %Slice{} = s} <- Model.slices(model), s.access != nil, do: s
 
-    {for(%Slice{type: :state_view} = s <- slices, needs_nothing?(s), do: s.name),
-     for(
-       %Slice{type: :state_change} = s <- slices,
-       not about_one?(s),
-       s.access != :public or name in [nil, :public],
-       do: s.name
-     )}
+    groups =
+      case name do
+        :public -> [:public]
+        :signed_in -> [:signed_in, :public]
+        name -> [name, :signed_in, :public]
+      end
+
+    ordered =
+      if name == nil,
+        do: slices,
+        else: Enum.flat_map(groups, fn access -> Enum.filter(slices, &(&1.access == access)) end)
+
+    %{
+      views: for(%Slice{type: :state_view} = s <- ordered, needs_nothing?(s), do: s.name),
+      actions:
+        for(
+          %Slice{type: :state_change} = s <- ordered,
+          not about_one?(s),
+          s.access != :public or name in [nil, :public],
+          do: s.name
+        )
+    }
   end
 
   @doc """

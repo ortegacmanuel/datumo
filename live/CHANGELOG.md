@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.28 (2026-12-23)
+
+  * A home shows where its actor starts, as the model derives it
+    (Datumo 0.7.90, `Model.menu/2`). The app may show fewer of them, per
+    actor, in its config: `config :my_app, Datumo.Live.Home, homes:
+    [admin: [views: [...], actions: [...]]]`, in its order. A home can
+    leave out and reorder, never add: `mix datumo.live.check` fails on a
+    title the actor doesn't start from, or an actor the model doesn't
+    declare.
+  * An actor's `home:` in the model is read the same way until the config
+    says one, and `mix datumo.live.check` warns with the config line to
+    write. `home/2` on a home page is retired: it still works, with a
+    warning when the page compiles. The home page `mix
+    datumo.live.install` writes says the config way.
+  * Needs Datumo 0.7.90.
+
 ## 0.1.27 (2026-12-23)
 
   * A page says its own words for its fields: `labels:` and `values:` on

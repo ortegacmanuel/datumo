@@ -43,36 +43,43 @@ def scope(%{account_id: student}), do: %{student_id: student}
 
 ## 1. Who may call what
 
-A slice says who may call it when it's generated (`--access student`), and
-the model says who those names are:
+A slice says who it's for when it's generated (`--access student`): on
+the board, the lane it sits in. That name is what every transport checks,
+against the account the app's identity knows. The model can say who
+those names are:
 
     mix datumo.gen.actor admin "Administrator"
-    mix datumo.gen.actor student "Student" --home-view "My courses" --home-view "Course catalogue"
+    mix datumo.gen.actor student
     mix datumo.gen.actor public "Visitor"
 
 ```elixir
 actors do
   actor :admin, "Administrator"
-  actor :student, "Student", home: [views: ["My courses", "Course catalogue"]]
+  actor :student
   actor :public, "Visitor"
 end
 ```
 
-The order matters: someone who is several actors starts from the first
-declared (below, **Homes**). In Courses every account is a student, so
-the administrator comes first.
+Without words, the name is made readable (`:student` is "Student"). The
+order matters: someone who is several actors starts from the first
+declared (below, **Where each actor starts**). In Courses every account
+is a student, so the administrator comes first. Declaring an actor grants
+nothing: the identity says which ones an account is.
 
 Once a model declares actors, the `:actors` rule (`mix test`) holds every
 slice's `access` is one of them and every actor is some slice's access.
 
-**Homes.** Each actor starts somewhere: the views it reads and the state
-changes it may start. Without `home:`, the default is the views that need
-nothing to read and the state changes that aren't about one thing; with
-`home:`, what you choose. `Model.menu(actor)` answers it, for a page, the
-API or an agent. Someone with several roles is the first actor declared
-that matches, with the others' homes a link away. A [build
+**Where each actor starts.** Each actor starts somewhere: the views it
+reads and the state changes it may start without choosing anything
+first. It's derived, not declared: the views that need nothing to read
+and the state changes that aren't about one thing, the actor's own first,
+then `:signed_in`'s, then `:public`'s. `Model.menu(actor)` answers it, the
+same for a page, the API or an agent. Someone with several roles is the
+first actor declared that matches, with the others a link away. A home
+page may show fewer of them (`config :courses, Datumo.Live.Home, homes:
+[...]`, in `datumo_live`), never others. A [build
 kit](https://github.com/ortegacmanuel/eventmodelers-elixir-fact-kit) writes
-the actors from the board's lanes (`gen-actors.cjs`); a home stays yours.
+the actors from the board's lanes (`gen-actors.cjs`).
 
 ## 2. Pages, before sign-in
 

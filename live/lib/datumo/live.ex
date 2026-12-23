@@ -505,22 +505,29 @@ defmodule Datumo.Live do
   ## A home
 
   @doc """
-  What `actor` finds on its home (`Datumo.Live.Home`): the model's menu
-  (`Model.menu/2`, `Datumo.Menu`), only the slices `router` has a page for.
-  `%{actor:, label:, views: [title], actions: [title], homes: [actor]}`;
-  `opts`: `as:` one of the actor's homes (an atom or its name).
-
-  The model says who the actor is and what its home holds (its `actors`,
-  each one's `home:` or the default: the views it may read that need
-  nothing from the URL, the state changes it may start that aren't about a
-  row). A home page can still choose with `home/2`. Nobody signed in finds
-  the `:public` home, the app's landing.
+  What `actor` finds on its home (`Datumo.Live.Home`): where it starts
+  (`Model.menu/2`, `Datumo.Menu`), as much of it as the app chose to show
+  (`Datumo.Live.Home.chosen/2`, in that order), only the slices `router`
+  has a page for. `%{actor:, label:, views: [title], actions: [title],
+  homes: [actor]}`; `opts`: `as:` one of the actor's homes (an atom or its
+  name). Nobody signed in finds the `:public` one, the app's landing.
   """
   def home(router, model, actor, opts \\ []) do
     pages = pages(router, model)
     menu = model.menu(actor, as: as(opts[:as], model))
+
+    {views, actions} =
+      case Datumo.Live.Home.chosen(model, menu.actor) do
+        nil ->
+          {menu.views, menu.actions}
+
+        chosen ->
+          {Enum.filter(chosen.views, &(&1 in menu.views)),
+           Enum.filter(chosen.actions, &(&1 in menu.actions))}
+      end
+
     paged = &Map.has_key?(pages, &1)
-    %{menu | views: Enum.filter(menu.views, paged), actions: Enum.filter(menu.actions, paged)}
+    %{menu | views: Enum.filter(views, paged), actions: Enum.filter(actions, paged)}
   end
 
   # One of the model's actors, by atom or name; nil for anything else.

@@ -1,15 +1,19 @@
 defmodule Datumo.Model.Actor do
   @moduledoc """
-  Who uses the system, as `actors do … end` declares it (since 0.7.61): an
-  actor is the `access` its slices name (`:student`), the words a person
-  reads for it (`"Student"`), the board's lanes it stands for (`lanes:`, the
-  model's record of where it came from) and, when the model says so, what its
-  home shows (`home: [views: [...], actions: [...]]`, slice titles; without
-  it the home is the default, `Datumo.Menu`).
+  Who uses the system, as `actors do … end` declares it (since 0.7.61): the
+  legend of the `access` names the slices use. A slice's `access :student`
+  is who the slice is for (on the board, the lane it sits in); the actor
+  says that name in the words a person reads (`"Student"`; without them,
+  the name made readable), the board's lanes it stands for (`lanes:`, the
+  model's record of where it came from) and, by its place in the block,
+  the order a person is matched in: someone who is several actors starts
+  from the first one's start (`Datumo.Menu`). Declaring an actor grants
+  nothing: the app's identity says who the caller is (`allowed?/2`).
 
-  The order is the order a person is matched in: someone who is several
-  actors lands on the first one's home. `:public` (nobody signed in) may be
-  declared to name it or to say its home; `:system` can't be.
+  `:public` (nobody signed in) may be declared to name it; `:system` can't
+  be. `home:` (before 0.7.90) is still read, but no longer by the model:
+  where an actor starts is derived (`Datumo.Menu.start/2`), and what a home
+  page shows of it is the page's (`datumo_live`'s config).
   """
 
   defstruct name: nil, label: nil, lanes: [], home: nil
@@ -28,6 +32,9 @@ defmodule Datumo.Model.Actor do
     served = Map.new(slices, fn {_chapter, s} -> {s.name, s} end)
 
     Enum.reduce(entries, {[], []}, fn {name, label, opts}, {actors, problems} ->
+      # `actor :student, lanes: [...]`: no words, only options.
+      {label, opts} = if is_list(label), do: {nil, label ++ opts}, else: {label, opts}
+      label = label || words(name)
       say = &"actors: #{inspect(name)} #{&1}"
 
       found =
@@ -68,6 +75,12 @@ defmodule Datumo.Model.Actor do
       end
     end)
   end
+
+  # `:student` → "Student", `:signed_in` → "Signed in".
+  defp words(name) when is_atom(name) and name not in [nil, true, false],
+    do: name |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  defp words(_name), do: nil
 
   defp home(nil), do: nil
   defp home(home), do: %{views: home[:views] || [], actions: home[:actions] || []}

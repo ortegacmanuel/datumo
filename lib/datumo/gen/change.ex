@@ -688,7 +688,8 @@ defmodule Datumo.Gen.Change do
 
   @doc """
   Declares an actor (`Datumo.Model.Actor`): `{name, label, lanes, home}`,
-  `home` `nil` or `%{views: [title], actions: [title]}`. An actor with the
+  `label` `nil` for the name made readable, `home` `nil` or `%{views:
+  [title], actions: [title]}` (before 0.7.90; a home page's choice now). An actor with the
   same name is replaced; without a `home` it keeps the one it had. Its
   home's slices must be served views and state changes of the model.
   """
@@ -723,7 +724,11 @@ defmodule Datumo.Gen.Change do
       ]
       |> Enum.filter(& &1)
 
-    statement = Enum.join(["actor #{inspect(name)}", inspect(label) | opts], ", ")
+    statement =
+      Enum.join(
+        Enum.reject(["actor #{inspect(name)}", label && inspect(label) | opts], &is_nil/1),
+        ", "
+      )
 
     if problems != [] do
       {:error, problems}

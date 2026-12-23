@@ -610,14 +610,11 @@ defmodule Datumo.Live.Templates do
       can do now, kept up to date; `show_refused: true` greys out the rest
       (`Datumo.Live.Home`).
 
-      Who it's for and what's on it are the model's: its `actors`, each
-      one's `home:` or the default (`Datumo.Live.home/4`). To choose here
-      instead, `home/2`:
+      Who it's for and where it starts are the model's (`Model.menu/2`).
+      To show fewer of them here, say so per actor in config:
 
-          def home(_actor, %{actor: :admin} = menu),
-            do: %{menu | views: ["…"], actions: ["…"]}
-
-          def home(_actor, menu), do: menu
+          config :#{web |> String.replace_suffix("Web", "") |> Macro.underscore()}, Datumo.Live.Home,
+            homes: [admin: [views: ["…"], actions: ["…"]]]
       """
       use #{web}, :live_view
       use Datumo.Live.Home, model: #{inspect(model)}
