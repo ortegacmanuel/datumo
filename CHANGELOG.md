@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.93 (2026-12-24)
+
+  * Fix: on the server, `Datumo.Release.freeze` writes the deployed lock
+    whenever it changed, not only when an event was frozen. Since 0.7.91
+    it recorded the field types of events frozen before in memory and
+    never wrote them, so the server's lock stayed untyped (no type check
+    in production) and the deploy mirrored it back into git without its
+    types. The next deploy with 0.7.93 writes them; run
+    `mix datumo.freeze` once to put them back in the repository's lock.
+
 ## 0.7.92 (2026-12-24)
 
   * A state change's command and event lines take their example values,
@@ -29,7 +39,7 @@
     same field, unless it's `derived`. `:example_types` and
     `:example_emails` read the lines too, and `:example_types` names a
     string that looks like a date.
-  * Views and automations take values in 0.7.93.
+  * Views and automations take values in 0.7.94.
 
 ## 0.7.91 (2026-12-24)
 

@@ -108,7 +108,9 @@ defmodule Datumo.Release do
 
   @doc """
   Freezes the model's events in the deployed lock (`to:`), after the
-  release started healthy. `{:ok, added}`, the event types frozen now.
+  release started healthy. `{:ok, added}`, the event types frozen now. The
+  lock is written whenever it changed, also when only the field types of
+  events frozen before were recorded.
   """
   def freeze(app, opts) do
     load(app)
@@ -118,8 +120,10 @@ defmodule Datumo.Release do
 
     case Datumo.Freeze.breaches(contracts, lock) do
       [] ->
-        {lock, added} = Datumo.Freeze.freeze(lock, contracts, Date.utc_today())
-        if added != [], do: Datumo.Freeze.write(file, lock)
+        {frozen, added} = Datumo.Freeze.freeze(lock, contracts, Date.utc_today())
+        # Written whenever it changed: an event frozen now, or the field
+        # types of one frozen before types were recorded (0.7.91).
+        if frozen != lock, do: Datumo.Freeze.write(file, frozen)
         {:ok, added}
 
       breaches ->

@@ -111,6 +111,22 @@ defmodule Datumo.ReleaseTest do
   end
 
   describe "freeze" do
+    test "a lock frozen before field types gets them on the server, nothing else changing",
+         %{root: root} do
+      model = Datumo.FreezeTest.TypedModel
+      lock = Path.join([root, "state", "events.lock.json"])
+      File.mkdir_p!(Path.dirname(lock))
+
+      assert {:ok, [_ | _]} = Release.freeze(:datumo, model: model, to: lock)
+      typed = Datumo.Freeze.read(lock)
+      untyped = Map.new(typed, fn {type, c} -> {type, Map.delete(c, :types)} end)
+      assert untyped != typed
+      Datumo.Freeze.write(lock, untyped)
+
+      assert {:ok, []} = Release.freeze(:datumo, model: model, to: lock)
+      assert Datumo.Freeze.read(lock) == typed
+    end
+
     test "freezes into the deployed lock; a changed frozen event fails the check",
          %{root: root} do
       lock = Path.join([root, "state", "events.lock.json"])
