@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.92 (2026-12-24)
+
+  * A state change's command and event lines take their example values,
+    as the board's sticky notes do (`Datumo.Model.Line`):
+    `command OpenCourse, course_id: generated("c1", :id), title: "Elixir
+    101", capacity: 2`. The values are the shape: their fields, in order,
+    and their types, inferred (`"a"` a string, `2` an integer, `~D[…]` a
+    date, …). Markers say what a value can't: `generated(v, :id | :now |
+    actor: :field)` and `optional(v)` on a command, `tag(v)`,
+    `personal(v, …)` and `derived(v)` on an event, `typed(v, type)` on
+    either. A line with values stands for `fields:`, `generated:`,
+    `optional:`, `tags:` and `personal:`, so its module is checked against
+    it as before. A line has values or `fields:`, never both.
+  * `name:` on a command goes: the board title is the module's last
+    segment. A line without values still accepts it (and ignores it); on a
+    line with values `name` is a field.
+  * The story (`Datumo.Model.Story`): the told steps in `model.ex` order.
+    A step's given is every event line above it, nobody writes it; `mix
+    test` checks each told state change: its decider, given that history,
+    decides its command line into exactly its event lines.
+  * `repeats "…", as: "…" do … end` retells a state change with its own
+    values: the original's lines, every field, values only. The story
+    checks it like any step.
+  * Two new rules, warnings for now: `:stories` (`Datumo.Rules.Stories`):
+    every state change of the app writes its lines with values; `:carry`
+    (`Datumo.Rules.Carry`): an event value shares the command's of the
+    same field, unless it's `derived`. `:example_types` and
+    `:example_emails` read the lines too, and `:example_types` names a
+    string that looks like a date.
+  * Views and automations take values in 0.7.93.
+
 ## 0.7.91 (2026-12-24)
 
   * A scenario's example values are what the store and the screens would

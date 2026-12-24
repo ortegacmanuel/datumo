@@ -37,20 +37,47 @@ defmodule Datumo.Rules.ExampleEmails do
     Code.ensure_loaded!(module)
     model = module.__datumo_model__()
 
-    for {_, %Slice{scenarios_module: scenarios, pack: nil} = slice} <- Model.slices(model),
-        scenarios != nil,
-        Code.ensure_loaded?(scenarios),
-        function_exported?(scenarios, :__datumo_scenarios__, 0),
-        %{name: name} = meta <- scenarios.__datumo_scenarios__().scenarios,
-        domains =
-          meta |> Map.get(:emails, []) |> Enum.map(&domain/1) |> Enum.reject(&reserved?/1),
-        domains != [],
-        do:
-          {slice.name,
-           "#{slice.name}: scenario #{inspect(name)} writes addresses at " <>
-             Enum.map_join(Enum.uniq(domains), ", ", &"@#{&1}") <>
-             ", which someone may own: use a domain kept for examples (@example.com, @<name>.test)"}
+    lines =
+      for step <- Datumo.Model.Story.steps(model),
+          domains =
+            for(
+              %Datumo.Model.Element{story: %{values: values}} <- [step.command | step.events],
+              text <- strings(values),
+              Datumo.Model.Scenarios.email?(text),
+              domain = domain(text),
+              not reserved?(domain),
+              uniq: true,
+              do: domain
+            ),
+          domains != [],
+          do:
+            {step.title,
+             "#{step.title}: its lines write addresses at " <>
+               Enum.map_join(domains, ", ", &"@#{&1}") <>
+               ", which someone may own: use a domain kept for examples (@example.com, @<name>.test)"}
+
+    lines ++
+      for {_, %Slice{scenarios_module: scenarios, pack: nil} = slice} <- Model.slices(model),
+          scenarios != nil,
+          Code.ensure_loaded?(scenarios),
+          function_exported?(scenarios, :__datumo_scenarios__, 0),
+          %{name: name} = meta <- scenarios.__datumo_scenarios__().scenarios,
+          domains =
+            meta |> Map.get(:emails, []) |> Enum.map(&domain/1) |> Enum.reject(&reserved?/1),
+          domains != [],
+          do:
+            {slice.name,
+             "#{slice.name}: scenario #{inspect(name)} writes addresses at " <>
+               Enum.map_join(Enum.uniq(domains), ", ", &"@#{&1}") <>
+               ", which someone may own: use a domain kept for examples (@example.com, @<name>.test)"}
   end
+
+  defp strings(text) when is_binary(text), do: [text]
+  defp strings(list) when is_list(list), do: Enum.flat_map(list, &strings/1)
+  defp strings({_, value}), do: strings(value)
+  defp strings(%_{}), do: []
+  defp strings(map) when is_map(map), do: map |> Map.values() |> strings()
+  defp strings(_), do: []
 
   defp domain(email), do: email |> String.split("@") |> List.last() |> String.downcase()
 

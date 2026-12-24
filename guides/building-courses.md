@@ -304,6 +304,49 @@ end
 `mix test` runs every scenario of the model; `mix datumo.check` says every
 slice is as the generators and the model say.
 
+## 8b. The story: example values on the lines
+
+The generators wrote each line's shape (`fields:`, `tags:`). The board
+says more: a sticky note with values. Write them on the lines, and the
+shape comes from them:
+
+```elixir
+state_change "Open course" do
+  command Slices.OpenCourse.OpenCourse,
+    course_id: generated("c1", :id),
+    title: "Elixir 101",
+    capacity: 2
+
+  event Slices.OpenCourse.CourseOpened,
+    course_id: tag("c1"),
+    title: "Elixir 101",
+    capacity: 2
+
+  access :admin
+end
+```
+
+`2` makes `capacity` an integer, `"Elixir 101"` a string; `generated(v,
+:id)` says the server makes the id, `tag(v)` that the field is a tag. The
+lines, top to bottom, are one story: Elixir 101 opens with two seats, ana
+enrolls and leaves. A step's given is every event line above it, so nobody
+writes it, and `mix test` checks each step: given the events above, the
+decider turns the command line into exactly the event lines.
+
+A step can be told again later, with other values:
+
+```elixir
+repeats "Enroll student", as: "Bo enrolls" do
+  command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "bo"
+  event Slices.EnrollStudent.StudentEnrolled, course_id: "c1", student_id: "bo"
+end
+```
+
+Courses tells it whole: bo and cy fill the seats, dee joins the waitlist,
+bo leaves. `strict: [:stories, :carry]` keeps it so: every state change
+tells its part, and an event carries the command's values unless it says
+`derived(v)`.
+
 ## 9. Calling it
 
 `mix phx.server`, and the model is served, checked as any caller is

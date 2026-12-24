@@ -38,6 +38,8 @@ defmodule Datumo.Rules do
   | `:screens` | `Datumo.Rules.Screens` — the steps on one screen are for one actor and one subject (a warning) |
   | `:example_types` | `Datumo.Rules.ExampleTypes` — a scenario's example values cast exactly to their declared types, and survive JSON (a warning) |
   | `:example_emails` | `Datumo.Rules.ExampleEmails` — a scenario's e-mail addresses use a domain kept for examples (a warning) |
+  | `:stories` | `Datumo.Rules.Stories` — every state change writes its lines with example values (a warning) |
+  | `:carry` | `Datumo.Rules.Carry` — an event line carries the command line's values, unless derived (a warning) |
 
   ## Warnings
 
@@ -96,7 +98,9 @@ defmodule Datumo.Rules do
     Datumo.Rules.Loop,
     Datumo.Rules.Screens,
     Datumo.Rules.ExampleTypes,
-    Datumo.Rules.ExampleEmails
+    Datumo.Rules.ExampleEmails,
+    Datumo.Rules.Stories,
+    Datumo.Rules.Carry
   ]
 
   # A rule no app can set aside: a deployed event never changes.

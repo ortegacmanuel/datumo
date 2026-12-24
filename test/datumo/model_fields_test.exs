@@ -124,9 +124,9 @@ defmodule Datumo.ModelFieldsTest do
              ) =~ "field loan_id is declared twice"
     end
 
-    test "an option the element doesn't have" do
+    test "a key that's no option of the line is a value (since 0.7.92): a field" do
       assert problems(lend("", ~s|, name: "Book Lent"|)) =~
-               "Datumo.Lending.BookLent: unknown option(s) [:name]"
+               "the fields of Datumo.Lending.BookLent differ from the model's: only in the model: name"
     end
 
     test "tags that aren't fields" do

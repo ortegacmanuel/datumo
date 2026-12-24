@@ -109,7 +109,9 @@ defmodule Datumo.LoopTest do
           :reference_model,
           :screens,
           :example_types,
-          :example_emails
+          :example_emails,
+          :stories,
+          :carry
         ]
       )
 

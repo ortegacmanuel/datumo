@@ -48,14 +48,36 @@ defmodule Datumo.Rules.ExampleTypes do
     model = module.__datumo_model__()
     types = declared_types(model)
 
-    for {_, %Slice{scenarios_module: scenarios, pack: nil} = slice} <- Model.slices(model),
-        scenarios != nil,
-        Code.ensure_loaded?(scenarios),
-        function_exported?(scenarios, :__datumo_scenarios__, 0),
-        %{name: name} <- scenarios.__datumo_scenarios__().scenarios,
-        value <- values(scenarios.__datumo_scenario__(name)),
-        message <- problems(value, types),
-        do: {slice.name, "#{slice.name}: scenario #{inspect(name)}: #{message}"}
+    line_offences(model, types) ++
+      for {_, %Slice{scenarios_module: scenarios, pack: nil} = slice} <- Model.slices(model),
+          scenarios != nil,
+          Code.ensure_loaded?(scenarios),
+          function_exported?(scenarios, :__datumo_scenarios__, 0),
+          %{name: name} <- scenarios.__datumo_scenarios__().scenarios,
+          value <- values(scenarios.__datumo_scenario__(name)),
+          message <- problems(value, types),
+          do: {slice.name, "#{slice.name}: scenario #{inspect(name)}: #{message}"}
+  end
+
+  # The story's lines (since 0.7.92): their types are their values', so
+  # what's left is JSON, and a string that looks like a date.
+  defp line_offences(model, types) do
+    for step <- Datumo.Model.Story.steps(model),
+        %Datumo.Model.Element{story: %{values: values} = story} = element <-
+          [step.command | step.events],
+        value = struct!(element.module, values),
+        message <-
+          problems(value, types) ++
+            for(
+              {field, text} <- values,
+              is_binary(text),
+              field not in story.typed,
+              Regex.match?(~r/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/, text),
+              do:
+                "#{short(element.module)}.#{field} is #{inspect(text)}, a string that looks " <>
+                  "like a date: write ~D[…] / ~U[…], or `typed(#{inspect(text)}, :string)`"
+            ),
+        do: {step.title, "#{step.title}: line: #{message}"}
   end
 
   # The structs a scenario writes: its given, its command, its expected

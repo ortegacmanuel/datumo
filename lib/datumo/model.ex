@@ -290,7 +290,9 @@ defmodule Datumo.Model do
     (`[{field, [{value, text}]}]`), where it says them; `nil` otherwise. A
     read model may carry its shape: `returns` (`:list` or `:one`), its
     `fields` and the `args` a caller sends (`[{name, type}]`); `nil` when
-    it doesn't say.
+    it doesn't say. A command or an event written with its example values
+    (since 0.7.92, `Datumo.Model.Line`) carries its `story`: `%{values:,
+    sources:, derived:, typed:}`; `nil` when the line has no values.
     """
     defstruct name: nil,
               label: nil,
@@ -304,7 +306,8 @@ defmodule Datumo.Model do
               values: nil,
               returns: nil,
               args: nil,
-              next_step: nil
+              next_step: nil,
+              story: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -416,6 +419,7 @@ defmodule Datumo.Model do
     state_view: 2,
     automation: 2,
     repeats: 2,
+    repeats: 3,
     command: 1,
     command: 2,
     decider: 1,
@@ -690,6 +694,7 @@ defmodule Datumo.Model do
           state_view: 2,
           automation: 2,
           repeats: 2,
+          repeats: 3,
           command: 1,
           command: 2,
           decider: 1,
@@ -796,8 +801,28 @@ defmodule Datumo.Model do
   tool, no access, no scenarios, no `reads`. A step that needs any of those
   of its own is a different slice. `steps/1` lists repeats with the slices;
   `slices/1` leaves them out.
+
+  A repeat of a state change may retell its step with its own values
+  (since 0.7.92): the original's command and event lines, every field
+  written, no markers (they are the original's), each value of the
+  original's type. The story test checks it like any step
+  (`Datumo.Model.Story`).
+
+      repeats "Enroll student", as: "Bo enrolls" do
+        command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "bo"
+        event Slices.EnrollStudent.StudentEnrolled, course_id: "c1", student_id: "bo"
+      end
   """
+  defmacro repeats(original, opts, do: block), do: repeat(original, opts, block)
+
   defmacro repeats(original, opts) do
+    {block, opts} =
+      if Keyword.keyword?(opts), do: Keyword.pop(opts, :do), else: {nil, opts}
+
+    repeat(original, opts, block)
+  end
+
+  defp repeat(original, opts, block) do
     quote do
       unless @datumo_chapter,
         do: raise(ArgumentError, "repeats #{inspect(unquote(original))} outside a chapter")
@@ -809,7 +834,10 @@ defmodule Datumo.Model do
             "repeats #{inspect(unquote(original))} inside a slice: a repeat is a step of the chapter"
           )
 
-      @datumo_slices Datumo.Model.__repeat__(unquote(original), unquote(opts))
+      @datumo_slice Datumo.Model.__repeat__(unquote(original), unquote(opts))
+      unquote(block)
+      @datumo_slices @datumo_slice
+      @datumo_slice nil
     end
   end
 
@@ -864,12 +892,21 @@ defmodule Datumo.Model do
   end
 
   @doc """
-  The slice's command struct. `name:` is its board title (default: the
-  module's last segment); `fields:` its fields, in order
-  (`fields: [book_id: :string, due_on: :date]`), checked against the
-  command's schema.
+  The slice's command struct, with its example values (since 0.7.92,
+  `Datumo.Model.Line`):
+
+      command Slices.OpenCourse.OpenCourse,
+        course_id: generated("c1", :id), title: "Elixir 101", capacity: 2
+
+  The values are its fields, in order, typed by their values; checked
+  against the command's schema. A line without values (`command Mod`, or
+  the options of before: `fields:` its fields, `generated:`, `optional:`)
+  still compiles; `name:` there is still accepted and means nothing (the
+  board title is the module's last segment). On a line with values, `name`
+  is a field.
   """
-  defmacro command(module, opts \\ []), do: put(:command, element(module, opts))
+  defmacro command(module, opts \\ []),
+    do: put(:command, element(module, Datumo.Model.Line.markers(opts)))
 
   @doc "The slice's decider (`use Datumo.StateChange`)."
   defmacro decider(module), do: put(:decider, module)
@@ -930,6 +967,20 @@ defmodule Datumo.Model do
   too. A value nobody holds (an account never registered, or erased) is
   forgotten on the spot: the event stores the field's `forgotten:` value.
 
+  ## With its example values (since 0.7.92)
+
+  In a state change, the event line says its values, as the sticky note
+  on the board does (`Datumo.Model.Line`):
+
+      event Slices.OpenCourse.CourseOpened,
+        course_id: tag("c1"), title: "Elixir 101", capacity: 2
+
+  The values are its fields and types; `tag(v)` a tag, `personal(v, …)` a
+  personal field, `derived(v)` a value the decider computes (not the
+  command's carried over: `Datumo.Rules.Carry`). The options above
+  (`fields:`, `tags:`, `personal:`) are the line without values; a line has
+  one or the other.
+
   ## In a chapter: the contract before its producer
 
   Outside any slice, in a chapter, `event` says an event of the system whose
@@ -958,6 +1009,8 @@ defmodule Datumo.Model do
   frozen: it was never written.
   """
   defmacro event(module, opts \\ []) do
+    opts = Datumo.Model.Line.markers(opts)
+
     quote do
       cond do
         @datumo_slice ->
@@ -1745,6 +1798,7 @@ defmodule Datumo.Model do
 
     {adopted, adopted_problems} = Enum.map_reduce(adopted, [], &adoption/2)
     model = %{model | personal_adopted: adopted}
+    {model, repeat_line_problems} = repeat_lines(model)
 
     {model,
      vocabulary_problems ++
@@ -1757,8 +1811,89 @@ defmodule Datumo.Model do
        purpose_problems ++
        undeclared ++
        model_problems(model) ++
-       retirement_problems(model) ++ personal_problems(model) ++ repeat_problems(model)}
+       retirement_problems(model) ++
+       personal_problems(model) ++ repeat_problems(model) ++ repeat_line_problems}
   end
+
+  # A repeat's lines (`repeats "…", as: "…" do … end`): the original's
+  # command and events, with values only, every field.
+  defp repeat_lines(%__MODULE__{} = model) do
+    originals = for {_, s} <- all_slices(model), into: %{}, do: {s.name, s}
+
+    {chapters, problems} =
+      Enum.map_reduce(model.chapters, [], fn chapter, problems ->
+        {slices, found} =
+          Enum.map_reduce(chapter.slices, [], fn
+            %Slice{type: :repeat} = r, acc ->
+              {r, more} = repeat_line(r, Map.get(originals, r.repeats))
+              {r, acc ++ Enum.map(more, &"#{chapter.name} / #{r.name}: #{&1}")}
+
+            slice, acc ->
+              {slice, acc}
+          end)
+
+        {%{chapter | slices: slices}, problems ++ found}
+      end)
+
+    {%{model | chapters: chapters}, problems}
+  end
+
+  defp repeat_line(%Slice{} = r, original) do
+    extra =
+      for key <- [:decider, :read_model, :reads, :processor, :todo, :access, :scenarios_module],
+          Map.get(r, key) not in [nil, []],
+          do:
+            "`#{key}` in a repeat: a repeat's block holds its lines (command, events) " <>
+              "only; the rest is the original's"
+
+    {r, problems} = repeat_lines_of(r, original)
+    {r, extra ++ problems}
+  end
+
+  defp repeat_lines_of(%Slice{command: nil, produces: []} = r, _original), do: {r, []}
+
+  defp repeat_lines_of(%Slice{} = r, nil), do: {%{r | command: nil, produces: []}, []}
+
+  defp repeat_lines_of(%Slice{} = r, %Slice{} = original) do
+    cond do
+      original.type != :state_change ->
+        {%{r | command: nil, produces: []},
+         ["a repeat with lines repeats a state change (views and automations: not yet)"]}
+
+      true ->
+        {command, p1} =
+          case r.command do
+            nil ->
+              {nil, ["a repeat's lines say the command too"]}
+
+            {:element, module, opts} ->
+              repeat_element(module, opts, original.command, "the command")
+          end
+
+        by_module = Map.new(original.produces, &{&1.module, &1})
+
+        {produces, p2} =
+          Enum.map_reduce(List.wrap(r.produces), [], fn {:element, module, opts}, acc ->
+            {e, found} = repeat_element(module, opts, Map.get(by_module, module), "an event")
+            {e, acc ++ found}
+          end)
+
+        {%{r | command: command, produces: Enum.reject(produces, &is_nil/1)}, p1 ++ p2}
+    end
+  end
+
+  defp repeat_element(module, _opts, nil, what),
+    do: {nil, ["#{inspect(module)} isn't #{what} of the slice it repeats"]}
+
+  defp repeat_element(module, opts, %Element{module: module} = original, _what) do
+    {values, problems} = Datumo.Model.Line.read_repeat(module, opts, original.fields)
+
+    {%{original | story: values && %{values: values, sources: [], derived: [], typed: []}},
+     problems}
+  end
+
+  defp repeat_element(module, _opts, %Element{module: other}, what),
+    do: {nil, ["#{inspect(module)} isn't #{what} of the slice it repeats (#{inspect(other)})"]}
 
   defp with_events({chapter, slices}), do: {chapter, slices, []}
   defp with_events({_, _, _} = chapter), do: chapter
@@ -1933,6 +2068,7 @@ defmodule Datumo.Model do
 
   defp resolve(%Slice{} = slice) do
     {slice, p0} = resolve_status(slice)
+    {slice, stories, p_lines} = read_lines(slice)
 
     {command, p1} =
       resolve_element(slice.command, :struct, nil, [
@@ -1984,6 +2120,7 @@ defmodule Datumo.Model do
         reads_purposes: reads_purposes
     }
 
+    slice = attach_stories(slice, stories)
     {slice, p7} = resolve_scenarios(slice)
     {slice, p9} = resolve_refusals(slice)
     {slice, p10} = resolve_says(slice)
@@ -1991,10 +2128,63 @@ defmodule Datumo.Model do
 
     {slice,
      p0 ++
+       p_lines ++
        p1 ++
        p2 ++
        p3 ++
        p4 ++ p5 ++ p6 ++ shape_problems(slice) ++ p7 ++ p8 ++ p9 ++ p10 ++ screen_problems(slice)}
+  end
+
+  # A command's and its events' lines with values (`Datumo.Model.Line`):
+  # read into the options they stand for, their stories kept aside.
+  defp read_lines(%Slice{} = slice) do
+    {command, command_story, p1} = read_line(:command, slice.command)
+
+    {produces, {stories, p2}} =
+      slice.produces
+      |> List.wrap()
+      |> Enum.map_reduce({[], []}, fn element, {stories, problems} ->
+        {element, story, found} = read_line(:event, element)
+        {element, {stories ++ [story], problems ++ found}}
+      end)
+
+    {%{slice | command: command, produces: produces}, {command_story, stories}, p1 ++ p2}
+  end
+
+  defp read_line(kind, {:element, module, opts} = element) do
+    cond do
+      Datumo.Model.Line.values?(kind, opts) ->
+        {opts, story, problems} = Datumo.Model.Line.read(kind, module, opts)
+        {{:element, module, opts}, story, problems}
+
+      Datumo.Model.Line.both?(kind, opts) ->
+        {element, nil,
+         [
+           "#{inspect(module)}: a line has values or `fields:`, never both: the values " <>
+             "are the shape now; remove `fields:` (and say tags, generated and optional " <>
+             "fields with markers)"
+         ]}
+
+      true ->
+        {element, nil, []}
+    end
+  end
+
+  defp read_line(_kind, element), do: {element, nil, []}
+
+  defp attach_stories(%Slice{} = slice, {command_story, stories}) do
+    command =
+      case slice.command do
+        %Element{} = c -> %{c | story: command_story}
+        other -> other
+      end
+
+    produces =
+      if length(stories) == length(slice.produces),
+        do: Enum.zip_with(slice.produces, stories, &%{&1 | story: &2}),
+        else: slice.produces
+
+    %{slice | command: command, produces: produces}
   end
 
   defp screen_problems(%Slice{screen: nil}), do: []

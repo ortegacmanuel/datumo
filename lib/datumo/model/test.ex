@@ -7,6 +7,9 @@ defmodule Datumo.Model.Test do
         use Datumo.Model.Test, model: Library.Model
       end
 
+  The story comes first (`Datumo.Model.Story`, since 0.7.92): one test per
+  step written with its values.
+
   Each scenario runs through `Datumo.Scenario`: the `given` is the store, the
   slice's decider (or read model) reads it with its production queries, and
   the result must match `expect`. When it doesn't, the failure says which
@@ -33,6 +36,20 @@ defmodule Datumo.Model.Test do
       # `slice:`) would never run: it fails here instead.
       test "every scenarios module is a slice's" do
         assert Datumo.Model.Test.orphan_scenarios(@datumo_model_module) == []
+      end
+
+      # The story (since 0.7.92): each told step of a state change decides
+      # its command line, given the event lines above it.
+      describe "story" do
+        for step <- Datumo.Model.Story.checked(Keyword.fetch!(opts, :model).__datumo_model__()) do
+          @datumo_step step.title
+          test Datumo.Model.Test.test_name("story", step.title) do
+            case Datumo.Model.Story.check(@datumo_model_module, @datumo_step) do
+              {:ok, _} -> :ok
+              {:error, message} -> raise ExUnit.AssertionError, message: message
+            end
+          end
+        end
       end
 
       for {_chapter, slice} <-

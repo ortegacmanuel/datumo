@@ -5,6 +5,7 @@ locals_without_parens = [
   state_view: 2,
   automation: 2,
   repeats: 2,
+  repeats: 3,
   command: 1,
   command: 2,
   decider: 1,

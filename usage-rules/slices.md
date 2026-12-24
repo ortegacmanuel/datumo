@@ -73,6 +73,16 @@ queries the state implies, or `nil`.
 Files: the command (`<command>.ex`), its events (`<event>.ex`), `decider.ex`,
 `scenarios.ex`.
 
+In `model.ex` the step writes its lines with example values (since 0.7.92):
+the values are the fields and their types, markers say the rest
+(`generated(v, :id | :now | actor: :f)`, `optional(v)`, `tag(v)`,
+`personal(v, …)`, `derived(v)`, `typed(v, type)`). Write one continuous
+story: a step's given is every event line above it, and `mix test` checks
+that the decider turns the command line into exactly the event lines. An
+event field named like a command field carries its value unless `derived`.
+Retell a step later with `repeats "…", as: "…" do command …; event … end`
+(values only, every field).
+
 The decider (`use Datumo.StateChange`):
 
 - `query(command)`: the events this decision reads.
