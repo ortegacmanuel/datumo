@@ -134,6 +134,57 @@ defmodule Datumo.FreezeTest do
              Freeze.report(@model)
   end
 
+  describe "field types (since 0.7.91)" do
+    @typed Datumo.FreezeTest.TypedModel.__datumo_model__()
+
+    test "a contract carries the types the model declares, and freezing records them" do
+      contracts = Freeze.contracts(@typed)
+
+      assert contracts["PlotRegistered"].types == %{
+               "address" => "map",
+               "plot_id" => "string",
+               "registered_at" => "utc_datetime"
+             }
+
+      {lock, ["PlotRegistered"]} = Freeze.freeze(%{}, contracts, ~D[2026-12-24])
+      assert lock["PlotRegistered"].types == contracts["PlotRegistered"].types
+      refute Map.has_key?(lock(), "types")
+      refute Map.has_key?(lock()["PlotRegistered"], :types)
+    end
+
+    test "a changed type breaks a frozen event, wider or not" do
+      {lock, _} = Freeze.freeze(%{}, Freeze.contracts(@typed), ~D[2026-12-24])
+      lock = put_in(lock["PlotRegistered"].types["registered_at"], "naive_datetime")
+
+      assert [{"PlotRegistered", message}] = Freeze.breaches(Freeze.contracts(@typed), lock)
+      assert message =~ "field :registered_at was naive_datetime, now utc_datetime"
+      assert message =~ ~s|retired "PlotRegistered", because: :fields|
+    end
+
+    test "a lock without types stays valid; the next freeze records them, once" do
+      typed = Freeze.contracts(@typed)
+      {lock, _} = Freeze.freeze(%{}, typed, ~D[2026-12-09])
+      untyped = Map.new(lock, fn {type, entry} -> {type, Map.delete(entry, :types)} end)
+
+      assert Freeze.breaches(typed, untyped) == []
+      assert Freeze.untyped(untyped, typed) == ["PlotRegistered"]
+
+      {recorded, []} = Freeze.freeze(untyped, typed, ~D[2026-12-24])
+      assert recorded["PlotRegistered"].frozen == "2026-12-09"
+      assert recorded["PlotRegistered"].types["plot_id"] == "string"
+      assert Freeze.untyped(recorded, typed) == []
+    end
+
+    test "the lock file writes and reads the types" do
+      file = Path.join(System.tmp_dir!(), "lock-#{System.unique_integer([:positive])}.json")
+      {lock, _} = Freeze.freeze(%{}, Freeze.contracts(@typed), ~D[2026-12-24])
+      Freeze.write(file, lock)
+      assert Freeze.read(file) == lock
+      assert File.read!(file) =~ ~s|"types": {|
+      File.rm!(file)
+    end
+  end
+
   describe "the :frozen_events rule" do
     setup do
       root = Path.join(System.tmp_dir!(), "datumo_freeze_#{System.unique_integer([:positive])}")

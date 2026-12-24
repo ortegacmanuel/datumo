@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Datumo.Freeze do
   * With no option it **adds** to the lock every event of the model that
     isn't in it yet, frozen today, and prints what it added. It never changes
     or removes an entry: if a frozen event changed, it refuses and says how.
+    The one thing it adds to an entry is its field types, once, when the
+    model declares them and the entry has none (since 0.7.91).
     Run it when the code is deployed (a deploy step does it); the first run
     freezes everything as it is.
   * `--check` changes nothing: it fails (exit status 1) when the model
@@ -66,17 +68,27 @@ defmodule Mix.Tasks.Datumo.Freeze do
 
     case Datumo.Freeze.breaches(contracts, lock) do
       [] ->
+        typed = Datumo.Freeze.untyped(lock, contracts)
         {lock, added} = Datumo.Freeze.freeze(lock, contracts, Date.utc_today())
 
-        if added == [] do
+        if added == [] and typed == [] do
           Mix.shell().info("#{map_size(lock)} frozen event(s); nothing new to freeze")
         else
           Datumo.Freeze.write(file, lock)
 
-          Mix.shell().info(
-            "froze #{length(added)} event(s) in #{file} (#{map_size(lock)} in all):\n" <>
-              Enum.map_join(added, "\n", &("  " <> &1))
-          )
+          if added != [],
+            do:
+              Mix.shell().info(
+                "froze #{length(added)} event(s) in #{file} (#{map_size(lock)} in all):\n" <>
+                  Enum.map_join(added, "\n", &("  " <> &1))
+              )
+
+          if typed != [],
+            do:
+              Mix.shell().info(
+                "recorded the field types of #{length(typed)} frozen event(s):\n" <>
+                  Enum.map_join(typed, "\n", &("  " <> &1))
+              )
         end
 
       breaches ->

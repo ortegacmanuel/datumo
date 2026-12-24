@@ -35,6 +35,16 @@ Write `given` and `expect` literally: the model reads them, when it compiles,
 to check that a given event is produced by some slice and an expected event by
 this one. A `given` built by a function runs, but can't be checked.
 
+Example values are what the store and the screens would hold:
+
+- each value casts exactly to its field's declared type and comes back from
+  JSON as itself: `capacity: 2`, not `"2"`; `~U[2026-03-05 09:00:00Z]`, not a
+  string and without microseconds; a map's keys as strings. The
+  `:example_types` rule says which ones don't;
+- an e-mail address uses a domain kept for examples (`ana@example.com`,
+  `bo@lastrojas.test`), never one someone may own. The `:example_emails` rule
+  says which ones don't. The same goes for names, phones and ids: make them up.
+
 A generated scenario is a draft (`draft: true`): the happy path guessed from
 the fields. `mix datumo.done` and `mix datumo.check` fail while a draft is
 left. Make it true, then take `draft: true` out. `mix datumo.gen.scenario

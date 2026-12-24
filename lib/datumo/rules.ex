@@ -36,12 +36,18 @@ defmodule Datumo.Rules do
   | `:actors` | `Datumo.Rules.Actors` — every slice's `access` is a declared actor, and every actor some slice's, once the model declares actors |
   | `:loop` | `Datumo.Rules.Loop` — every state change a person calls has a view they may read showing its result (a warning) |
   | `:screens` | `Datumo.Rules.Screens` — the steps on one screen are for one actor and one subject (a warning) |
+  | `:example_types` | `Datumo.Rules.ExampleTypes` — a scenario's example values cast exactly to their declared types, and survive JSON (a warning) |
+  | `:example_emails` | `Datumo.Rules.ExampleEmails` — a scenario's e-mail addresses use a domain kept for examples (a warning) |
 
   ## Warnings
 
   A rule whose `severity/0` is `:warning` prints its breaches and fails
   nothing: not the rules test, not `mix datumo.verify`. A new rule starts
   this way while apps catch up, and becomes an error in a later release.
+
+  An app that complies makes a warning rule an error for itself, so it
+  stays complying: `strict: [:example_types, :example_emails]` (since
+  0.7.91).
 
   ## Options
 
@@ -57,6 +63,7 @@ defmodule Datumo.Rules do
       files for `:no_persistence`. **An entry that complies breaks the rule**, so the
       list only shrinks: take it out when it's fixed.
     * `:off` — rules this app doesn't hold.
+    * `:strict` — warning rules this app holds as errors.
     * `:queue_function` — what a TODO queue's `Context` exposes. Default
       `:pending`.
     * `:freeze_lock` — the events lock, for `:frozen_events` and
@@ -87,7 +94,9 @@ defmodule Datumo.Rules do
     Datumo.Rules.RefusalMessages,
     Datumo.Rules.Actors,
     Datumo.Rules.Loop,
-    Datumo.Rules.Screens
+    Datumo.Rules.Screens,
+    Datumo.Rules.ExampleTypes,
+    Datumo.Rules.ExampleEmails
   ]
 
   # A rule no app can set aside: a deployed event never changes.
@@ -113,6 +122,7 @@ defmodule Datumo.Rules do
     shared: ~w(Application TaskSupervisor),
     pending: [],
     off: [],
+    strict: [],
     queue_function: :pending,
     queue_alias: :Queue,
     model: nil,
@@ -139,7 +149,9 @@ defmodule Datumo.Rules do
 
     names = Enum.map(@rules, & &1.name())
 
-    for name <- Keyword.get(opts, :off, []) ++ Keyword.keys(Keyword.get(opts, :pending, [])),
+    for name <-
+          Keyword.get(opts, :off, []) ++
+            Keyword.keys(Keyword.get(opts, :pending, [])) ++ Keyword.get(opts, :strict, []),
         name not in names,
         do: raise(ArgumentError, "unknown Datumo rule #{inspect(name)}; rules: #{inspect(names)}")
 
@@ -156,8 +168,17 @@ defmodule Datumo.Rules do
     %{config | namespace: config.namespace || app |> to_string() |> Macro.camelize()}
   end
 
-  @doc "A rule's severity: its `severity/0`, `:error` when it has none."
-  def severity(rule) do
+  @doc """
+  A rule's severity: its `severity/0`, `:error` when it has none, or when the
+  app's `strict:` names it.
+  """
+  def severity(rule, config \\ nil)
+
+  def severity(rule, %__MODULE__{strict: strict}) do
+    if rule.name() in strict, do: :error, else: severity(rule)
+  end
+
+  def severity(rule, nil) do
     Code.ensure_loaded!(rule)
     if function_exported?(rule, :severity, 0), do: rule.severity(), else: :error
   end

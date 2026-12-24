@@ -50,3 +50,20 @@ defmodule Datumo.FreezeTest.Model do
   produced_elsewhere "PlotSold"
   retired("PlotSurveyed", because: :fields)
 end
+
+# The same event with the field types the model declares (since 0.7.91).
+defmodule Datumo.FreezeTest.TypedModel do
+  use Datumo.Model, name: "Typed plots"
+
+  alias Datumo.FreezeTest, as: T
+
+  chapter "Plots" do
+    state_change "Register plot" do
+      command T.RegisterPlot
+      decider T.Decider
+
+      event T.PlotRegistered,
+        fields: [plot_id: :string, address: :map, registered_at: :utc_datetime]
+    end
+  end
+end

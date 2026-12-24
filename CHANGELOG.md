@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.91 (2026-12-24)
+
+  * A scenario's example values are what the store and the screens would
+    hold. Two new rules, warnings for now: `:example_types`
+    (`Datumo.Rules.ExampleTypes`): every value a scenario writes in a
+    command or an event casts exactly to the field's declared type (the
+    model's `fields:`, or a command's schema) and, unless the server fills
+    it, comes back from JSON as itself; `:example_emails`
+    (`Datumo.Rules.ExampleEmails`): every e-mail address a scenario writes
+    uses a domain kept for examples (`example.com`, `.test`, …), and the
+    message names only the domain. A pack's slices aren't checked: their
+    scenarios are the pack's.
+  * `strict:` in `config :my_app, Datumo.Rules` makes warning rules errors
+    for an app that complies, so it keeps complying:
+    `strict: [:example_types, :example_emails]`.
+  * The events lock records each event's field types, where the model
+    declares them, and a frozen field never changes type, not even to a
+    wider one. A lock without types stays valid: the next
+    `mix datumo.freeze` records them (nothing else in an entry changes),
+    and a type declared for the first time is recorded, not refused.
+  * A scenario's `__datumo_scenario__/1` gives its `expect` as a value
+    (`expected`) when it is one, and `__datumo_scenarios__/0` the e-mail
+    addresses it writes.
+
 ## 0.7.90 (2026-12-23)
 
   * A slice's `access` is who the slice is for (on the board, its lane);

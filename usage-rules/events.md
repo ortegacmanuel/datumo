@@ -90,11 +90,12 @@ the restriction.
 
 ## Deployed events never change
 
-Once deployed, an event is frozen: its type, fields, tags and meaning stay as
-they are, because the store keeps every one ever written. The events lock
-(`priv/datumo/events.lock.json`) lists the frozen events; `mix datumo.freeze`
-adds the newly deployed ones, and `mix datumo.freeze --check` fails when the
-model changed one.
+Once deployed, an event is frozen: its type, fields, tags, field types and
+meaning stay as they are, because the store keeps every one ever written. The
+events lock (`priv/datumo/events.lock.json`) lists the frozen events;
+`mix datumo.freeze` adds the newly deployed ones, and `mix datumo.freeze
+--check` fails when the model changed one. A field's type (from the model's
+`fields:`) never changes, not even to a wider one.
 
 When the business needs a different fact:
 

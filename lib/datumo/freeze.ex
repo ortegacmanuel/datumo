@@ -11,10 +11,14 @@ defmodule Datumo.Freeze do
     * its **tags**, each with its **path** (`region: [:address, "regionId"]`),
       every path any of its structs uses.
 
+  and, where the model declares them (`event CourseOpened, fields:
+  [capacity: :integer]`), its **field types** (since 0.7.91): a deployed
+  field never changes type, not even to a wider one. A lock written before
+  0.7.91 has none; the next `mix datumo.freeze` records them, and a type the
+  model declares for the first time is recorded, not refused.
+
   The module's name, folder, docs and functions aren't part of it: renaming
-  or moving an event module changes nothing in the store. What a field holds
-  isn't either (a struct has no types to compare): the moduledoc of a deployed
-  event says it.
+  or moving an event module changes nothing in the store.
 
   A retired event whose struct is kept (`retired Module, because: …`, or one
   a retired slice `produces`) is checked like any other: its struct can't
@@ -34,7 +38,8 @@ defmodule Datumo.Freeze do
           "PlotRegistered": {
             "fields": ["address", "owner_id", "plot_id", "registered_at"],
             "frozen": "2026-12-09",
-            "tags": {"owner": ["owner_id"], "plot": ["plot_id"], "region": ["address[\\"regionId\\"]"]}
+            "tags": {"owner": ["owner_id"], "plot": ["plot_id"], "region": ["address[\\"regionId\\"]"]},
+            "types": {"address": "map", "owner_id": "string", "plot_id": "string", "registered_at": "utc_datetime"}
           }
         }
       }
@@ -53,7 +58,11 @@ defmodule Datumo.Freeze do
 
   @default_lock "priv/datumo/events.lock.json"
 
-  @type contract :: %{fields: [String.t()] | nil, tags: %{String.t() => [String.t()]} | nil}
+  @type contract :: %{
+          optional(:types) => %{String.t() => String.t()} | nil,
+          fields: [String.t()] | nil,
+          tags: %{String.t() => [String.t()]} | nil
+        }
   @type entry :: %{
           fields: [String.t()] | nil,
           tags: %{String.t() => [String.t()]} | nil,
@@ -88,14 +97,19 @@ defmodule Datumo.Freeze do
       for %{module: nil, fields: [_ | _] = fields} = r <- model.retired,
           do:
             {r.type,
-             %{
-               fields: fields |> Enum.map(&to_string(elem(&1, 0))) |> Enum.sort(),
-               tags: Enum.group_by(r.paths, &to_string(elem(&1, 0)), &path(elem(&1, 1)))
-             }}
+             with_types(
+               %{
+                 fields: fields |> Enum.map(&to_string(elem(&1, 0))) |> Enum.sort(),
+                 tags: Enum.group_by(r.paths, &to_string(elem(&1, 0)), &path(elem(&1, 1)))
+               },
+               types(fields)
+             )}
+
+    declared_types = declared_types(model)
 
     shaped =
       modules
-      |> Enum.map(&contract_of/1)
+      |> Enum.map(&contract_of(&1, Map.get(declared_types, &1)))
       |> Kernel.++(declared)
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Map.new(fn {type, contracts} -> {type, union(contracts)} end)
@@ -124,7 +138,25 @@ defmodule Datumo.Freeze do
     Map.merge(named, shaped)
   end
 
-  defp contract_of(module) do
+  # `%{module => [{field, type}]}`: the `fields:` the model declares for the
+  # events its slices produce.
+  defp declared_types(model) do
+    for {_, %Slice{} = s} <- Model.all_slices(model),
+        %{module: m, fields: [_ | _] = fields} <- s.produces,
+        is_atom(m) and m != nil,
+        into: %{},
+        do: {m, fields}
+  end
+
+  defp with_types(contract, nil), do: contract
+  defp with_types(contract, types), do: Map.put(contract, :types, types)
+
+  defp types(nil), do: nil
+
+  defp types(fields),
+    do: Map.new(fields, fn {f, t} -> {to_string(f), Model.field_type_name(t)} end)
+
+  defp contract_of(module, declared) do
     impl = Module.concat(Datumo.Event, module)
     spec = impl.spec()
 
@@ -139,18 +171,28 @@ defmodule Datumo.Freeze do
       |> Map.get(:paths, [])
       |> Enum.group_by(&to_string(elem(&1, 0)), &path(elem(&1, 1)))
 
-    {spec.type, %{fields: fields, tags: tags}}
+    {spec.type, with_types(%{fields: fields, tags: tags}, types(declared))}
   end
 
   defp union(contracts) do
-    %{
-      fields: contracts |> Enum.flat_map(& &1.fields) |> Enum.uniq() |> Enum.sort(),
-      tags:
-        contracts
-        |> Enum.map(& &1.tags)
-        |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _name, a, b -> a ++ b end))
-        |> Map.new(fn {name, paths} -> {name, paths |> Enum.uniq() |> Enum.sort()} end)
-    }
+    types =
+      contracts
+      |> Enum.map(&Map.get(&1, :types))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.reverse()
+      |> Enum.reduce(nil, fn t, acc -> Map.merge(t, acc || %{}) end)
+
+    with_types(
+      %{
+        fields: contracts |> Enum.flat_map(& &1.fields) |> Enum.uniq() |> Enum.sort(),
+        tags:
+          contracts
+          |> Enum.map(& &1.tags)
+          |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _name, a, b -> a ++ b end))
+          |> Map.new(fn {name, paths} -> {name, paths |> Enum.uniq() |> Enum.sort()} end)
+      },
+      types
+    )
   end
 
   @doc """
@@ -234,7 +276,18 @@ defmodule Datumo.Freeze do
       if(adopted, do: [], else: Enum.map(gained, &{:personal, &1, :added})) ++
         Enum.map(was -- now, &{:personal, &1, :removed})
 
-    fields ++ tags ++ personal
+    fields ++ tags ++ personal ++ type_changes(Map.get(frozen, :types), Map.get(current, :types))
+  end
+
+  # A field's type, where both the lock and the model say it.
+  defp type_changes(nil, _now), do: []
+  defp type_changes(_was, nil), do: []
+
+  defp type_changes(was, now) do
+    for {field, type} <- Enum.sort(was),
+        new = Map.get(now, field),
+        new != nil and new != type,
+        do: {:type, field, type, new}
   end
 
   defp tag_on?({:tag, _name, {:removed, paths}}, fields),
@@ -297,6 +350,9 @@ defmodule Datumo.Freeze do
   defp describe({:field, name, :removed}), do: "field :#{name} removed"
   defp describe({:field, name, :added}), do: "field :#{name} added"
 
+  defp describe({:type, name, was, now}),
+    do: "field :#{name} was #{was}, now #{now} (a deployed field keeps its type)"
+
   defp describe({:personal, name, :added}),
     do: "field :#{name} now personal (its old records hold it in the clear)"
 
@@ -340,12 +396,42 @@ defmodule Datumo.Freeze do
 
         {type,
          contract
-         |> Map.take([:fields, :tags, :personal])
-         |> Map.reject(fn {k, v} -> k == :personal and v == [] end)
+         |> Map.take([:fields, :tags, :personal, :types])
+         |> Map.reject(fn {k, v} ->
+           (k == :personal and v == []) or (k == :types and v == nil)
+         end)
          |> Map.put(:frozen, Date.to_iso8601(date))}
       end)
 
-    {Map.merge(lock, added), new}
+    {lock |> Map.merge(added) |> record_types(contracts), new}
+  end
+
+  # An entry frozen before 0.7.91 (or before the model declared its fields)
+  # takes the types the model declares now: recorded, not refused. Types it
+  # has are never changed.
+  defp record_types(lock, contracts) do
+    Map.new(lock, fn {type, entry} ->
+      case {Map.get(entry, :types), contracts[type]} do
+        {nil, %{types: %{} = types}} when entry.fields != nil ->
+          {type, Map.put(entry, :types, types)}
+
+        _ ->
+          {type, entry}
+      end
+    end)
+  end
+
+  @doc """
+  The types `freeze/3` would give field types they don't have in `lock` yet:
+  entries frozen before the model declared them.
+  """
+  @spec untyped(lock(), %{String.t() => contract()}) :: [String.t()]
+  def untyped(lock, contracts) do
+    for {type, entry} <- Enum.sort(lock),
+        entry.fields != nil,
+        Map.get(entry, :types) == nil,
+        match?(%{types: %{}}, contracts[type]),
+        do: type
   end
 
   ## The retired events
@@ -380,7 +466,8 @@ defmodule Datumo.Freeze do
          tags: entry["tags"],
          frozen: entry["frozen"] || raise(ArgumentError, "#{type}: no `frozen` date")
        }
-       |> then(&if(entry["personal"], do: Map.put(&1, :personal, entry["personal"]), else: &1))}
+       |> then(&if(entry["personal"], do: Map.put(&1, :personal, entry["personal"]), else: &1))
+       |> then(&if(entry["types"], do: Map.put(&1, :types, entry["types"]), else: &1))}
     end)
   end
 
@@ -402,12 +489,18 @@ defmodule Datumo.Freeze do
             _ -> []
           end
 
+        types =
+          case Map.get(entry, :types) do
+            %{} = types -> [{"types", Jason.OrderedObject.new(Enum.sort(types))}]
+            _ -> []
+          end
+
         {type,
          Jason.OrderedObject.new(
            [
              {"fields", entry.fields},
              {"frozen", entry.frozen}
-           ] ++ personal ++ [{"tags", tags}]
+           ] ++ personal ++ [{"tags", tags}] ++ types
          )}
       end
 

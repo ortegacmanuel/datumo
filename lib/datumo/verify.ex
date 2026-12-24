@@ -69,7 +69,7 @@ defmodule Datumo.Verify do
           ran =
             for rule <- Datumo.Rules.enabled(config),
                 do:
-                  {Datumo.Rules.severity(rule),
+                  {Datumo.Rules.severity(rule, config),
                    {rule.name(), rule.description(),
                     safely(fn -> Datumo.Rules.run(rule, config) end)}}
 

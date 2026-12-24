@@ -99,8 +99,8 @@ decides again.
 
 ## Deployed events never change
 
-An event that reached production is a fact on disk forever. Its type, fields
-and tags are frozen: `mix datumo.freeze` records them at each deploy, and
+An event that reached production is a fact on disk forever. Its type, fields,
+field types and tags are frozen: `mix datumo.freeze` records them at each deploy, and
 `mix datumo.freeze --check` fails a build that changes one. A new fact is a
 new event type; the old one is retired in the model when nothing produces it.
 No upcasters, no rewriting the store.

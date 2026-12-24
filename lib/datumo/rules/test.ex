@@ -23,7 +23,7 @@ defmodule Datumo.Rules.Test do
         test "#{rule.name()}: #{rule.description()}" do
           offences = Datumo.Rules.run(@datumo_rule, @datumo_rules)
 
-          case Datumo.Rules.severity(@datumo_rule) do
+          case Datumo.Rules.severity(@datumo_rule, @datumo_rules) do
             :warning ->
               for offence <- offences,
                   do:

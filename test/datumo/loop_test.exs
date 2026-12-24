@@ -107,7 +107,9 @@ defmodule Datumo.LoopTest do
           :refusal_messages,
           :actors,
           :reference_model,
-          :screens
+          :screens,
+          :example_types,
+          :example_emails
         ]
       )
 
@@ -117,5 +119,9 @@ defmodule Datumo.LoopTest do
     refute Enum.any?(report.rules, fn {name, _, _} -> name == :loop end)
     assert Datumo.Verify.summary(report).warnings == 1
     assert %{"warnings" => [%{"rule" => "loop"}]} = Datumo.Verify.to_map(report)
+
+    strict = Datumo.Verify.run(Model.__datumo_model__(), rules: %{config | strict: [:loop]})
+    assert strict.warnings == []
+    assert {:loop, _, [_]} = List.keyfind(strict.rules, :loop, 0)
   end
 end

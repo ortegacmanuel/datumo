@@ -114,7 +114,8 @@ defmodule Datumo.Model.Scenarios do
       error: error_reason(action, parts.expect),
       says: parts[:says],
       line: __CALLER__.line,
-      draft: Keyword.get(opts, :draft, false)
+      draft: Keyword.get(opts, :draft, false),
+      emails: emails(block)
     }
 
     if meta.says && meta.error == nil,
@@ -133,11 +134,53 @@ defmodule Datumo.Model.Scenarios do
           action: unquote(action),
           input: unquote(input),
           expect: unquote(expect),
+          expected: unquote(expected(pattern, __CALLER__)),
           matches?: fn value -> match?(unquote(pattern), value) end
         }
       end
     end
   end
+
+  # The pattern as a value, when it is one (no variable, pin or `_`, and it
+  # builds: `%Date{}` matches any date but isn't one): what a value check
+  # reads (`Datumo.Rules.ExampleTypes`). `:pattern` otherwise.
+  defp expected(pattern, caller) do
+    {_, literal?} =
+      Macro.prewalk(pattern, true, fn
+        {:^, _, _} = node, _ -> {node, false}
+        {name, _, context} = node, _ when is_atom(name) and is_atom(context) -> {node, false}
+        node, acc -> {node, acc}
+      end)
+
+    if literal? do
+      try do
+        {value, _} = Code.eval_quoted(pattern, [], caller)
+        Macro.escape(value)
+      rescue
+        _ -> :pattern
+      end
+    else
+      :pattern
+    end
+  end
+
+  # The e-mail-shaped strings the scenario writes, anywhere in it: what
+  # `Datumo.Rules.ExampleEmails` reads.
+  defp emails(block) do
+    {_, found} =
+      Macro.prewalk(block, [], fn
+        text, acc when is_binary(text) ->
+          {text, if(email?(text), do: [text | acc], else: acc)}
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    found |> Enum.reverse() |> Enum.uniq()
+  end
+
+  @doc false
+  def email?(text), do: Regex.match?(~r/^[^@\s]+@[^@\s]+\.[^@\s]+$/, text)
 
   # given / decide | read / expect, in any order, each once.
   defp parts(block, name, caller) do
