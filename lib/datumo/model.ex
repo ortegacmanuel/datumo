@@ -338,6 +338,11 @@ defmodule Datumo.Model do
     A **repeat** (since 0.7.75, `Datumo.Model.repeats/2`) is a step that shows
     another slice again: `type` `:repeat`, its title in `name` and the
     original slice's title in `repeats`, and its own `screen`; nothing else.
+
+    `story` (since 0.7.94) is what the step itself says on the timeline: a
+    view's `%{reads: [type]}`, the events this step reads (`reads` is the
+    union over the view's steps), and an automation's `%{todo_row: row}`,
+    the to-do row it works.
     """
     defstruct name: nil,
               repeats: nil,
@@ -360,7 +365,8 @@ defmodule Datumo.Model do
               since: nil,
               sunset: nil,
               refusals: [],
-              derived: []
+              derived: [],
+              story: nil
 
     @type t :: %__MODULE__{}
   end
@@ -431,6 +437,7 @@ defmodule Datumo.Model do
     reads: 1,
     processor: 2,
     todo: 1,
+    todo: 2,
     scenarios: 1,
     access: 1,
     screen: 1,
@@ -706,6 +713,7 @@ defmodule Datumo.Model do
           reads: 1,
           processor: 2,
           todo: 1,
+          todo: 2,
           scenarios: 1,
           access: 1,
           screen: 1,
@@ -801,6 +809,16 @@ defmodule Datumo.Model do
   tool, no access, no scenarios, no `reads`. A step that needs any of those
   of its own is a different slice. `steps/1` lists repeats with the slices;
   `slices/1` leaves them out.
+
+  A repeat of a view (since 0.7.94) shows the view again later: its
+  `reads`, the events new since the view's previous step, and its read
+  model line with its rows (and `args:`), values only unless it's the
+  view's first line that shows a row:
+
+      repeats "Seats to fill", as: "Nothing left to fill" do
+        reads Slices.PromoteFromWaitlist.StudentPromoted
+        read_model Slices.SeatsToFill.ReadModel, rows: []
+      end
 
   A repeat of a state change may retell its step with its own values
   (since 0.7.92): the original's command and event lines, every field
@@ -1071,10 +1089,40 @@ defmodule Datumo.Model do
   be a slice of the model). The state changes the scenarios name are the
   view's next steps (`Datumo.Model.next_steps/2`): a screen offers each one
   only on the rows that lead to it. The decider still has the last word.
-  """
-  defmacro read_model(module, opts \\ []), do: put(:read_model, element(module, opts))
 
-  @doc "The events the read model reads: a module or a list."
+  ## With its rows (since 0.7.94)
+
+  The line shows what the view shows at this step of the story, and the
+  rows are the shape (`Datumo.Model.Line.read_view/2`):
+
+      reads [Slices.OpenCourse.CourseOpened, Slices.EnrollStudent.StudentEnrolled]
+
+      read_model Slices.CourseCatalogue.ReadModel,
+        rows: [[course_id: "c1", title: "Elixir 101", capacity: 2,
+                seated: derived(2), next_step: step("Join waitlist")]]
+
+  `rows:` is a list (`returns: :list`), `row:` one record (`returns: :one`;
+  `row: nil` for none), `args:` the args' values. The fields and their
+  types come from the first line of the view that shows a row, owning or
+  repeat, and so do the markers: `derived(v)` (the view computes it;
+  `derived(v, from: ["Event.field"])` says from what), `from(v,
+  "Event.field")` (an event's field by another name), `step("…")` (the
+  row's next step). A field without one has the value of the same field of
+  an event above (`Datumo.Rules.Carry`). `fields:`, `returns:` and
+  `next_step:` are the line without rows; a line has one or the other.
+  """
+  defmacro read_model(module, opts \\ []),
+    do: put(:read_model, element(module, Datumo.Model.Line.markers(opts)))
+
+  @doc """
+  The events this step of the view reads: a module or a list.
+
+  Since 0.7.94 each step says its own: the view's owning step the events
+  it reads up to there, each repeat (`repeats/2`) the ones new since the
+  view's previous step. The view's `reads`, which the runtime wakes on, is
+  their union (`Datumo.Rules.LeftOnly`, `ReadsOnce`, `ViewReads` check
+  them). A view written the way of before says them all on its line.
+  """
   defmacro reads(modules), do: put(:reads, modules)
 
   @doc "The automation's processor. `name:` is its board title."
@@ -1085,6 +1133,22 @@ defmodule Datumo.Model do
   the system starts it with no to-do list (it runs when the app boots).
   """
   defmacro todo(name), do: put(:todo, name)
+
+  @doc """
+  The to-do view and the row this automation's step works (since 0.7.94):
+  `todo "Seats to fill", row: [course_id: "c1", student_id: "dee"]`. The
+  story checks that the view shows the row just before the step, that the
+  processor's `work/1` turns it into the command line, and that the decider
+  turns that into the event lines.
+  """
+  defmacro todo(name, opts) do
+    opts = Datumo.Model.Line.markers(opts)
+
+    quote do
+      unquote(put(:todo, name))
+      unquote(put(:story, quote(do: %{todo_row: unquote(Keyword.get(opts, :row))})))
+    end
+  end
 
   @doc """
   The slice's scenarios. Without this line they're the scenarios module by
@@ -1799,6 +1863,8 @@ defmodule Datumo.Model do
     {adopted, adopted_problems} = Enum.map_reduce(adopted, [], &adoption/2)
     model = %{model | personal_adopted: adopted}
     {model, repeat_line_problems} = repeat_lines(model)
+    {model, view_line_problems} = view_lines(model)
+    repeat_line_problems = repeat_line_problems ++ view_line_problems
 
     {model,
      vocabulary_problems ++
@@ -1839,15 +1905,65 @@ defmodule Datumo.Model do
   end
 
   defp repeat_line(%Slice{} = r, original) do
+    lines =
+      case original do
+        %Slice{type: :state_view} -> [:read_model, :reads]
+        _ -> []
+      end
+
     extra =
       for key <- [:decider, :read_model, :reads, :processor, :todo, :access, :scenarios_module],
+          key not in lines,
           Map.get(r, key) not in [nil, []],
           do:
-            "`#{key}` in a repeat: a repeat's block holds its lines (command, events) " <>
-              "only; the rest is the original's"
+            "`#{key}` in a repeat: a repeat's block holds its lines (command and events; " <>
+              "a view's reads and read model) only; the rest is the original's"
 
     {r, problems} = repeat_lines_of(r, original)
     {r, extra ++ problems}
+  end
+
+  defp repeat_lines_of(%Slice{} = r, %Slice{type: :state_view} = original) do
+    {reads, p1} = r.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
+
+    {read_model, p2} =
+      case r.read_model do
+        nil ->
+          {nil, []}
+
+        {:element, module, opts} ->
+          cond do
+            original.read_model == nil or module != original.read_model.module ->
+              {nil,
+               [
+                 "#{inspect(module)} isn't the read model of the view it repeats" <>
+                   if(original.read_model,
+                     do: " (#{inspect(original.read_model.module)})",
+                     else: ""
+                   )
+               ]}
+
+            not Datumo.Model.Line.view_values?(opts) ->
+              {nil,
+               [
+                 "#{inspect(module)}: a repeat's read model line shows its rows " <>
+                   "(rows: […] or row: […]), and args: when the view takes them"
+               ]}
+
+            (extra = Keyword.keys(opts) -- [:args, :rows, :row]) != [] ->
+              {nil,
+               [
+                 "#{inspect(module)}: a repeat's read model line has args:, rows: or row:, " <>
+                   "not #{inspect(extra)}: the rest is the original's"
+               ]}
+
+            true ->
+              {_opts, story, problems} = Datumo.Model.Line.read_view(module, opts)
+              {%{original.read_model | story: story}, problems}
+          end
+      end
+
+    {%{r | reads: [], read_model: read_model, story: %{reads: reads}}, p1 ++ p2}
   end
 
   defp repeat_lines_of(%Slice{command: nil, produces: []} = r, _original), do: {r, []}
@@ -1858,7 +1974,7 @@ defmodule Datumo.Model do
     cond do
       original.type != :state_change ->
         {%{r | command: nil, produces: []},
-         ["a repeat with lines repeats a state change (views and automations: not yet)"]}
+         ["a repeat with lines repeats a state change or a view (automations: not yet)"]}
 
       true ->
         {command, p1} =
@@ -1880,6 +1996,178 @@ defmodule Datumo.Model do
 
         {%{r | command: command, produces: Enum.reject(produces, &is_nil/1)}, p1 ++ p2}
     end
+  end
+
+  # A view's lines across the timeline (since 0.7.94): the reads of each
+  # step make the view's `reads` (their union, in order); the first line that
+  # shows a row says the shape (fields, types, markers, next step); every
+  # line's rows and args fit it.
+  defp view_lines(%__MODULE__{} = model) do
+    titles = MapSet.new(all_slices(model), fn {_, s} -> s.name end)
+
+    lines =
+      for {chapter, step} <- steps(model),
+          view = view_of(step, model),
+          view != nil,
+          do: {view, chapter, step}
+
+    by_view = Enum.group_by(lines, &elem(&1, 0), fn {_, chapter, step} -> {chapter, step} end)
+
+    shapes =
+      for {view, steps} <- by_view, into: %{} do
+        {view, view_shape(steps, titles)}
+      end
+
+    chapters =
+      Enum.map(model.chapters, fn chapter ->
+        slices =
+          Enum.map(chapter.slices, fn
+            %Slice{type: :state_view, name: name} = s when is_map_key(shapes, name) ->
+              {union, shape, _} = Map.fetch!(shapes, name)
+              read_model = with_shape(s.read_model, shape)
+              %{s | reads: union, read_model: read_model}
+
+            s ->
+              s
+          end)
+
+        %{chapter | slices: slices}
+      end)
+
+    problems = for {_, {_, _, found}} <- shapes, p <- found, do: p
+    {%{model | chapters: chapters}, problems}
+  end
+
+  defp view_of(%Slice{type: :state_view, name: name, status: status}, _model)
+       when status != :retired,
+       do: name
+
+  defp view_of(%Slice{type: :repeat, repeats: original, story: %{reads: _}}, _model),
+    do: original
+
+  defp view_of(_step, _model), do: nil
+
+  defp with_shape(%Element{} = read_model, %{fields: fields, next_step: next_step})
+       when fields != nil,
+       do: %{
+         read_model
+         | fields: read_model.fields || fields,
+           next_step: read_model.next_step || next_step
+       }
+
+  defp with_shape(read_model, _shape), do: read_model
+
+  defp view_shape(steps, titles) do
+    union =
+      steps
+      |> Enum.flat_map(fn {_, step} -> (step.story && step.story[:reads]) || [] end)
+      |> Enum.uniq()
+
+    stories =
+      for {chapter, step} <- steps,
+          %Element{story: %{} = story} <- [step.read_model],
+          do: {chapter, step, story}
+
+    first = Enum.find(stories, fn {_, _, story} -> story.shows end)
+    shape = if first, do: elem(first, 2), else: nil
+    owning = Enum.find(steps, fn {_, step} -> step.type == :state_view end)
+
+    say = fn chapter, step, message -> "#{chapter} / #{step.name}: #{message}" end
+
+    owning_problems =
+      case owning do
+        {chapter, %Slice{read_model: %Element{story: nil}} = view} ->
+          if stories != [],
+            do: [
+              say.(
+                chapter,
+                view,
+                "its repeats show rows, its own line doesn't: write its rows " <>
+                  "(`rows: []` when it shows none)"
+              )
+            ],
+            else: []
+
+        _ ->
+          []
+      end
+
+    problems =
+      owning_problems ++
+        for {chapter, step, story} <- stories,
+            problem <- line_problems(story, shape, first, step, owning, titles),
+            do: say.(chapter, step, problem)
+
+    next_step =
+      if shape, do: Enum.find_value(shape.marks, fn {f, m} -> if m == :step, do: f end)
+
+    {union, %{fields: shape && shape.fields, next_step: next_step}, problems}
+  end
+
+  defp line_problems(story, shape, first, step, owning, titles) do
+    first_step = first && elem(first, 1)
+
+    one =
+      case owning do
+        {_, %Slice{read_model: %Element{story: %{one: one}}}} -> one
+        _ -> story.one
+      end
+
+    first? = first_step != nil and first_step.name == step.name
+    shape_problems = if first?, do: story.shape_problems, else: []
+
+    marked =
+      if Datumo.Model.Line.view_marked?(story) and first_step != nil and not first?,
+        do: [
+          "markers go on the first line that shows a row of the view " <>
+            "(#{inspect(first_step.name)}); this one shows values only"
+        ],
+        else: []
+
+    kind =
+      if story.one != one,
+        do: ["the view returns #{if one, do: "one record (row:)", else: "a list (rows:)"}"],
+        else: []
+
+    types = Map.new((shape && shape.fields) || [])
+
+    cells =
+      if shape do
+        for row <- List.wrap(story.rows || story.row),
+            {field, value} <- row,
+            problem <-
+              (case Map.fetch(types, field) do
+                 :error ->
+                   [
+                     "field #{field} isn't one of the view's (#{Enum.map_join(Map.keys(types), ", ", &to_string/1)})"
+                   ]
+
+                 {:ok, type} ->
+                   case Datumo.Model.Line.cast_problem(type, value) do
+                     nil -> []
+                     p -> ["field #{field} (#{field_type_name(type)}) #{p}"]
+                   end
+               end),
+            uniq: true,
+            do: problem
+      else
+        []
+      end
+
+    steps =
+      if shape do
+        for {field, :step} <- shape.marks,
+            row <- List.wrap(story.rows || story.row),
+            value = row[field],
+            is_binary(value),
+            not MapSet.member?(titles, value),
+            uniq: true,
+            do: "#{field}: step(#{inspect(value)}) isn't a slice of the model"
+      else
+        []
+      end
+
+    shape_problems ++ marked ++ kind ++ cells ++ steps
   end
 
   defp repeat_element(module, _opts, nil, what),
@@ -2148,8 +2436,32 @@ defmodule Datumo.Model do
         {element, {stories ++ [story], problems ++ found}}
       end)
 
-    {%{slice | command: command, produces: produces}, {command_story, stories}, p1 ++ p2}
+    {read_model, view_story, p3} = read_view_line(slice.read_model)
+    {todo_row, p4} = read_todo_row(slice)
+
+    {%{slice | command: command, produces: produces, read_model: read_model},
+     %{command: command_story, events: stories, view: view_story, todo_row: todo_row},
+     p1 ++ p2 ++ p3 ++ p4}
   end
+
+  defp read_view_line({:element, module, opts} = element) do
+    if Datumo.Model.Line.view_values?(opts) do
+      {opts, story, problems} = Datumo.Model.Line.read_view(module, opts)
+      {{:element, module, opts}, story, problems}
+    else
+      {element, nil, []}
+    end
+  end
+
+  defp read_view_line(element), do: {element, nil, []}
+
+  defp read_todo_row(%Slice{type: :automation, story: %{todo_row: row}}) when row != nil,
+    do: Datumo.Model.Line.read_todo_row(row)
+
+  defp read_todo_row(%Slice{story: %{todo_row: row}}) when row != nil,
+    do: {nil, ["`todo …, row:` goes on an automation"]}
+
+  defp read_todo_row(_slice), do: {nil, []}
 
   defp read_line(kind, {:element, module, opts} = element) do
     cond do
@@ -2172,7 +2484,27 @@ defmodule Datumo.Model do
 
   defp read_line(_kind, element), do: {element, nil, []}
 
-  defp attach_stories(%Slice{} = slice, {command_story, stories}) do
+  defp attach_stories(%Slice{} = slice, %{
+         command: command_story,
+         events: stories,
+         view: view_story,
+         todo_row: todo_row
+       }) do
+    read_model =
+      case slice.read_model do
+        %Element{} = r -> %{r | story: view_story}
+        other -> other
+      end
+
+    story =
+      case slice.type do
+        :state_view -> %{reads: slice.reads}
+        :automation -> %{todo_row: todo_row}
+        _ -> nil
+      end
+
+    slice = %{slice | read_model: read_model, story: story}
+
     command =
       case slice.command do
         %Element{} = c -> %{c | story: command_story}
@@ -3586,6 +3918,10 @@ defmodule Datumo.Model do
     |> put_some("produces", Enum.map(s.produces, &element_to_map/1))
     |> put_some("read_model", element_to_map(s.read_model))
     |> put_some("reads", s.reads)
+    |> then(
+      &if(s.story && s.story[:reads], do: Map.put(&1, "step_reads", s.story.reads), else: &1)
+    )
+    |> put_some("todo_row", s.story && s.story[:todo_row])
     |> put_some("processor", element_to_map(s.processor))
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
     |> put_some("scenarios_module", module_name(s.scenarios_module))
@@ -3615,6 +3951,12 @@ defmodule Datumo.Model do
 
   defp put_tags(map, nil), do: map
   defp put_tags(map, tags), do: Map.put(map, "tags", tags)
+
+  defp story_from_map(%{"type" => type} = map) when type in ["state_view", "repeat"],
+    do: if(Map.has_key?(map, "step_reads"), do: %{reads: map["step_reads"]})
+
+  defp story_from_map(%{"type" => "automation"} = map), do: %{todo_row: map["todo_row"]}
+  defp story_from_map(_map), do: nil
 
   defp put_some(map, _key, value) when value in [nil, []], do: map
   defp put_some(map, key, value), do: Map.put(map, key, value)
@@ -3812,7 +4154,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals),
+      ~w(name label pack type command decider produces read_model reads step_reads todo_row reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals),
       "a slice"
     )
 
@@ -3832,6 +4174,7 @@ defmodule Datumo.Model do
       produces: Enum.map(map["produces"] || [], &element_from_map/1),
       read_model: element_from_map(map["read_model"]),
       reads: map["reads"] || [],
+      story: story_from_map(map),
       reads_purposes: Enum.map(map["reads_purposes"] || [], &String.to_atom/1),
       processor: element_from_map(map["processor"]),
       todo: if(map["todo"] == false, do: :none, else: map["todo"]),

@@ -261,4 +261,230 @@ defmodule Datumo.StoryTest do
       assert emails =~ "@gmail.com"
     end
   end
+
+  describe "views and automations (since 0.7.94)" do
+    @shelf """
+    state_view "Shelf" do
+      reads L.BookAdded
+      read_model T.Shelf,
+        rows: [[book_id: "b1", title: "The Hobbit", lent: derived(false), next_step: step("Lend book")]]
+    end
+    """
+
+    @to_lend """
+    state_view "To lend" do
+      reads L.BookAdded
+      read_model T.ToLend, rows: [[book_id: "b1"]]
+    end
+    """
+
+    @lend_auto """
+    automation "Lend book" do
+      processor T.Lender, name: "Lender"
+      todo "To lend", row: [book_id: "b1"]
+      command L.LendBook, loan_id: "l-b1", book_id: "b1", member_id: "m1"
+      decider L.Decider
+      event L.BookLent, loan_id: "l-b1", book_id: tag("b1"), member_id: tag("m1")
+    end
+    """
+
+    @after_lend """
+    repeats "To lend", as: "Nothing to lend" do
+      reads L.BookLent
+      read_model T.ToLend, rows: []
+    end
+
+    repeats "Shelf", as: "Lent" do
+      reads L.BookLent
+      read_model T.Shelf, rows: [[book_id: "b1", title: "The Hobbit", lent: true, next_step: nil]]
+    end
+    """
+
+    defp library(body \\ nil),
+      do:
+        compile(
+          ~s|chapter "Lending" do\n#{body || @add <> @shelf <> @to_lend <> @lend_auto <> @after_lend}\nend|
+        )
+
+    test "the rows are the shape; the view's reads are the union of its steps'" do
+      model = library().__datumo_model__()
+
+      slice = fn name ->
+        model |> Model.slices() |> Enum.find_value(fn {_, s} -> s.name == name && s end)
+      end
+
+      shelf = slice.("Shelf")
+
+      assert shelf.reads == ["BookAdded", "BookLent"]
+      assert shelf.story == %{reads: ["BookAdded"]}
+      assert shelf.read_model.returns == :list
+      assert shelf.read_model.next_step == :next_step
+
+      assert shelf.read_model.fields == [
+               book_id: :string,
+               title: :string,
+               lent: :boolean,
+               next_step: :string
+             ]
+
+      # A view whose own line shows no row takes its shape from the first that does.
+      assert slice.("To lend").read_model.fields == [book_id: :string]
+    end
+
+    test "each view step shows its rows, each automation works its to-do row" do
+      module = library()
+
+      assert ["Add book", "Shelf", "To lend", "Lend book", "Nothing to lend", "Lent"] ==
+               Enum.map(Story.checked(module.__datumo_model__()), & &1.title)
+
+      for step <- ["Shelf", "To lend", "Lend book", "Nothing to lend", "Lent"],
+          do: assert({:ok, _} = Story.check(module, step))
+    end
+
+    test "a view step whose rows aren't what the view shows fails" do
+      module =
+        library(
+          @add <>
+            @shelf <>
+            @to_lend <> @lend_auto <> String.replace(@after_lend, "lent: true", "lent: false")
+        )
+
+      assert {:error, message} = Story.check(module, "Lent")
+      assert message =~ "the view isn't the step's rows"
+    end
+
+    test "an automation's to-do row must be one its view shows, and work/1 must make the command line" do
+      module =
+        library(
+          @add <>
+            @shelf <>
+            @to_lend <>
+            String.replace(@lend_auto, ~s|row: [book_id: "b1"]|, ~s|row: [book_id: "b2"]|)
+        )
+
+      assert {:error, message} = Story.check(module, "Lend book")
+      assert message =~ ~s|its to-do view "To lend" doesn't show the row it works|
+
+      module =
+        library(
+          (@add <>
+             @shelf <>
+             @to_lend <>
+             String.replace(
+               @lend_auto,
+               ~s|member_id: "m1", decider|,
+               ~s|member_id: "m2", decider|
+             ))
+          |> String.replace(~s|member_id: "m1"\n|, ~s|member_id: "m2"\n|)
+        )
+
+      assert {:error, message} = Story.check(module, "Lend book")
+      assert message =~ "work/1 doesn't turn the to-do row into the command line"
+    end
+
+    test "markers go on the first line that shows a row; rows fit the shape; steps are slices" do
+      message =
+        problems(
+          ~s|chapter "Lending" do\n| <>
+            @add <>
+            @shelf <>
+            @to_lend <>
+            @lend_auto <>
+            """
+            repeats "Shelf", as: "Lent" do
+              reads L.BookLent
+              read_model T.Shelf, rows: [[book_id: "b1", title: 7, lent: derived(true), next_step: nil, pages: 3]]
+            end
+            end
+            """
+        )
+
+      assert message =~ "markers go on the first line that shows a row of the view (\"Shelf\")"
+      assert message =~ "field title (string) is 7, which isn't one"
+      assert message =~ "field pages isn't one of the view's"
+
+      assert problems(
+               ~s|chapter "Lending" do\n| <>
+                 @add <>
+                 String.replace(@shelf, ~s|step("Lend book")|, ~s|step("Lend it")|) <> "end"
+             ) =~
+               ~s|next_step: step("Lend it") isn't a slice of the model|
+    end
+
+    test "a repeat of a view says that view's read model, rows and args only" do
+      assert problems(
+               ~s|chapter "Lending" do\n| <>
+                 @add <>
+                 @shelf <>
+                 """
+                 repeats "Shelf", as: "Again" do
+                   read_model T.ToLend, rows: []
+                 end
+                 end
+                 """
+             ) =~ "Datumo.StoryTest.ToLend isn't the read model of the view it repeats"
+    end
+
+    test "the rules: stories, carry on rows, left-only, reads once, view reads" do
+      rules = & &1.check(%Datumo.Rules{model: library(&2)})
+
+      assert rules.(Datumo.Rules.LeftOnly, nil) == []
+      assert rules.(Datumo.Rules.ReadsOnce, nil) == []
+      assert rules.(Datumo.Rules.ViewReads, nil) == []
+      assert rules.(Datumo.Rules.Carry, nil) == []
+      assert rules.(Datumo.Rules.Stories, nil) == []
+
+      forward = String.replace(@shelf, "reads L.BookAdded", "reads [L.BookAdded, L.BookLent]")
+
+      assert [{"Shelf", left}] =
+               rules.(
+                 Datumo.Rules.LeftOnly,
+                 @add <> forward <> @to_lend <> @lend_auto <> @after_lend
+               )
+
+      assert left =~ "reads BookLent, which no step above it produces"
+
+      assert [{"Lent", once}] =
+               rules.(
+                 Datumo.Rules.ReadsOnce,
+                 @add <> forward <> @to_lend <> @lend_auto <> @after_lend
+               )
+
+      assert once =~ "reads BookLent again"
+
+      unread =
+        String.replace(
+          @after_lend,
+          ~s|reads L.BookLent\n  read_model T.Shelf|,
+          ~s|read_model T.Shelf|
+        )
+
+      unread =
+        String.replace(
+          unread,
+          "repeats \"Shelf\", as: \"Lent\" do\n  reads L.BookLent\n",
+          "repeats \"Shelf\", as: \"Lent\" do\n"
+        )
+
+      assert [{"Shelf", selects}] =
+               rules.(Datumo.Rules.ViewReads, @add <> @shelf <> @to_lend <> @lend_auto <> unread)
+
+      assert selects =~ "its query selects BookLent, which no step of it reads"
+
+      plain = String.replace(@shelf, "lent: derived(false)", "lent: false")
+
+      carried = rules.(Datumo.Rules.Carry, @add <> plain <> @to_lend <> @lend_auto <> @after_lend)
+      assert {"Shelf", carry} = List.keyfind(carried, "Shelf", 0)
+      assert carry =~ "Shelf.lent: is false, and no event line above it"
+
+      untold = String.replace(@to_lend, ~s|, rows: [[book_id: "b1"]]|, "")
+
+      assert {"To lend", _} =
+               List.keyfind(
+                 rules.(Datumo.Rules.Stories, @add <> @shelf <> untold <> @lend_auto),
+                 "To lend",
+                 0
+               )
+    end
+  end
 end

@@ -38,8 +38,11 @@ defmodule Datumo.Rules do
   | `:screens` | `Datumo.Rules.Screens` — the steps on one screen are for one actor and one subject (a warning) |
   | `:example_types` | `Datumo.Rules.ExampleTypes` — a scenario's example values cast exactly to their declared types, and survive JSON (a warning) |
   | `:example_emails` | `Datumo.Rules.ExampleEmails` — a scenario's e-mail addresses use a domain kept for examples (a warning) |
-  | `:stories` | `Datumo.Rules.Stories` — every state change writes its lines with example values (a warning) |
-  | `:carry` | `Datumo.Rules.Carry` — an event line carries the command line's values, unless derived (a warning) |
+  | `:stories` | `Datumo.Rules.Stories` — every state change, view and automation writes its lines with example values (a warning) |
+  | `:carry` | `Datumo.Rules.Carry` — event lines carry the command's values, view rows the events', unless derived (a warning) |
+  | `:left_only` | `Datumo.Rules.LeftOnly` — a view's step reads only events produced above it (a warning) |
+  | `:reads_once` | `Datumo.Rules.ReadsOnce` — a view's step reads only what's new since its previous step (a warning) |
+  | `:view_reads` | `Datumo.Rules.ViewReads` — a view's steps read what its code reads, both ways (a warning) |
 
   ## Warnings
 
@@ -100,7 +103,10 @@ defmodule Datumo.Rules do
     Datumo.Rules.ExampleTypes,
     Datumo.Rules.ExampleEmails,
     Datumo.Rules.Stories,
-    Datumo.Rules.Carry
+    Datumo.Rules.Carry,
+    Datumo.Rules.LeftOnly,
+    Datumo.Rules.ReadsOnce,
+    Datumo.Rules.ViewReads
   ]
 
   # A rule no app can set aside: a deployed event never changes.

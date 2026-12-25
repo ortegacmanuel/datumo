@@ -111,7 +111,10 @@ defmodule Datumo.LoopTest do
           :example_types,
           :example_emails,
           :stories,
-          :carry
+          :carry,
+          :left_only,
+          :reads_once,
+          :view_reads
         ]
       )
 

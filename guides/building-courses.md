@@ -342,10 +342,50 @@ repeats "Enroll student", as: "Bo enrolls" do
 end
 ```
 
+Views show their rows at their place in the story, and say what they read
+there:
+
+```elixir
+state_view "Course catalogue" do
+  reads [Slices.OpenCourse.CourseOpened, Slices.EnrollStudent.StudentEnrolled,
+         Slices.LeaveCourse.StudentLeftCourse]
+
+  read_model Slices.CourseCatalogue.ReadModel,
+    rows: [[course_id: "c1", title: "Elixir 101", capacity: 2,
+            seated: derived(2), next_step: step("Join waitlist")]]
+end
+```
+
+`derived(2)` says the view counts the seats; `step(…)` that the field is
+the row's next step. `mix test` reads the events above with the read
+model's own queries and checks it shows exactly these rows. A view shows
+again later in a repeat, reading what's new since:
+
+```elixir
+repeats "Seats to fill", as: "Nothing left to fill" do
+  reads Slices.PromoteFromWaitlist.StudentPromoted
+  read_model Slices.SeatsToFill.ReadModel, rows: []
+end
+```
+
+The view's `reads` is the union of its steps', what the automation wakes on.
+The automation says the row it works:
+
+```elixir
+automation "Promote from waitlist" do
+  processor Slices.PromoteFromWaitlist.Processor, name: "Waitlist promoter"
+  todo "Seats to fill", row: [course_id: "c1", student_id: "dee"]
+  command Slices.PromoteFromWaitlist.PromoteStudent, course_id: "c1", student_id: "dee"
+  event Slices.PromoteFromWaitlist.StudentPromoted, course_id: tag("c1"), student_id: tag("dee")
+end
+```
+
 Courses tells it whole: bo and cy fill the seats, dee joins the waitlist,
-bo leaves. `strict: [:stories, :carry]` keeps it so: every state change
-tells its part, and an event carries the command's values unless it says
-`derived(v)`.
+bo leaves, the automation gives dee the seat, and every view shows each
+change. `strict: [:stories, :carry, :left_only, :reads_once, :view_reads]`
+keeps it so: every step tells its part; values carry from command to
+event to row unless `derived`; a step reads only what happened above it,
+and only what's new; and what the steps read is what the code reads.
 
 ## 9. Calling it
 

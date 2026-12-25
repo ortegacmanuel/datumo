@@ -125,6 +125,17 @@ required unless it's in `optional:`. Two leaves may exist on it:
 Files: `read_model.ex`, `scenarios.ex`. No table: the view is computed on
 every read.
 
+In `model.ex` each step of the view shows its rows (since 0.7.94):
+`reads [...]` (what this step reads: at the owning step everything up to
+there, at a repeat what's new since the view's previous step), then
+`read_model Mod, args: [...], rows: [[field: value, ...]]` (`row:` for one
+record). The view's read set is the union of its steps' reads: list every
+type `query/1` selects at the step where its rows first show it, never a
+type produced below the step. Mark row fields the view computes with
+`derived(v)`, renamed event fields with `from(v, "Event.field")`, the next
+step with `step("…")`, on the view's first line that shows a row. The story
+test checks the rows exactly, in order.
+
 The read model (`@behaviour Datumo.StateView`):
 
 - `query(args)`: the events to read, from the read's arguments.
@@ -171,6 +182,11 @@ automation works isn't served: its argument is `todo_args/0`'s.
 
 Files: `processor.ex`, the command and events, `decider.ex`, `scenarios.ex`.
 The to-do view is another slice: a state view whose rows are the work left.
+
+In `model.ex` the automation's step says the to-do row it works, `todo
+"View", row: [field: value, ...]`, then its command and event lines with
+values; repeat the to-do view right after it with the worked row gone
+(`rows: []`), which proves the processor won't redo it.
 
 The processor (`use Datumo.Processor`):
 

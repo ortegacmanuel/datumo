@@ -23,3 +23,54 @@ defmodule Datumo.StoryTest.AddBookDecider do
   def execute(%Datumo.StoryTest.AddBook{} = cmd, _state),
     do: {:ok, [%Datumo.Lending.BookAdded{book_id: cmd.book_id, title: cmd.title}]}
 end
+
+# The shelf: every book added, lent or not (since 0.7.94's view lines).
+defmodule Datumo.StoryTest.Shelf do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_args), do: Datumo.Query.types(["BookAdded", "BookLent"])
+  @impl true
+  def initial_state, do: %{}
+
+  @impl true
+  def apply_event(state, %{"event_type" => "BookAdded", "event_data" => d}),
+    do: Map.put(state, d["book_id"], %{book_id: d["book_id"], title: d["title"], lent: false})
+
+  def apply_event(state, %{"event_type" => "BookLent", "event_data" => d}),
+    do: Map.update!(state, d["book_id"], &%{&1 | lent: true})
+
+  @impl true
+  def project(state, _args) do
+    for {_, book} <- Enum.sort(state),
+        do: Map.put(book, :next_step, if(book.lent, do: nil, else: "Lend book"))
+  end
+end
+
+# The books an automation lends.
+defmodule Datumo.StoryTest.ToLend do
+  @behaviour Datumo.StateView
+
+  @impl true
+  def query(_args), do: Datumo.Query.types(["BookAdded", "BookLent"])
+  @impl true
+  def initial_state, do: %{}
+
+  @impl true
+  def apply_event(state, %{"event_type" => "BookAdded", "event_data" => d}),
+    do: Map.put(state, d["book_id"], true)
+
+  def apply_event(state, %{"event_type" => "BookLent", "event_data" => d}),
+    do: Map.delete(state, d["book_id"])
+
+  @impl true
+  def project(state, _args), do: for({book, true} <- Enum.sort(state), do: %{book_id: book})
+end
+
+defmodule Datumo.StoryTest.Lender do
+  use Datumo.Processor
+
+  @impl true
+  def work(%{book_id: book}),
+    do: {:ok, %Datumo.Lending.LendBook{loan_id: "l-#{book}", book_id: book, member_id: "m1"}}
+end

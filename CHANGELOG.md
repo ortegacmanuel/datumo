@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.7.94 (2026-12-25)
+
+  * Views and automations tell their part of the story. A view's line
+    shows its rows: `read_model Mod, args: [student_id: "dee"], rows:
+    [[course_id: "c1", title: "Elixir 101", status: derived("enrolled")]]`
+    (`row:` for one record). The rows are the shape: fields and types from
+    the first line of the view that shows a row, owning or repeat, with its
+    markers: `derived(v)`, `derived(v, from: […])`, `from(v,
+    "Event.field")`, `step("…")` (the row's next step). The line stands for
+    `returns:`, `fields:`, `args:` and `next_step:`; a line has rows or
+    those, never both.
+  * An automation's line says the to-do row it works: `todo "Seats to
+    fill", row: [course_id: "c1", student_id: "dee"]`, then its command and
+    event lines with values.
+  * Each view step says what it `reads`: the owning step what it reads up
+    to there, each repeat what's new since the view's previous step. The
+    view's `reads` is their union, in order: what processors and watchers
+    wake on. A repeat of a view takes `reads` and a `read_model` line with
+    its rows and args.
+  * The story test checks views and automations: a view step's read model,
+    given the event lines above, shows exactly its rows; an automation's
+    to-do view shows its row, the processor's `work/1` turns it into the
+    command line, the decider that into the event lines.
+  * Three new rules, warnings for now: `:left_only` (a step reads only
+    events produced above it; events from outside the story are exempt),
+    `:reads_once` (a step reads only what's new since the view's previous
+    step), `:view_reads` (what the steps read is what the read model's
+    queries select while the story is told, both ways). `:stories` covers
+    views and automations; `:carry` checks view rows against the events
+    above.
+  * The model's JSON carries each view step's reads (`step_reads`) and an
+    automation's to-do row (`todo_row`).
+
 ## 0.7.93 (2026-12-24)
 
   * Fix: on the server, `Datumo.Release.freeze` writes the deployed lock

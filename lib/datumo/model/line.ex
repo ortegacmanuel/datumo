@@ -34,7 +34,7 @@ defmodule Datumo.Model.Line do
 
   alias Datumo.Model
 
-  @markers [:tag, :generated, :optional, :personal, :typed, :derived]
+  @markers [:tag, :generated, :optional, :personal, :typed, :derived, :from, :step]
 
   @old_options %{
     command: [:name, :fields, :generated, :optional, :labels, :values],
@@ -395,6 +395,256 @@ defmodule Datumo.Model.Line do
   def same?(cast, value) when is_float(cast) and is_integer(value), do: cast == value
   def same?(%Decimal{} = cast, %Decimal{} = value), do: Decimal.equal?(cast, value)
   def same?(cast, value), do: cast === value
+
+  # A view's line (since 0.7.94): `read_model Mod, args: [...], rows: [...]`
+  # or `row: [...]`. The options that aren't the step's values.
+  @view_options [:name, :labels, :values, :reads_purposes]
+  @view_values [:args, :rows, :row]
+  @view_replaced [:fields, :returns, :next_step]
+
+  @doc """
+  Whether a read model's line shows its values (since 0.7.94): it says
+  `rows:` or `row:`.
+  """
+  def view_values?(opts) when is_list(opts),
+    do: Keyword.keyword?(opts) and (Keyword.has_key?(opts, :rows) or Keyword.has_key?(opts, :row))
+
+  def view_values?(_opts), do: false
+
+  @doc """
+  A view's line read (since 0.7.94): `{opts, story, problems}`. `opts` are
+  the options of before it stands for (`returns:`, `args:` types, and when
+  it shows a row, `fields:` and `next_step:`); `story` is `%{args:, rows:,
+  one:, fields:, marks:, typed:}`: the args as a map (`nil` without
+  `args:`), the rows as maps (`rows:`) or the record (`row:`, `nil` for
+  none), whether it's one record, the row fields with their types (`nil`
+  when no row shows), whether it shows a row (`shows`), each field's marker (`{:derived, from}`, `{:from,
+  "Event.field"}`, `:step`).
+  """
+  def read_view(module, opts) do
+    say = &"#{inspect(module)}: #{&1}"
+
+    old =
+      for key <- @view_replaced,
+          Keyword.has_key?(opts, key),
+          do:
+            say.(
+              "`#{key}:` on a line with rows: the rows are the shape now" <>
+                if(key == :next_step, do: " (mark the field `step(\"…\")`)", else: "")
+            )
+
+    unknown =
+      for key <- Keyword.keys(opts) -- (@view_options ++ @view_values ++ @view_replaced),
+          do: say.("unknown option #{inspect(key)} on a read model's line")
+
+    both =
+      if Keyword.has_key?(opts, :rows) and Keyword.has_key?(opts, :row),
+        do: [say.("`rows:` (a list) or `row:` (one record), not both")],
+        else: []
+
+    {args, args_types, args_problems} = view_args(Keyword.get(opts, :args))
+    one = Keyword.has_key?(opts, :row)
+
+    {rows, row_problems} =
+      if one do
+        case Keyword.get(opts, :row) do
+          nil -> {[], []}
+          row -> rows([row])
+        end
+      else
+        case Keyword.get(opts, :rows) do
+          list when is_list(list) -> rows(list)
+          other -> {[], ["`rows:` is a list of rows, not #{inspect(other)}"]}
+        end
+      end
+
+    {fields, marks, typed, field_problems} = row_fields(rows)
+
+    plain_rows = Enum.map(rows, fn row -> Map.new(row, fn {k, v} -> {k, plain(v)} end) end)
+
+    next_step =
+      case for({f, :step} <- marks, do: f) do
+        [] -> nil
+        [field] -> field
+        _ -> :many
+      end
+
+    step_problems =
+      if next_step == :many, do: ["one field of a row is its next step: `step(…)` once"], else: []
+
+    opts_old =
+      Keyword.take(opts, @view_options) ++
+        [returns: if(one, do: :one, else: :list)] ++
+        if(args_types, do: [args: args_types], else: []) ++
+        if(fields, do: [fields: fields], else: []) ++
+        if(is_atom(next_step) and next_step not in [nil, :many],
+          do: [next_step: next_step],
+          else: []
+        )
+
+    story = %{
+      args: args,
+      rows: if(one, do: nil, else: plain_rows),
+      row: if(one, do: List.first(plain_rows)),
+      one: one,
+      shows: rows != [],
+      fields: fields,
+      marks: marks,
+      typed: typed,
+      # The shape's problems count on the view's first line that shows a
+      # row only: the other lines' values are checked against that shape.
+      shape_problems: Enum.map(field_problems ++ step_problems, say)
+    }
+
+    {opts_old, story, old ++ unknown ++ both ++ Enum.map(args_problems ++ row_problems, say)}
+  end
+
+  defp view_args(nil), do: {nil, nil, []}
+
+  defp view_args(args) do
+    if Keyword.keyword?(args) and args != [] do
+      {types, problems} =
+        Enum.map_reduce(args, [], fn {name, written}, acc ->
+          {markers, core} = peel(written)
+
+          bad =
+            for {m, _} <- markers,
+                m != :typed,
+                do: "args: #{name}: `#{m}(…)` doesn't go on an arg"
+
+          {type, more} =
+            case Keyword.fetch(markers, :typed) do
+              {:ok, [type: type]} -> typed(name, type, plain(core))
+              _ -> infer_field(name, core)
+            end
+
+          {{name, type}, acc ++ bad ++ Enum.map(more, &"args: #{&1}")}
+        end)
+
+      {Map.new(args, fn {k, v} -> {k, plain(v)} end), for({n, t} <- types, t != nil, do: {n, t}),
+       problems}
+    else
+      {nil, nil, ["`args:` is the args' values (name: value), not #{inspect(args)}"]}
+    end
+  end
+
+  # The rows written, each a keyword list of {field, written value}.
+  defp rows(list) do
+    Enum.map_reduce(list, [], fn
+      row, acc when is_map(row) and not is_struct(row) ->
+        {Map.to_list(row), acc}
+
+      row, acc when is_list(row) ->
+        if Keyword.keyword?(row),
+          do: {row, acc},
+          else: {[], acc ++ ["a row is field: value, …, not #{inspect(row)}"]}
+
+      {:"$datumo", _, _, _} = row, acc ->
+        {[], acc ++ ["a row is field: value, …, not a marker #{inspect(row)}"]}
+
+      row, acc ->
+        {[], acc ++ ["a row is field: value, …, not #{inspect(row)}"]}
+    end)
+  end
+
+  # The fields of the rows shown, in order of first appearance, each with its
+  # type (the first value that says one) and its marker.
+  defp row_fields([]), do: {nil, [], [], []}
+
+  defp row_fields(rows) do
+    cells = for row <- rows, {field, written} <- row, do: {field, written}
+    names = cells |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+    Enum.reduce(names, {[], [], [], []}, fn name, {fields, marks, typed, problems} ->
+      written = for {^name, w} <- cells, do: w
+      peeled = Enum.map(written, &peel/1)
+      markers = peeled |> Enum.flat_map(&elem(&1, 0)) |> Enum.uniq()
+
+      bad =
+        for {m, _} <- markers,
+            m not in [:derived, :from, :step, :typed],
+            do: "#{name}: `#{m}(…)` doesn't go on a row"
+
+      mark =
+        cond do
+          Keyword.has_key?(markers, :step) -> :step
+          (from = markers[:from]) != nil -> {:from, from}
+          (d = markers[:derived]) != nil -> {:derived, Keyword.get(d, :from, [])}
+          true -> nil
+        end
+
+      mark_problems =
+        case mark do
+          {:from, source} when not is_binary(source) ->
+            [
+              "#{name}: `from(v, \"Event.field\")` names the event's field, not #{inspect(source)}"
+            ]
+
+          {:derived, from} when not is_list(from) ->
+            ["#{name}: `derived(v, from: [\"Event.field\", …])`, not #{inspect(from)}"]
+
+          _ ->
+            []
+        end
+
+      values = Enum.map(peeled, fn {_, core} -> plain(core) end)
+
+      {type, type_problems} =
+        case markers[:typed] do
+          [type: type] ->
+            Enum.reduce(values, {type, []}, fn v, {t, ps} ->
+              {_, more} = typed(name, type, v)
+              {t, ps ++ more}
+            end)
+
+          _ ->
+            case values |> Enum.reject(&is_nil/1) |> Enum.map(&infer/1) |> Enum.uniq() do
+              [] ->
+                {nil, ["#{name}: only nil: write `typed(nil, :string)` (or the type) once"]}
+
+              [{:ok, type}] ->
+                {type, []}
+
+              [{:error, why} | _] ->
+                {nil, ["#{name}: #{why}"]}
+
+              _ ->
+                {nil, ["#{name}: its values aren't of one type across the rows"]}
+            end
+        end
+
+      {fields ++ if(type, do: [{name, type}], else: []),
+       marks ++ if(mark, do: [{name, mark}], else: []),
+       typed ++ if(markers[:typed], do: [name], else: []),
+       problems ++ bad ++ mark_problems ++ type_problems}
+    end)
+  end
+
+  @doc """
+  Whether a view's line carries a marker (the first line showing a row
+  says them; the view's other lines show values only).
+  """
+  def view_marked?(%{marks: marks, typed: typed}), do: marks != [] or typed != []
+
+  @doc """
+  A to-do row on an automation's line (since 0.7.94): `todo "View", row:
+  [...]`. `{row, problems}`: the row as a map, values only.
+  """
+  def read_todo_row(row) do
+    cond do
+      marker?(row) ->
+        {nil, ["`todo …, row:` has values only: its fields' markers are the view's"]}
+
+      is_map(row) and not is_struct(row) ->
+        {row, []}
+
+      is_list(row) and Keyword.keyword?(row) and row != [] ->
+        {Map.new(row), []}
+
+      true ->
+        {nil, ["`todo …, row:` is the row the automation works (field: value, …)"]}
+    end
+  end
 
   @doc """
   A repeat's line (`Datumo.Model.repeats/2`): values only, every field of the

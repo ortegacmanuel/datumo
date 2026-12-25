@@ -38,8 +38,8 @@ defmodule Datumo.Model.Test do
         assert Datumo.Model.Test.orphan_scenarios(@datumo_model_module) == []
       end
 
-      # The story (since 0.7.92): each told step of a state change decides
-      # its command line, given the event lines above it.
+      # The story (since 0.7.92): each told step does what its lines say,
+      # given the event lines above it (`Datumo.Model.Story`).
       describe "story" do
         for step <- Datumo.Model.Story.checked(Keyword.fetch!(opts, :model).__datumo_model__()) do
           @datumo_step step.title

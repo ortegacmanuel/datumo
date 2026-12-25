@@ -17,6 +17,7 @@ locals_without_parens = [
   reads: 1,
   processor: 2,
   todo: 1,
+  todo: 2,
   scenarios: 1,
   produced_elsewhere: 1,
   access: 1,
