@@ -288,7 +288,7 @@ defmodule Datumo.Model.Diagram do
       "<section class=\"page\" id=\"index\"><h1>Chapters</h1>\n",
       "<table class=\"index\"><thead><tr><th></th><th>Chapter</th>",
       "<th>State changes</th><th>State views</th><th>Automations</th>",
-      "<th>Scenarios</th><th>Slices without scenarios</th>",
+      "<th>Scenarios</th><th>Nothing checks</th>",
       if(v, do: "<th>Failing scenarios</th>", else: ""),
       "</tr></thead><tbody>\n",
       rows,
@@ -346,6 +346,53 @@ defmodule Datumo.Model.Diagram do
         ]
       end
 
+    by_title =
+      located
+      |> Enum.map(fn {n, i, _chapter, slice} -> {slice.name, {n, i}} end)
+      |> Enum.sort_by(fn {name, _} -> -String.length(name) end)
+
+    link = fn title ->
+      case List.keyfind(by_title, title, 0) do
+        {_, {n, i}} -> ["<a href=\"#c#{n}-s#{i}\">", esc(title), "</a>"]
+        nil -> esc(title)
+      end
+    end
+
+    # A rule's message names its step first (`Title: …`): linked to it.
+    linked = fn message ->
+      case Enum.find(by_title, fn {name, _} -> String.starts_with?(message, name <> ":") end) do
+        {name, _} ->
+          [link.(name), esc(String.replace_prefix(message, name, ""))]
+
+        nil ->
+          esc(message)
+      end
+    end
+
+    stories =
+      for {title, {:fail, message, _}} <- Enum.sort(Map.get(v, :stories, %{})) do
+        [
+          "<li>",
+          link.(title),
+          "<details><summary>why it fails</summary><pre>",
+          esc(message),
+          "</pre></details></li>\n"
+        ]
+      end
+
+    warnings =
+      for {name, description, messages} <- v.warnings || [], messages != [] do
+        [
+          "<h3><code>",
+          esc(inspect(name)),
+          "</code> ",
+          esc(description),
+          " <span class=\"muted\">(#{length(messages)} pending)</span></h3>\n<ul class=\"pending\">",
+          Enum.map(messages, &["<li>", linked.(&1), "</li>\n"]),
+          "</ul>\n"
+        ]
+      end
+
     without =
       for {n, i, _chapter, slice} <- located,
           Datumo.Verify.slice_status(v, slice.name) == :none do
@@ -383,7 +430,10 @@ defmodule Datumo.Model.Diagram do
       "<section class=\"page\" id=\"verify\"><h1>Verification</h1>\n",
       "<p>The model is the source of truth: this is the code checked against it. ",
       "#{s.passed} scenario(s) pass, #{s.failed} fail; ",
-      "#{s.without_scenarios} slice(s) have no scenarios.</p>\n",
+      "#{s.without_scenarios} slice(s) have no story and no scenarios.</p>\n",
+      "<h2>The story</h2>\n",
+      "<p>#{s.steps_passed} step(s) do what their lines say, #{s.steps_failed} don't.</p>\n",
+      if(stories == [], do: "", else: ["<ul class=\"failing\">", stories, "</ul>\n"]),
       "<h2>Failing scenarios</h2>\n",
       if(failing == [],
         do: "<p class=\"muted\">None.</p>\n",
@@ -391,7 +441,12 @@ defmodule Datumo.Model.Diagram do
       ),
       "<h2>Architecture rules</h2>\n",
       rules,
-      "<h2>Slices without scenarios</h2>\n",
+      "<h2>Warnings: what's pending</h2>\n",
+      if(warnings == [],
+        do: "<p class=\"muted\">None.</p>\n",
+        else: warnings
+      ),
+      "<h2>Slices nothing checks (no story, no scenarios)</h2>\n",
       if(without == [],
         do: "<p class=\"muted\">None.</p>\n",
         else: ["<ul class=\"cols\">", without, "</ul>\n"]
@@ -823,14 +878,17 @@ defmodule Datumo.Model.Diagram do
   ## HTML: a slice's card
 
   @doc false
-  def card(n, i, %Slice{type: :repeat} = s, _chapter, _producers, _v) do
+  def card(n, i, %Slice{type: :repeat} = s, _chapter, _producers, v) do
     [
       "<article class=\"card repeat\" id=\"c#{n}-s#{i}\">\n<h2><span class=\"kind\">repeat</span> ",
       esc(s.name),
       "</h2>\n<dl>",
       dd("repeats", esc(s.repeats)),
-      "</dl>\n<p>The same slice, shown again at this point of the story: its code, ",
-      "access and scenarios are the original's.</p>\n</article>\n"
+      "</dl>\n<p>The same slice, told again at this point of the story with its own ",
+      "values: its code, access and scenarios are the original's.</p>\n",
+      story_outcome(s, v),
+      lines(s),
+      "</article>\n"
     ]
   end
 
@@ -847,6 +905,8 @@ defmodule Datumo.Model.Diagram do
       parts(s),
       reads(s, chapter, producers),
       "</dl>\n",
+      story_outcome(s, v),
+      lines(s),
       scenarios(s, v),
       "</article>\n"
     ]
@@ -855,6 +915,215 @@ defmodule Datumo.Model.Diagram do
   defp kind(:state_change), do: "state change"
   defp kind(:state_view), do: "state view"
   defp kind(:automation), do: "automation"
+
+  # The step's lines, as the story says them (since 0.7.96): each field's
+  # value, type and markers; where a module comes from; a derived one's
+  # source; a view step's args and every row.
+  defp lines(%Slice{} = s) do
+    elements =
+      [{"command", s.command} | Enum.map(List.wrap(s.produces), &{"event", &1})] ++
+        [{"read model", s.read_model}]
+
+    blocks =
+      for {what, %Element{story: story} = e} <- elements, story != nil do
+        case story do
+          %{values: _} -> line_block(what, e, s)
+          %{one: _} -> view_block(e, s)
+        end
+      end
+
+    todo =
+      case s.story do
+        %{todo_row: row} when row not in [nil, []] ->
+          [
+            "<h3>to-do row</h3>\n<table class=\"line\"><tbody>",
+            for(
+              {f, v} <- row,
+              do: ["<tr><td>", esc(to_string(f)), "</td><td>", esc(value_text(v)), "</td></tr>"]
+            ),
+            "</tbody></table>\n"
+          ]
+
+        _ ->
+          ""
+      end
+
+    if blocks == [] and todo == "",
+      do: "<p class=\"none\">No story yet: its lines have no values.</p>\n",
+      else: ["<section class=\"lines\">", todo, blocks, "</section>\n"]
+  end
+
+  # The step's story check, when it fails (`Datumo.Verify`).
+  defp story_outcome(%Slice{name: name}, %{stories: stories}) do
+    case Map.get(stories, name) do
+      {:fail, message, _} ->
+        [
+          "<p class=\"story-fail\">Its story fails: the code doesn't do what its lines say.</p>",
+          "<details open><summary>why</summary><pre>",
+          esc(message),
+          "</pre></details>\n"
+        ]
+
+      _ ->
+        ""
+    end
+  end
+
+  defp story_outcome(_slice, _v), do: ""
+
+  defp line_block(what, %Element{story: story} = e, slice) do
+    types = Map.new(e.fields || [])
+    sources = Map.new(story.sources)
+    personal = Keyword.keys(e.personal || [])
+    one_of = Map.new(e.one_of || [])
+
+    rows =
+      for {field, value} <- story.values do
+        markers =
+          Enum.filter(
+            [
+              Map.has_key?(sources, field) && "generated (#{source_words(sources[field])})",
+              field in (e.optional || []) && "optional",
+              Map.has_key?(one_of, field) && "one of #{Enum.join(one_of[field], ", ")}",
+              what == "event" && tag_field?(field, e.tags) && "tag",
+              field in personal && "personal",
+              field in story.derived && "derived",
+              field in story.typed && "typed"
+            ],
+            & &1
+          )
+
+        [
+          "<tr><td>",
+          esc(to_string(field)),
+          "</td><td>",
+          esc(value_text(value)),
+          "</td><td class=\"type\">",
+          esc(type_words(Map.get(types, field))),
+          "</td><td class=\"markers\">",
+          esc(Enum.join(markers, ", ")),
+          "</td></tr>"
+        ]
+      end
+
+    [
+      "<h3>",
+      what,
+      " ",
+      esc(e.name),
+      " <span class=\"origin\">",
+      origin_words(e),
+      "</span></h3>\n<table class=\"line\"><thead><tr><th>field</th><th>value</th><th>type</th>",
+      "<th>markers</th></tr></thead><tbody>",
+      rows,
+      "</tbody></table>\n",
+      derived_source(what, e, slice)
+    ]
+  end
+
+  defp source_words(:id), do: "a new id"
+  defp source_words(:now), do: "the time"
+  defp source_words({:actor, f}), do: "the caller's #{f}"
+  defp source_words(_), do: "the slice's Input"
+
+  defp tag_field?(field, tags) do
+    name = to_string(field)
+    tags = tags || []
+    name in tags or String.replace_suffix(name, "_id", "") in tags
+  end
+
+  defp type_words(nil), do: ""
+  defp type_words(type), do: inspect(type)
+
+  defp origin_words(%Element{origin: :derived, module: m}),
+    do: ["derived from its line: ", esc(inspect(m))]
+
+  defp origin_words(%Element{origin: :own, module: m}), do: ["the app's own: ", esc(inspect(m))]
+  defp origin_words(%Element{module: m}) when is_atom(m) and m != nil, do: esc(inspect(m))
+  defp origin_words(_), do: ""
+
+  defp derived_source(what, %Element{origin: :derived} = e, %Slice{type: type} = slice)
+       when type != :repeat do
+    kind = if what == "command", do: :command, else: :event
+
+    source =
+      try do
+        Datumo.Model.Derive.element_source(slice, e, kind)
+      rescue
+        _ -> nil
+      end
+
+    if source,
+      do: [
+        "<details><summary>the module, as the model derives it</summary><pre>",
+        esc(source),
+        "</pre></details>\n"
+      ],
+      else: ""
+  end
+
+  defp derived_source(_, _, _), do: ""
+
+  defp view_block(%Element{story: story} = e, _slice) do
+    rows = if story.one, do: List.wrap(story.row), else: story.rows || []
+
+    names =
+      case e.fields do
+        fields when is_list(fields) and fields != [] -> Keyword.keys(fields)
+        _ -> rows |> Enum.flat_map(&Map.keys/1) |> Enum.uniq()
+      end
+
+    marks = Map.new(story.marks)
+
+    [
+      "<h3>read model ",
+      esc(e.name || ""),
+      " <span class=\"origin\">",
+      if(story.one, do: "one record", else: "#{length(rows)} row(s)"),
+      "</span></h3>\n",
+      if(story.args,
+        do: [
+          "<p class=\"args\">args: ",
+          esc(Enum.map_join(story.args, ", ", fn {k, v} -> "#{k} = #{value_text(v)}" end)),
+          "</p>\n"
+        ],
+        else: ""
+      ),
+      "<table class=\"line\"><thead><tr>",
+      for(name <- names, do: ["<th>", esc(to_string(name)), mark_words(marks[name]), "</th>"]),
+      "</tr></thead><tbody>",
+      if(rows == [],
+        do: ["<tr><td colspan=\"#{max(length(names), 1)}\" class=\"none\">no rows</td></tr>"],
+        else:
+          for row <- rows do
+            [
+              "<tr>",
+              for(name <- names, do: ["<td>", esc(value_text(Map.get(row, name))), "</td>"]),
+              "</tr>"
+            ]
+          end
+      ),
+      "</tbody></table>\n"
+    ]
+  end
+
+  defp mark_words(nil), do: ""
+  defp mark_words(:step), do: " <span class=\"markers\">(next step)</span>"
+  defp mark_words({:derived, _}), do: " <span class=\"markers\">(derived)</span>"
+  defp mark_words({:from, from}), do: [" <span class=\"markers\">(from ", esc(from), ")</span>"]
+
+  @doc false
+  # A value as a sticky note shows it.
+  def value_text(nil), do: "nil"
+  def value_text(v) when is_binary(v), do: v
+  def value_text(%Date{} = v), do: Date.to_iso8601(v)
+  def value_text(%DateTime{} = v), do: DateTime.to_iso8601(v)
+  def value_text(%NaiveDateTime{} = v), do: NaiveDateTime.to_iso8601(v)
+  def value_text(%Time{} = v), do: Time.to_iso8601(v)
+  def value_text(%Decimal{} = v), do: Decimal.to_string(v)
+  def value_text(v) when is_atom(v), do: inspect(v)
+  def value_text(v) when is_number(v), do: to_string(v)
+  def value_text(v), do: inspect(v, limit: 8, printable_limit: 40)
 
   defp parts(%Slice{type: :state_view} = s), do: [element("read model", s.read_model)]
 
@@ -1135,6 +1404,8 @@ defmodule Datumo.Model.Diagram do
     th{background:#f1f3f5;font-weight:600}
     td.n{text-align:right;font-variant-numeric:tabular-nums}
     td.warn{color:#b3261e;font-weight:600}
+    .lines h3{font-size:13px;margin:12px 0 6px}.lines .origin,.lines .markers,.lines .type{color:#6b7280;font-weight:400}
+    .lines pre{font-size:11px;white-space:pre-wrap;background:#f6f7f9;padding:8px}
     .canvas{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:6px}
     svg{display:block;font-size:12px}
     .lane{stroke:var(--line);stroke-width:1}

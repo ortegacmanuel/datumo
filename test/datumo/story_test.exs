@@ -341,6 +341,126 @@ defmodule Datumo.StoryTest do
           do: assert({:ok, _} = Story.check(module, step))
     end
 
+    test "the model's JSON carries every line's story, repeats' included (since 0.7.96)" do
+      model = library().__datumo_model__()
+      map = model |> Model.to_map() |> Jason.encode!() |> Jason.decode!()
+      slices = Enum.flat_map(map["chapters"], & &1["slices"])
+      find = fn name -> Enum.find(slices, &(&1["name"] == name)) end
+
+      assert find.("Add book")["command"]["story"] == %{
+               "values" => [["book_id", "b1"], ["title", "The Hobbit"]],
+               "sources" => [["book_id", "id"]]
+             }
+
+      assert find.("Shelf")["read_model"]["story"]["marks"] == [
+               ["lent", "derived"],
+               ["next_step", "step"]
+             ]
+
+      assert find.("Lend book")["todo_row"] == %{"book_id" => "b1"}
+      assert find.("Lent")["step_reads"] == ["BookLent"]
+      assert [%{"lent" => true}] = find.("Lent")["read_model"]["story"]["rows"]
+
+      back = map |> Model.from_map() |> Model.to_map() |> Jason.encode!() |> Jason.decode!()
+      assert back == map
+    end
+
+    test "the IDE draws the story: values, frames, a read arrow per step (since 0.7.96)" do
+      model = library().__datumo_model__()
+      report = Datumo.Verify.run(model)
+
+      assert Enum.all?(report.stories, fn {_, outcome} -> outcome == :pass end)
+      assert %{steps_passed: 6, steps_failed: 0} = Datumo.Verify.summary(report)
+
+      [chapter] = Datumo.IDE.Layout.chapters(model, report)
+      node = fn kind, name -> Enum.find(chapter.nodes, &(&1.kind == kind and &1.name == name)) end
+
+      add = node.(:command, "AddBook")
+      assert {"book_id", "b1", [{:generated, :id}]} in add.fields
+      assert {"title", "The Hobbit", []} in add.fields
+
+      [shelf | _] = Enum.filter(chapter.nodes, &(&1.kind == :view and &1.slice == "s1-2"))
+
+      assert %{one: false, more: 0, rows: [["b1", "The Hobbit", "false", "Lend book"]]} =
+               shelf.table
+
+      # each step's arrow: the events it reads, from above it; none forward
+      kinds = Enum.map(chapter.edges, & &1.kind)
+      refute :forward in kinds
+
+      lent =
+        Enum.find(
+          chapter.nodes,
+          &(&1.kind == :view and &1[:repeat] == true and &1.slice == "s1-6")
+        )
+
+      assert [%{kind: :reads}] = Enum.filter(chapter.edges, &(&1.to == lent.id))
+      refute Enum.any?(chapter.nodes, &(&1.kind == :computed))
+
+      html = IO.iodata_to_binary(Datumo.IDE.Page.render(model, report, "now"))
+      assert html =~ "✓ Valid · 6 steps"
+      assert html =~ ~s(data-retells="Shelf")
+    end
+
+    test "a failing step is red, its computed result beside the written one (since 0.7.96)" do
+      model =
+        library(
+          @add <>
+            @shelf <>
+            @to_lend <> @lend_auto <> String.replace(@after_lend, "lent: true", "lent: false")
+        ).__datumo_model__()
+
+      report = Datumo.Verify.run(model)
+      assert {:fail, message, [%{lent: true}]} = report.stories["Lent"]
+      assert message =~ "the view isn't the step's rows"
+      refute Datumo.Verify.ok?(report)
+      assert Datumo.Verify.slice_status(report, "Lent") == :fail
+
+      [chapter] = Datumo.IDE.Layout.chapters(model, report)
+      assert [computed] = Enum.filter(chapter.nodes, &(&1.kind == :computed))
+      assert computed.fields == [{"b1 · The Hobbit · true · nil", "", []}]
+      assert Enum.any?(chapter.nodes, &(&1[:failed] == true and &1.slice == computed.slice))
+
+      html = IO.iodata_to_binary(Datumo.IDE.Page.render(model, report, "now"))
+      assert html =~ "failed"
+      assert html =~ "✗ 1 step(s)"
+
+      # the verify page lists it, linked to its step; the card says why
+      assert html =~ "5 step(s) do what their lines say, 1 don't."
+      assert html =~ ~s(<a href="#c1-s6">Lent</a>)
+      assert html =~ "Its story fails: the code doesn't do what its lines say."
+    end
+
+    test "a step that reads an event told only later gets a red arrow (since 0.7.96)" do
+      shelf = String.replace(@shelf, "reads L.BookAdded", "reads [L.BookAdded, L.BookLent]")
+
+      model = library(@add <> shelf <> @to_lend <> @lend_auto <> @after_lend).__datumo_model__()
+
+      [chapter] = Datumo.IDE.Layout.chapters(model, nil)
+      shelf_view = Enum.find(chapter.nodes, &(&1.kind == :view and &1.slice == "s1-2"))
+      assert [%{to: to}] = Enum.filter(chapter.edges, &(&1.kind == :forward))
+      assert to == shelf_view.id
+    end
+
+    test "the inspector card shows each line: value, type, markers (since 0.7.96)" do
+      model = library().__datumo_model__()
+      [chapter] = model.chapters
+      [add | _] = chapter.slices
+      card = IO.iodata_to_binary(Datumo.Model.Diagram.card(1, 1, add, chapter.name, %{}, nil))
+
+      assert card =~ "<td>book_id</td><td>b1</td>"
+      assert card =~ "generated (a new id)"
+      assert card =~ "<h3>event BookAdded"
+      assert card =~ "tag"
+
+      shelf = Enum.at(chapter.slices, 1)
+      card = IO.iodata_to_binary(Datumo.Model.Diagram.card(1, 2, shelf, chapter.name, %{}, nil))
+      assert card =~ "<h3>read model"
+      assert card =~ "(derived)"
+      assert card =~ "(next step)"
+      assert card =~ "<td>The Hobbit</td>"
+    end
+
     test "a view step whose rows aren't what the view shows fails" do
       module =
         library(

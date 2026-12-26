@@ -10,6 +10,18 @@ if Code.ensure_loaded?(Plug) do
     passing or failing with why, the architecture rules, and the slices
     without scenarios.
 
+    Since 0.7.96 the canvas tells the story: each line shows its values
+    (`field: value`) with its markers as badges; a view step shows its
+    record or its rows (at most 5, then "+k more"); a repeat is a column of
+    its own, lighter, with its own lines; each view step has an arrow from
+    each event it reads (from a chapter before, a portal; from later in
+    the chapter, a red arrow). Each step's story runs as the verification
+    does: when it fails the step is red and what the code computed shows
+    beside what the line says. A card (click) lists each line's values,
+    types, markers and origin, a derived module's source, a view step's
+    rows and args, and why its story fails. The verify panel lists the
+    failing steps and each warning rule's pending slices, linked to them.
+
     It serves only the machine it runs on: it listens on `127.0.0.1`, answers
     only requests addressed to `localhost`/`127.0.0.1` (against DNS
     rebinding), and only with the token `mix datumo.ide` prints (the first

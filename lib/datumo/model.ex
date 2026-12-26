@@ -4122,6 +4122,11 @@ defmodule Datumo.Model do
     do:
       %{"name" => s.name, "type" => "repeat", "repeats" => s.repeats}
       |> put_some("screen", Map.get(s, :screen))
+      |> put_some("command", element_to_map(s.command))
+      |> put_some("produces", Enum.map(List.wrap(s.produces), &element_to_map/1))
+      |> put_some("read_model", element_to_map(s.read_model))
+      |> put_some("step_reads", s.story && s.story[:reads])
+      |> put_some("todo_row", s.story && s.story[:todo_row] && json_value(s.story.todo_row))
 
   defp slice_to_map(%Slice{} = s) do
     %{"name" => s.name, "type" => to_string(s.type)}
@@ -4135,7 +4140,7 @@ defmodule Datumo.Model do
     |> then(
       &if(s.story && s.story[:reads], do: Map.put(&1, "step_reads", s.story.reads), else: &1)
     )
-    |> put_some("todo_row", s.story && s.story[:todo_row])
+    |> put_some("todo_row", s.story && s.story[:todo_row] && json_value(s.story.todo_row))
     |> put_some("processor", element_to_map(s.processor))
     |> put_some("todo", if(s.todo == :none, do: false, else: s.todo))
     |> put_some("scenarios_module", module_name(s.scenarios_module))
@@ -4199,6 +4204,62 @@ defmodule Datumo.Model do
           Enum.map(e.one_of, fn {f, vs} -> %{"field" => to_string(f), "values" => vs} end)
       )
       |> put_some("origin", e.origin && to_string(e.origin))
+      |> put_some("story", story_to_map(e.story))
+
+  # A line's story (since 0.7.96): its values as JSON has them (a date an
+  # ISO string, an atom a string); the field types say how to read them
+  # back (`story_element_from_map/2`).
+  defp story_to_map(%{values: values} = story) do
+    %{"values" => for({f, v} <- values, do: [to_string(f), json_value(v)])}
+    |> put_some(
+      "sources",
+      for({f, source} <- story.sources, do: [to_string(f), source_to_map(source)])
+    )
+    |> put_some("derived", Enum.map(story.derived, &to_string/1))
+    |> put_some("typed", Enum.map(story.typed, &to_string/1))
+  end
+
+  defp story_to_map(%{one: one} = story) do
+    %{"one" => one}
+    |> put_known("args", story.args && json_value(story.args))
+    |> put_known("rows", story.rows && json_value(story.rows))
+    |> put_known("row", story.row && json_value(story.row))
+    |> put_some("marks", for({f, mark} <- story.marks, do: [to_string(f), mark_to_map(mark)]))
+    |> put_some("typed", Enum.map(story.typed, &to_string/1))
+  end
+
+  defp story_to_map(_), do: nil
+
+  defp source_to_map({:actor, field}), do: %{"actor" => to_string(field)}
+  defp source_to_map(source), do: to_string(source)
+
+  defp mark_to_map(:step), do: "step"
+  defp mark_to_map({:derived, from}) when from in [nil, []], do: "derived"
+  defp mark_to_map({:derived, from}), do: %{"derived" => from}
+  defp mark_to_map({:from, from}), do: %{"from" => from}
+
+  @doc false
+  # A term as JSON has it.
+  def json_value(%Date{} = v), do: Date.to_iso8601(v)
+  def json_value(%DateTime{} = v), do: DateTime.to_iso8601(v)
+  def json_value(%NaiveDateTime{} = v), do: NaiveDateTime.to_iso8601(v)
+  def json_value(%Time{} = v), do: Time.to_iso8601(v)
+  def json_value(%Decimal{} = v), do: Decimal.to_string(v)
+  def json_value(%_{} = v), do: inspect(v)
+
+  def json_value(map) when is_map(map),
+    do: Map.new(map, fn {k, v} -> {to_string(k), json_value(v)} end)
+
+  def json_value(list) when is_list(list) do
+    if list != [] and Keyword.keyword?(list),
+      do: json_value(Map.new(list)),
+      else: Enum.map(list, &json_value/1)
+  end
+
+  def json_value(v) when is_boolean(v) or is_nil(v), do: v
+  def json_value(v) when is_atom(v), do: to_string(v)
+  def json_value(v) when is_tuple(v), do: v |> Tuple.to_list() |> json_value()
+  def json_value(v), do: v
 
   defp personal_to_map({field, opts}) do
     %{
@@ -4368,8 +4429,26 @@ defmodule Datumo.Model do
   end
 
   defp slice_from_map(%{"type" => "repeat"} = map) do
-    known!(map, ~w(name type repeats screen), "a repeat")
-    %Slice{type: :repeat, name: map["name"], repeats: map["repeats"], screen: map["screen"]}
+    known!(
+      map,
+      ~w(name type repeats screen command produces read_model step_reads todo_row),
+      "a repeat"
+    )
+
+    story =
+      if Map.has_key?(map, "step_reads") or Map.has_key?(map, "todo_row"),
+        do: %{reads: map["step_reads"] || [], todo_row: map["todo_row"]}
+
+    %Slice{
+      type: :repeat,
+      name: map["name"],
+      repeats: map["repeats"],
+      screen: map["screen"],
+      command: element_from_map(map["command"]),
+      produces: Enum.map(map["produces"] || [], &element_from_map/1),
+      read_model: element_from_map(map["read_model"]),
+      story: story
+    }
   end
 
   defp slice_from_map(map) do
@@ -4436,7 +4515,7 @@ defmodule Datumo.Model do
   defp element_from_map(map) do
     known!(
       map,
-      ~w(name label module tags fields generated optional personal labels values returns args next_step one_of origin),
+      ~w(name label module tags fields generated optional personal labels values returns args next_step one_of origin story),
       "an element"
     )
 
@@ -4460,9 +4539,64 @@ defmodule Datumo.Model do
       one_of:
         map["one_of"] &&
           Enum.map(map["one_of"], &{String.to_atom(&1["field"]), &1["values"]}),
-      origin: map["origin"] && String.to_existing_atom(map["origin"])
+      origin: map["origin"] && String.to_existing_atom(map["origin"]),
+      story: story_element_from_map(map["story"], fields || [])
     }
   end
+
+  defp story_element_from_map(nil, _fields), do: nil
+
+  defp story_element_from_map(%{"values" => values} = story, fields) do
+    types = Map.new(fields)
+    atom = &String.to_atom/1
+
+    %{
+      values:
+        for [f, v] <- values do
+          field = atom.(f)
+          {field, value_from_json(v, Map.get(types, field))}
+        end,
+      sources:
+        for([f, source] <- story["sources"] || [], do: {atom.(f), source_from_map(source)}),
+      derived: Enum.map(story["derived"] || [], atom),
+      typed: Enum.map(story["typed"] || [], atom)
+    }
+  end
+
+  defp story_element_from_map(%{"one" => one} = story, _fields) do
+    row = fn row -> Map.new(row, fn {k, v} -> {String.to_atom(k), v} end) end
+
+    %{
+      one: one,
+      args: story["args"] && row.(story["args"]),
+      rows: story["rows"] && Enum.map(story["rows"], row),
+      row: story["row"] && row.(story["row"]),
+      shows: story["rows"] not in [nil, []] or story["row"] != nil,
+      fields: nil,
+      marks: for([f, mark] <- story["marks"] || [], do: {String.to_atom(f), mark_from_map(mark)}),
+      typed: Enum.map(story["typed"] || [], &String.to_atom/1),
+      shape_problems: []
+    }
+  end
+
+  defp source_from_map(%{"actor" => field}), do: {:actor, String.to_atom(field)}
+  defp source_from_map(source), do: String.to_atom(source)
+
+  defp mark_from_map("step"), do: :step
+  defp mark_from_map("derived"), do: {:derived, []}
+  defp mark_from_map(%{"derived" => from}), do: {:derived, from}
+  defp mark_from_map(%{"from" => from}), do: {:from, from}
+
+  # A JSON value read back by its field's type.
+  defp value_from_json(v, :date) when is_binary(v), do: Date.from_iso8601!(v)
+
+  defp value_from_json(v, :utc_datetime) when is_binary(v),
+    do: v |> DateTime.from_iso8601() |> elem(1)
+
+  defp value_from_json(v, :naive_datetime) when is_binary(v), do: NaiveDateTime.from_iso8601!(v)
+  defp value_from_json(v, :time) when is_binary(v), do: Time.from_iso8601!(v)
+  defp value_from_json(v, :decimal) when is_binary(v), do: Decimal.new(v)
+  defp value_from_json(v, _type), do: v
 
   defp returns_from_map(nil), do: nil
   defp returns_from_map("list"), do: :list

@@ -138,16 +138,35 @@ defmodule Datumo.Model.Story do
   events decided, the rows shown); `{:error, message}` otherwise.
   """
   def check(model, title) do
+    case result(model, title) do
+      {:error, message, _computed} -> {:error, message}
+      ok -> ok
+    end
+  end
+
+  @doc """
+  As `check/2`, with what the step computed when it isn't its lines
+  (since 0.7.96, for the IDE to show it beside them): `{:ok, value}` or
+  `{:error, message, computed}`, `computed` `nil` when nothing was.
+  """
+  def result(model, title) do
     model = model(model)
 
     case Enum.find(steps(model), &(&1.title == title)) do
-      nil -> {:error, "no step #{inspect(title)} in the model's story"}
-      step -> run(model, step, given(model, title))
+      nil ->
+        {:error, "no step #{inspect(title)} in the model's story", nil}
+
+      step ->
+        case run(model, step, given(model, title)) do
+          {:error, message} -> {:error, message, nil}
+          other -> other
+        end
     end
   rescue
     error ->
       {:error,
-       "story: #{title}\nthe slice raised:\n" <> Exception.format(:error, error, __STACKTRACE__)}
+       "story: #{title}\nthe slice raised:\n" <> Exception.format(:error, error, __STACKTRACE__),
+       nil}
   end
 
   defp run(_model, %Step{slice: %Slice{type: :state_view}} = step, given) do
@@ -162,7 +181,8 @@ defmodule Datumo.Model.Story do
          header(step, given) <>
            "the view isn't the step's #{if story.one, do: "row", else: "rows"}\n" <>
            "expected: #{inspect(expected, pretty: true)}\n" <>
-           "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)}
+           "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run),
+         run.value}
   end
 
   defp run(model, %Step{slice: %Slice{type: :automation} = slice} = step, given) do
@@ -192,7 +212,7 @@ defmodule Datumo.Model.Story do
        header(step, given) <>
          "the decision isn't the step's event lines\n" <>
          "expected: #{inspect({:ok, expected}, pretty: true)}\n" <>
-         "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run)}
+         "result: #{inspect(run.value, pretty: true)}" <> Datumo.Scenario.unread(run), run.value}
     end
   end
 

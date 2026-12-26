@@ -29,6 +29,7 @@ defmodule Datumo.IDE.Layout do
   @top 74
   @left 40
   @max_rows 10
+  @max_table_rows 5
   @wire_row 15
   @nav_lift 22
 
@@ -37,7 +38,7 @@ defmodule Datumo.IDE.Layout do
   def row, do: @row
 
   @doc "Every chapter's page: `[%{n, name, slices, width, height, lanes, nodes, edges}]`."
-  def chapters(%Model{} = model) do
+  def chapters(%Model{} = model, report \\ nil) do
     # the slices' chapters, for repeats to point at: {:home, slice name} → n
     homes =
       for {chapter, n} <- Enum.with_index(model.chapters, 1),
@@ -46,12 +47,25 @@ defmodule Datumo.IDE.Layout do
           into: %{},
           do: {{:home, s.name}, n}
 
-    producers = Map.merge(producers(model), homes)
+    originals =
+      for {_, %Slice{type: type} = s} <- Model.all_slices(model),
+          type != :repeat,
+          into: %{},
+          do: {{:slice, s.name}, s}
+
+    chapters =
+      for {chapter, n} <- Enum.with_index(model.chapters, 1),
+          into: %{},
+          do: {{:chapter, chapter.name}, {n, chapter.slices}}
+
+    producers =
+      producers(model) |> Map.merge(homes) |> Map.merge(originals) |> Map.merge(chapters)
+
     ctx = Wireframe.context(model)
 
     model.chapters
     |> Enum.with_index(1)
-    |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers, ctx) end)
+    |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers, ctx, report) end)
   end
 
   # event name → [{chapter n, chapter name, slice name}]
@@ -70,12 +84,14 @@ defmodule Datumo.IDE.Layout do
     end
   end
 
-  defp chapter(n, chapter, producers, ctx) do
+  defp chapter(n, chapter, producers, ctx, report) do
     columns =
       chapter.slices
       |> Enum.with_index()
       |> Enum.map(fn {slice, i} ->
-        n |> column(i, slice, chapter.name, producers) |> with_screen(n, chapter.name, ctx)
+        n
+        |> column(i, slice, chapter.name, producers, report)
+        |> with_screen(n, chapter.name, ctx)
       end)
 
     nav? =
@@ -137,26 +153,7 @@ defmodule Datumo.IDE.Layout do
 
   # A retired slice (a tombstone) keeps only its events: no actor, no
   # command or view, no portals.
-  defp column(n, i, %Slice{type: :repeat} = s, _chapter, producers) do
-    target = producers[{:home, s.repeats}]
-
-    flow = [
-      %{
-        slice: slice_id(n, i),
-        column: i,
-        id: "n#{n}-#{i + 1}-r",
-        kind: :repeat,
-        name: s.repeats,
-        module: nil,
-        fields: [{if(target, do: "repeats · ch. #{target}", else: "repeats"), "", nil}],
-        target: target
-      }
-    ]
-
-    %{i: i, slice: s, who: [], flow: flow, events: []}
-  end
-
-  defp column(n, i, %Slice{status: :retired} = s, _chapter, _producers) do
+  defp column(n, i, %Slice{status: :retired} = s, _chapter, _producers, _report) do
     base = %{slice: slice_id(n, i), column: i}
 
     events =
@@ -170,28 +167,67 @@ defmodule Datumo.IDE.Layout do
         })
       end
 
-    %{i: i, slice: s, who: [], flow: [], events: events}
+    %{i: i, slice: s, original: s, who: [], flow: [], events: events}
   end
 
-  defp column(n, i, %Slice{} = s, chapter, producers) do
+  # A step: a slice where it's built, or a repeat retelling it later (since
+  # 0.7.96 a repeat is a whole column too: its own lines, drawn lighter,
+  # pointing at the original). `original` is the slice the step tells.
+  defp column(n, i, %Slice{} = s, chapter, producers, report) do
+    repeat? = s.type == :repeat
+    original = if repeat?, do: producers[{:slice, s.repeats}], else: s
     id = fn kind, k -> "n#{n}-#{i + 1}-#{kind}#{k}" end
-    base = %{slice: slice_id(n, i), column: i}
+
+    base =
+      %{slice: slice_id(n, i), column: i}
+      |> Map.merge(
+        if repeat?,
+          do: %{repeat: true, original: s.repeats, target: producers[{:home, s.repeats}]},
+          else: %{}
+      )
+
+    if original == nil do
+      # a repeat of a slice the model doesn't have (an imported model)
+      flow = [
+        Map.merge(base, %{
+          id: id.("r", ""),
+          kind: :repeat,
+          name: s.repeats,
+          module: nil,
+          fields: [{"repeats", "", []}]
+        })
+      ]
+
+      %{i: i, slice: s, original: nil, who: [], flow: flow, events: []}
+    else
+      step(i, s, original, base, id, chapter, producers, report)
+    end
+  end
+
+  defp step(i, s, original, base, id, chapter, producers, report) do
+    repeat? = s.type == :repeat
+    outcome = report && Map.get(report.stories, s.name)
+    # a step whose story fails is drawn red, its computed result beside it
+    base = if match?({:fail, _, _}, outcome), do: Map.put(base, :failed, true), else: base
 
     who =
-      case s.type do
-        :automation ->
+      cond do
+        repeat? ->
+          []
+
+        original.type == :automation ->
           [
             Map.merge(base, %{
               id: id.("p", ""),
               kind: :processor,
-              name: s.processor.name,
-              module: s.processor.module,
-              fields: []
+              name: original.processor.name,
+              module: original.processor.module,
+              fields: todo_fields(s)
             })
           ]
 
-        _ ->
-          name = if s.access, do: to_string(s.access), else: "internal"
+        true ->
+          name = if original.access, do: to_string(original.access), else: "internal"
 
           [
             Map.merge(base, %{
@@ -205,50 +241,62 @@ defmodule Datumo.IDE.Layout do
       end
 
     flow =
-      case s.type do
+      case original.type do
         :state_view ->
           [
             Map.merge(base, %{
               id: id.("v", ""),
               kind: :view,
-              name: view_name(s),
-              module: s.read_model.module,
-              fields: []
+              name: view_name(original),
+              module: original.read_model.module,
+              fields: if(told_view?(s.read_model), do: [], else: [no_story()]),
+              table: table(s.read_model, original.read_model),
+              hint: "reads, every step: " <> Enum.join(original.reads, ", ")
             })
-          ]
+          ] ++ computed(base, id, outcome, {:view, view_names(original.read_model)})
 
         _ ->
           [
             Map.merge(base, %{
               id: id.("c", ""),
               kind: :command,
-              name: s.command.name,
-              module: s.command.module,
-              fields: command_fields(s.command.module)
+              name: original.command.name,
+              module: original.command.module,
+              fields: line_fields(:command, s.command, original.command)
             })
           ]
       end
 
     events =
-      for {e, k} <- Enum.with_index(s.produces) do
+      for {e, k} <- Enum.with_index(List.wrap(s.produces)) do
         Map.merge(base, %{
           id: id.("e", k),
           kind: :event,
           name: e.name,
           module: e.module,
-          fields: event_fields(e)
+          fields: line_fields(:event, e, e)
         })
-      end
+      end ++ if(original.type == :state_view, do: [], else: computed(base, id, outcome, :decide))
 
-    # A view reading events another chapter produces: one portal per event.
+    # What the step reads from outside its chapter: produced in a chapter
+    # before (the story runs chapter after chapter), or nowhere in it.
+    {n, slices} = producers[{:chapter, chapter}]
+
+    above =
+      slices |> Enum.take(i) |> Enum.flat_map(&List.wrap(&1.produces)) |> MapSet.new(& &1.name)
+
     portals =
-      if s.type == :state_view do
-        for {event, k} <- Enum.with_index(s.reads),
-            from <- [Map.get(producers, event, [])],
-            not Enum.any?(from, fn {_, name, _} -> name == chapter end) do
+      if original.type == :state_view do
+        for {event, k} <- Enum.with_index(step_reads(s, original)),
+            not MapSet.member?(above, event),
+            from = Map.get(producers, event, []),
+            earlier = Enum.filter(from, fn {cn, _, _} -> cn < n end),
+            earlier != [] or from == [] do
+          from = if earlier != [], do: earlier, else: from
+
           where =
             case from do
-              [] -> "produced elsewhere"
+              [] -> "from outside the story"
               [{cn, _, slice} | _] -> "ch. #{cn} · #{slice}"
             end
 
@@ -263,16 +311,66 @@ defmodule Datumo.IDE.Layout do
             kind: :portal,
             name: event,
             module: nil,
-            fields: [{where, "", nil}],
+            fields: [{where, "", []}],
             target: target
           })
+          |> Map.delete(:repeat)
         end
       else
         []
       end
 
-    %{i: i, slice: s, who: who, flow: flow, events: events ++ portals}
+    %{i: i, slice: s, original: original, who: who, flow: flow, events: events ++ portals}
   end
+
+  # What a view step reads: its own `reads` (since 0.7.94), or, on a line of
+  # before, the view's.
+  defp step_reads(%Slice{story: %{reads: reads}}, _original) when is_list(reads), do: reads
+  defp step_reads(%Slice{type: :repeat}, _original), do: []
+  defp step_reads(_s, original), do: original.reads
+
+  # When the story check of the step failed with a computed value: what it
+  # computed, under the written lines (since 0.7.96).
+  defp computed(base, id, {:fail, _message, value}, kind) when value != nil do
+    lines =
+      case {kind, value} do
+        {{:view, names}, rows} when is_list(rows) -> Enum.map(rows, &row_text(&1, names))
+        {{:view, names}, row} -> [row_text(row, names)]
+        {:decide, {:ok, events}} -> Enum.map(events, &event_text/1)
+        {:decide, other} -> [value_text(other)]
+      end
+
+    [
+      Map.merge(Map.drop(base, [:repeat, :failed, :original, :target]), %{
+        id: id.("x", ""),
+        kind: :computed,
+        name: "computed",
+        module: nil,
+        fields: Enum.map(if(lines == [], do: ["(nothing)"], else: lines), &{&1, "", []})
+      })
+    ]
+  end
+
+  defp computed(_base, _id, _outcome, _kind), do: []
+
+  defp event_text(%{__struct__: module} = event) do
+    name = module |> Module.split() |> List.last()
+    values = event |> Map.from_struct() |> Map.values() |> Enum.map_join(" · ", &value_text/1)
+    name <> " · " <> values
+  end
+
+  defp event_text(other), do: value_text(other)
+
+  # A row as the frame writes it: its values, in the view's field order.
+  defp row_text(row, names) when is_map(row) do
+    names = if names == [], do: row |> Map.keys() |> Enum.sort(), else: names
+    Enum.map_join(names, " · ", &value_text(Map.get(row, &1)))
+  end
+
+  defp row_text(other, _names), do: value_text(other)
+
+  defp view_names(%Element{fields: fields}) when is_list(fields), do: Keyword.keys(fields)
+  defp view_names(_), do: []
 
   # A step with a screen: its wireframe in the top lane, in place of who may
   # call it (the wireframe's title says who).
@@ -305,6 +403,10 @@ defmodule Datumo.IDE.Layout do
   defp view_name(%Slice{name: name}), do: name
 
   defp node_h(%{kind: :access}), do: 28
+
+  defp node_h(%{kind: :view, table: table}) when table != nil,
+    do: @head + table_lines(table) * @row + @pad
+
   defp node_h(%{kind: :screen, rows: rows}), do: length(rows) * @wire_row + 2 * @pad
 
   defp node_h(%{fields: fields}),
@@ -332,44 +434,104 @@ defmodule Datumo.IDE.Layout do
   end
 
   def max_rows, do: @max_rows
+  def max_table_rows, do: @max_table_rows
+
+  @doc false
+  # The lines a view's frame takes: its args, then its fields (a record) or
+  # its columns' names and rows, or the note that it shows none.
+  def table_lines(%{one: true, fields: fields} = t), do: args_line(t) + max(length(fields), 1)
+
+  def table_lines(%{rows: rows, more: more} = t),
+    do: args_line(t) + 1 + max(length(rows), 1) + if(more > 0, do: 1, else: 0)
+
+  def table_lines(%{none: true} = t), do: args_line(t) + 1
+
+  defp args_line(%{args: nil}), do: 0
+  defp args_line(_), do: 1
   def wire_row, do: @wire_row
 
+  # Per step (since 0.7.96): a command into its events; a view step's reads
+  # from the event lines above it (`:forward` when the only producer is
+  # below: what `Datumo.Rules.LeftOnly` refuses); a to-do view into its
+  # processor; a processor into its command.
   defp edges(placed) do
-    events =
-      for c <- placed, n <- c.events, n.kind == :event, reduce: %{} do
-        acc -> Map.put_new(acc, n.name, n)
-      end
-
-    views = for c <- placed, n <- c.flow, n.kind == :view, into: %{}, do: {n.name, n}
-
-    placed
-    |> Enum.flat_map(fn c ->
+    Enum.flat_map(placed, fn c ->
       s = c.slice
+      original = c.original
 
-      case s.type do
-        _ when s.status == :retired or s.type == :repeat ->
+      cond do
+        original == nil or s.status == :retired ->
           []
 
-        :state_change ->
-          [cmd] = c.flow
-          for e <- c.events, do: {cmd, e, :produces}
+        original.type == :state_view ->
+          [view | _] = c.flow
+          portals = for p <- c.events, p.kind == :portal, into: %{}, do: {p.name, p}
 
-        :automation ->
-          [proc] = c.who
-          [cmd] = c.flow
-          todo = if is_binary(s.todo), do: views[s.todo]
+          # A view of before (no rows on its lines) says all it reads on its
+          # owning step: nothing there reads ahead.
+          stepped? = told_view?(s.read_model)
 
-          [{proc, cmd, :issues}] ++
-            for(e <- c.events, do: {cmd, e, :produces}) ++
-            if(todo, do: [{todo, proc, :todo}], else: [])
+          for type <- step_reads(s, original),
+              edge = read_edge(type, c, placed, portals, view, stepped?),
+              edge != nil,
+              do: edge
 
-        :state_view ->
-          [view] = c.flow
-          portals = for p <- c.events, p.kind == :portal, do: {p, view, :reads}
-          local = for name <- s.reads, e <- List.wrap(events[name]), do: {e, view, :reads}
-          local ++ portals
+        true ->
+          [cmd | _] = c.flow
+          produced = for e <- c.events, e.kind == :event, do: {cmd, e, :produces}
+
+          case c.who do
+            [%{kind: :processor} = proc] ->
+              todo =
+                if is_binary(original.todo) do
+                  match = &(&1.kind == :view and &1.name == todo_name(original))
+                  latest(placed, c.i, match) || earliest_after(placed, c.i, match)
+                end
+
+              [{proc, cmd, :issues}] ++
+                produced ++ if(todo, do: [{todo, proc, :todo}], else: [])
+
+            _ ->
+              produced
+          end
       end
     end)
+  end
+
+  defp todo_name(%Slice{todo: todo}), do: todo
+
+  defp read_edge(type, c, placed, portals, view, stepped?) do
+    match = &(&1.kind == :event and &1.name == type)
+
+    cond do
+      above = latest(placed, c.i, match) ->
+        {above, view, :reads}
+
+      portal = portals[type] ->
+        {portal, view, :reads}
+
+      below = earliest_after(placed, c.i, match) ->
+        {below, view, if(stepped?, do: :forward, else: :reads)}
+
+      true ->
+        nil
+    end
+  end
+
+  # The last node matching in the columns before `i`.
+  defp latest(placed, i, match) do
+    placed
+    |> Enum.filter(&(&1.i < i))
+    |> Enum.flat_map(&(&1.who ++ &1.flow ++ &1.events))
+    |> Enum.filter(match)
+    |> List.last()
+  end
+
+  defp earliest_after(placed, i, match) do
+    placed
+    |> Enum.filter(&(&1.i > i))
+    |> Enum.flat_map(&(&1.who ++ &1.flow ++ &1.events))
+    |> Enum.find(match)
   end
 
   # A screen and its step: a view shows on it, a command is issued from it;
@@ -434,6 +596,115 @@ defmodule Datumo.IDE.Layout do
 
   ## Fields
 
+  # A line's fields as its sticky note says them (since 0.7.96): `{name,
+  # value, markers}`; a line without values shows its types and says it has
+  # no story yet.
+  defp line_fields(_kind, nil, _), do: []
+
+  defp line_fields(kind, %Element{story: %{values: values} = story} = line, shape) do
+    personal = Keyword.keys(shape.personal || [])
+    one_of = Keyword.keys(shape.one_of || line.one_of || [])
+    tags = shape.tags || []
+    sources = Map.new(story.sources)
+
+    for {field, value} <- values do
+      name = to_string(field)
+
+      markers =
+        case kind do
+          :command ->
+            [
+              Map.has_key?(sources, field) && {:generated, sources[field]},
+              field in (shape.optional || []) && :optional,
+              field in one_of && :one_of
+            ]
+
+          :event ->
+            [
+              tag?(name, tags) && :tag,
+              field in personal && :personal,
+              field in story.derived && :derived
+            ]
+        end
+
+      {name, value_text(value), Enum.filter(markers, & &1)}
+    end
+  end
+
+  defp line_fields(:command, %Element{module: module}, _),
+    do: command_fields(module) ++ [no_story()]
+
+  defp line_fields(:event, %Element{} = e, _), do: event_fields(e) ++ [no_story()]
+
+  defp no_story, do: {"no story yet", "", [:note]}
+
+  defp tag?(name, tags), do: name in tags or String.replace_suffix(name, "_id", "") in tags
+
+  # An automation's to-do row, on its processor.
+  defp todo_fields(%Slice{story: %{todo_row: row}}) when row not in [nil, []] do
+    for {field, value} <- row, do: {to_string(field), value_text(value), [:row]}
+  end
+
+  defp todo_fields(_), do: []
+
+  defp told_view?(%Element{story: %{one: _}}), do: true
+  defp told_view?(_), do: false
+
+  # A view step's frame: the rows it shows (five at most) or its record.
+  @doc false
+  # A view step's frame: its record, or its rows cut at `max_table_rows/0`.
+  def table(%Element{story: %{one: _} = story}, shape) do
+    marks = Map.new((shape.story && shape.story[:marks]) || []) |> Map.merge(Map.new(story.marks))
+
+    names =
+      case shape.fields do
+        fields when is_list(fields) and fields != [] -> Keyword.keys(fields)
+        _ -> story_names(story)
+      end
+
+    args =
+      story.args &&
+        Enum.map_join(story.args, ", ", fn {k, v} -> "#{k} = #{value_text(v)}" end)
+
+    if story.one do
+      fields =
+        case story.row do
+          nil ->
+            [{"no record", "", [:note]}]
+
+          row ->
+            for name <- names,
+                do: {to_string(name), value_text(Map.get(row, name)), mark(marks[name])}
+        end
+
+      %{one: true, args: args, fields: fields}
+    else
+      {shown, rest} = Enum.split(story.rows || [], @max_table_rows)
+
+      %{
+        one: false,
+        args: args,
+        cols: Enum.map(names, &{to_string(&1), mark(marks[&1])}),
+        rows: for(row <- shown, do: Enum.map(names, &value_text(Map.get(row, &1)))),
+        more: length(rest)
+      }
+    end
+  end
+
+  def table(_line, _shape), do: nil
+
+  defp story_names(%{rows: [row | _]}), do: Map.keys(row)
+  defp story_names(%{row: row}) when is_map(row), do: Map.keys(row)
+  defp story_names(_), do: []
+
+  defp mark(nil), do: []
+  defp mark(:step), do: [:step]
+  defp mark({:derived, _}), do: [:derived]
+  defp mark({:from, _}), do: [:from]
+
+  @doc false
+  def value_text(v), do: Datumo.Model.Diagram.value_text(v)
+
   defp command_fields(nil), do: []
 
   defp command_fields(module) do
@@ -444,7 +715,8 @@ defmodule Datumo.IDE.Layout do
           else: []
 
       for f <- module.__schema__(:fields) do
-        {to_string(f), type_name(module.__schema__(:type, f)), if(f in generated, do: :generated)}
+        {to_string(f), type_name(module.__schema__(:type, f)),
+         if(f in generated, do: [:generated], else: [])}
       end
     else
       struct_fields(module, [])
@@ -462,8 +734,7 @@ defmodule Datumo.IDE.Layout do
       |> Enum.sort()
       |> Enum.map(fn f ->
         name = to_string(f)
-        tag? = name in tags or String.replace_suffix(name, "_id", "") in tags
-        {name, "", if(tag?, do: :tag)}
+        {name, "", if(tag?(name, tags), do: [:tag], else: [])}
       end)
     else
       []

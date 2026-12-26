@@ -22,6 +22,8 @@ defmodule Datumo.VerifyTest do
              slices: 2,
              passed: 1,
              failed: 1,
+             steps_passed: 0,
+             steps_failed: 0,
              without_scenarios: 1,
              breaches: 0,
              warnings: 0

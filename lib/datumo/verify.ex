@@ -23,13 +23,14 @@ defmodule Datumo.Verify do
 
   alias Datumo.Model
 
-  defstruct model: nil, scenarios: %{}, rules: nil, warnings: nil
+  defstruct model: nil, scenarios: %{}, stories: %{}, rules: nil, warnings: nil
 
   @type outcome :: :pass | {:fail, String.t()}
 
   @type t :: %__MODULE__{
           model: Model.t(),
           scenarios: %{String.t() => [{String.t(), outcome()}]},
+          stories: %{String.t() => :pass | {:fail, String.t(), term()}},
           rules: nil | [{atom(), String.t(), [String.t()]}],
           warnings: nil | [{atom(), String.t(), [String.t()]}]
         }
@@ -76,7 +77,26 @@ defmodule Datumo.Verify do
           {for({:error, r} <- ran, do: r), for({:warning, r} <- ran, do: r)}
       end
 
-    %__MODULE__{model: model, scenarios: scenarios, rules: rules, warnings: warnings}
+    # Each told step of the story (since 0.7.96), by its title: what `mix
+    # test` checks, with what it computed when it isn't its lines.
+    stories =
+      for step <- Datumo.Model.Story.checked(model), into: %{} do
+        outcome =
+          case Datumo.Model.Story.result(model, step.title) do
+            {:ok, _} -> :pass
+            {:error, message, computed} -> {:fail, message, computed}
+          end
+
+        {step.title, outcome}
+      end
+
+    %__MODULE__{
+      model: model,
+      scenarios: scenarios,
+      stories: stories,
+      rules: rules,
+      warnings: warnings
+    }
   end
 
   defp safely(fun) do
@@ -85,11 +105,27 @@ defmodule Datumo.Verify do
     error -> ["the rule raised: " <> Exception.message(error)]
   end
 
-  @doc "A slice's state: `:pass`, `:fail`, or `:none` when it has no scenarios."
-  def slice_status(%__MODULE__{scenarios: scenarios}, slice_name) do
-    case Map.get(scenarios, slice_name, []) do
-      [] -> :none
-      outcomes -> if Enum.all?(outcomes, &(elem(&1, 1) == :pass)), do: :pass, else: :fail
+  @doc """
+  A slice's state: `:pass`, `:fail`, or `:none` when nothing checks it: no
+  scenarios and (since 0.7.96) no story step.
+  """
+  def slice_status(%__MODULE__{scenarios: scenarios} = report, slice_name) do
+    outcomes =
+      Map.get(scenarios, slice_name, [])
+      |> Enum.map(&elem(&1, 1))
+      |> Kernel.++(story(report, slice_name))
+
+    cond do
+      outcomes == [] -> :none
+      Enum.all?(outcomes, &(&1 == :pass)) -> :pass
+      true -> :fail
+    end
+  end
+
+  defp story(%__MODULE__{stories: stories}, slice_name) do
+    case Map.get(stories, slice_name) do
+      nil -> []
+      outcome -> [outcome]
     end
   end
 
@@ -109,6 +145,8 @@ defmodule Datumo.Verify do
       slices: length(Model.slices(report.model)),
       passed: Enum.count(outcomes, &(elem(&1, 1) == :pass)),
       failed: Enum.count(outcomes, &(elem(&1, 1) != :pass)),
+      steps_passed: report.stories |> Map.values() |> Enum.count(&(&1 == :pass)),
+      steps_failed: report.stories |> Map.values() |> Enum.count(&(&1 != :pass)),
       without_scenarios: length(without_scenarios(report)),
       breaches:
         if(report.rules,
@@ -123,7 +161,7 @@ defmodule Datumo.Verify do
     }
   end
 
-  @doc "The slices with no scenarios, as `{chapter, slice name}`."
+  @doc "The slices nothing checks (no scenarios, no story), as `{chapter, slice name}`."
   def without_scenarios(%__MODULE__{model: model} = report) do
     for {chapter, slice} <- Model.slices(model),
         slice_status(report, slice.name) == :none,
@@ -133,7 +171,7 @@ defmodule Datumo.Verify do
   @doc "True when every scenario passes and no rule is broken."
   def ok?(%__MODULE__{} = report) do
     s = summary(report)
-    s.failed == 0 and s.breaches == 0
+    s.failed == 0 and s.steps_failed == 0 and s.breaches == 0
   end
 
   @doc """
@@ -187,6 +225,13 @@ defmodule Datumo.Verify do
                 end
               end
           }
+        end,
+      "stories" =>
+        for {title, outcome} <- Enum.sort(report.stories) do
+          case outcome do
+            :pass -> %{"step" => title, "status" => "pass"}
+            {:fail, message, _} -> %{"step" => title, "status" => "fail", "message" => message}
+          end
         end,
       "lifecycle" => report |> lifecycle() |> stringify(),
       "rules" =>

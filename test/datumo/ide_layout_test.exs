@@ -31,7 +31,7 @@ defmodule Datumo.IDE.LayoutTest do
     assert xs == Enum.sort(xs)
   end
 
-  test "a repeat: its own column, one node pointing at the original's chapter, no edges" do
+  test "a repeat: its own column, its own lines, lighter, pointing at the original's chapter" do
     model =
       Datumo.Model.from_map(%{
         "datumo_model" => 1,
@@ -53,13 +53,18 @@ defmodule Datumo.IDE.LayoutTest do
     [_, focus] = Layout.chapters(model)
     assert [%{name: "Lend again", type: :repeat}] = focus.slices
 
-    assert [%{kind: :repeat, name: "Lend", target: 1, fields: [{"repeats · ch. 1", _, _}]}] =
+    assert [%{kind: :command, name: "Lend Book", repeat: true, original: "Lend", target: 1}] =
              focus.nodes
 
     assert focus.edges == []
 
     html = IO.iodata_to_binary(Datumo.IDE.Page.render(model, nil, "now"))
-    assert html =~ ~s(data-original="Lend")
+    assert html =~ ~s(data-retells="Lend")
+    assert html =~ ~s(class="node k-command repeat")
+    # told in place: it opens its own card, it doesn't jump to the original
+    refute html =~
+             ~s(class="node k-command repeat" data-id="n2-1-c" data-slice="s2-1" data-target)
+
     assert html =~ "<span class=\"kind\">repeat</span> Lend again"
   end
 
@@ -75,11 +80,13 @@ defmodule Datumo.IDE.LayoutTest do
   test "a command's fields come from its schema, with their types and the generated ones" do
     [chapter] = Layout.chapters(Datumo.VerifyTest.Model.__datumo_model__())
     command = Enum.find(chapter.nodes, &(&1.kind == :command))
-    assert {"book_id", "string", nil} in command.fields
+    assert {"book_id", "string", []} in command.fields
 
     event = Enum.find(chapter.nodes, &(&1.kind == :event))
-    assert {"book_id", "", :tag} in event.fields
-    assert {"loan_id", "", nil} in event.fields
+    assert {"book_id", "", [:tag]} in event.fields
+    assert {"loan_id", "", []} in event.fields
+    # a line without values says so
+    assert {"no story yet", "", [:note]} in event.fields
   end
 
   test "an event a view reads from elsewhere is a portal under it" do
@@ -87,7 +94,26 @@ defmodule Datumo.IDE.LayoutTest do
     portal = Enum.find(chapter.nodes, &(&1.kind == :portal))
     assert portal.name == "BookAdded"
     assert portal.target == nil
-    assert [{"produced elsewhere", "", nil}] = portal.fields
+    assert [{"from outside the story", "", []}] = portal.fields
     assert Enum.any?(chapter.edges, &(&1.from == portal.id and &1.kind == :reads))
+  end
+
+  test "a view frame shows at most 5 rows, then how many more (since 0.7.96)" do
+    rows = for n <- 1..7, do: %{book_id: "b#{n}", title: "T#{n}"}
+
+    line = %Datumo.Model.Element{
+      fields: [book_id: :string, title: :string],
+      story: %{one: false, args: [shelf: "s1"], rows: rows, row: nil, marks: [title: :step]}
+    }
+
+    assert %{one: false, args: "shelf = s1", more: 2, rows: shown, cols: cols} =
+             Layout.table(line, line)
+
+    assert length(shown) == Layout.max_table_rows()
+    assert hd(shown) == ["b1", "T1"]
+    assert {"title", [:step]} in cols
+
+    one = %{line | story: %{line.story | one: true, rows: nil, row: nil}}
+    assert %{one: true, fields: [{"no record", "", [:note]}]} = Layout.table(one, one)
   end
 end

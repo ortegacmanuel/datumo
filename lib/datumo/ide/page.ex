@@ -10,7 +10,7 @@ defmodule Datumo.IDE.Page do
   alias Datumo.Verify
 
   def render(%Datumo.Model{} = model, report, stamp, opts \\ []) do
-    chapters = Layout.chapters(model)
+    chapters = Layout.chapters(model, report)
     producers = Diagram.producers(model)
     numbered = model.chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
     version = Application.spec(:datumo, :vsn) |> to_string()
@@ -155,9 +155,9 @@ defmodule Datumo.IDE.Page do
 
           if Verify.ok?(report),
             do:
-              ~s(<a class="chip ok" data-lens-link="verify">✓ Valid · #{s.passed} scenarios</a>),
+              ~s(<a class="chip ok" data-lens-link="verify">✓ Valid · #{s.steps_passed} steps · #{s.passed} scenarios</a>),
             else:
-              ~s[<a class="chip bad" data-lens-link="verify">✗ #{s.failed} failing · #{s.breaches} rule breach(es)</a>]
+              ~s[<a class="chip bad" data-lens-link="verify">✗ #{s.steps_failed} step(s) · #{s.failed} scenario(s) failing · #{s.breaches} rule breach(es)</a>]
       end
 
     slices = model |> Datumo.Model.slices() |> length()
@@ -284,13 +284,20 @@ defmodule Datumo.IDE.Page do
   end
 
   defp node_svg(n, names) do
-    rows = Layout.max_rows()
-    {shown, rest} = Enum.split(n.fields, rows)
     w = n.w
 
     [
-      "<g class=\"node k-#{n.kind}\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\"",
-      if(n[:target], do: " data-target=\"#{n.target}\"", else: ""),
+      "<g class=\"node k-#{n.kind}#{if n[:repeat], do: " repeat", else: ""}#{if n[:failed], do: " failed", else: ""}\" data-id=\"#{n.id}\" data-slice=\"#{n.slice}\"",
+      # A portal or an unplaced repeat jumps elsewhere; a repeat told in
+      # place opens its own card (its lines), linked to the original by name.
+      if(n[:target] && n.kind in [:portal, :repeat],
+        do: " data-target=\"#{n.target}\"",
+        else: ""
+      ),
+      if(n[:original],
+        do: [" data-retells=\"", esc(n.original), "\""],
+        else: ""
+      ),
       # what the Live lens matches its numbers to
       case n.kind do
         k when k in [:event, :portal] -> [" data-event=\"", esc(n.name), "\""]
@@ -302,6 +309,8 @@ defmodule Datumo.IDE.Page do
       " transform=\"translate(#{n.x} #{n.y})\"><title>",
       esc(n.name),
       if(n.module, do: ["\n", esc(inspect(n.module))], else: ""),
+      if(n[:repeat], do: ["\nretells ", esc(n.original)], else: ""),
+      if(n[:hint], do: ["\n", esc(n.hint)], else: ""),
       "</title>",
       "<rect class=\"body\" width=\"#{w}\" height=\"#{n.h}\" rx=\"5\"/>",
       "<path class=\"head\" d=\"M0,5 a5,5 0 0 1 5,-5 h#{w - 10} a5,5 0 0 1 5,5 v#{Layout.head() - 5} h-#{w} z\"/>",
@@ -309,41 +318,155 @@ defmodule Datumo.IDE.Page do
       case n.kind do
         :portal -> "↗ "
         :repeat -> "↻ "
-        _ -> ""
+        _ -> if n[:repeat], do: "↻ ", else: ""
       end,
       esc(truncate(n.name, 28)),
       "</text>",
-      for {{name, type, flag}, i} <- Enum.with_index(shown) do
-        y = Layout.head() + 12 + i * Layout.row()
-
-        [
-          "<text class=\"field#{if flag, do: " f-#{flag}", else: ""}\" x=\"9\" y=\"#{y}\">",
-          case flag do
-            :tag -> "# "
-            :generated -> "◆ "
-            nil -> ""
-          end,
-          esc(truncate(name, if(type == "", do: 30, else: 20))),
-          "</text>",
-          if(type != "",
-            do: [
-              "<text class=\"type\" x=\"#{w - 9}\" y=\"#{y}\" text-anchor=\"end\">",
-              esc(truncate(type, 12)),
-              "</text>"
-            ],
-            else: ""
-          )
-        ]
-      end,
-      if(rest != [],
-        do: [
-          "<text class=\"field more\" x=\"9\" y=\"#{Layout.head() + 12 + rows * Layout.row()}\">+ #{length(rest)} more</text>"
-        ],
-        else: ""
-      ),
+      if(n[:table], do: table_svg(n.table, w), else: fields_svg(n.fields, w)),
       "</g>"
     ]
   end
+
+  defp line_y(i), do: Layout.head() + 12 + i * Layout.row()
+
+  defp fields_svg(fields, w) do
+    rows = Layout.max_rows()
+    {shown, rest} = Enum.split(fields, rows)
+
+    [
+      for {{name, value, markers}, i} <- Enum.with_index(shown) do
+        field_svg(name, value, markers, line_y(i), w)
+      end,
+      if(rest != [],
+        do: [
+          "<text class=\"field more\" x=\"9\" y=\"#{line_y(rows)}\">+ #{length(rest)} more</text>"
+        ],
+        else: ""
+      )
+    ]
+  end
+
+  # `name  value`: the value at the right, its markers as badges before the
+  # name (`#` a tag, `◆` generated, …), said in full on hover.
+  defp field_svg(name, value, markers, y, w) do
+    note? = :note in markers
+    badges = Enum.map_join(markers, "", &badge/1)
+
+    [
+      "<text class=\"field#{Enum.map_join(markers, "", &" f-#{marker_class(&1)}")}\" x=\"9\" y=\"#{y}\">",
+      if(markers != [] and not note?,
+        do: ["<title>", esc(marker_words(markers)), "</title>"],
+        else: ""
+      ),
+      esc(badges),
+      esc(truncate(name, if(value == "", do: 30, else: 15))),
+      "</text>",
+      if(value != "",
+        do: [
+          "<text class=\"type value\" x=\"#{w - 9}\" y=\"#{y}\" text-anchor=\"end\">",
+          esc(truncate(value, 15)),
+          "<title>",
+          esc(value),
+          "</title></text>"
+        ],
+        else: ""
+      )
+    ]
+  end
+
+  defp badge(:tag), do: "# "
+  defp badge({:generated, _}), do: "◆ "
+  defp badge(:generated), do: "◆ "
+  defp badge(:optional), do: "○ "
+  defp badge(:one_of), do: "≡ "
+  defp badge(:personal), do: "※ "
+  defp badge(:derived), do: "ƒ "
+  defp badge(:from), do: "← "
+  defp badge(:step), do: "→ "
+  defp badge(:row), do: ""
+  defp badge(:note), do: ""
+
+  defp marker_class({:generated, _}), do: "generated"
+  defp marker_class(m), do: to_string(m)
+
+  defp marker_words(markers) do
+    Enum.map_join(markers, "; ", fn
+      :tag -> "a tag"
+      {:generated, :id} -> "generated: a new id"
+      {:generated, :now} -> "generated: the time"
+      {:generated, {:actor, f}} -> "generated: the caller's #{f}"
+      {:generated, _} -> "generated by the slice's Input"
+      :generated -> "generated"
+      :optional -> "optional"
+      :one_of -> "one of a list"
+      :personal -> "personal"
+      :derived -> "derived: computed, not carried"
+      :from -> "from another event's field"
+      :step -> "the row's next step"
+      :row -> "the to-do row it works"
+      :note -> ""
+    end)
+  end
+
+  # A view step's frame: its args, then its record or its rows.
+  defp table_svg(%{one: true} = t, w) do
+    offset = if t.args, do: 1, else: 0
+
+    [
+      args_svg(t),
+      for {{name, value, markers}, i} <- Enum.with_index(t.fields) do
+        field_svg(name, value, markers, line_y(i + offset), w)
+      end
+    ]
+  end
+
+  defp table_svg(%{one: false} = t, _w) do
+    offset = if t.args, do: 1, else: 0
+
+    cols =
+      Enum.map_join(t.cols, " · ", fn {name, markers} ->
+        Enum.map_join(markers, "", &badge/1) <> name
+      end)
+
+    [
+      args_svg(t),
+      "<text class=\"field cols\" x=\"9\" y=\"#{line_y(offset)}\">",
+      esc(truncate(cols, 34)),
+      "<title>",
+      esc(cols),
+      "</title></text>",
+      if(t.rows == [],
+        do: ["<text class=\"field f-note\" x=\"9\" y=\"#{line_y(offset + 1)}\">no rows</text>"],
+        else:
+          for {row, i} <- Enum.with_index(t.rows) do
+            text = Enum.join(row, " · ")
+
+            [
+              "<text class=\"field rowline\" x=\"9\" y=\"#{line_y(offset + 1 + i)}\">",
+              esc(truncate(text, 34)),
+              "<title>",
+              esc(text),
+              "</title></text>"
+            ]
+          end
+      ),
+      if(t.more > 0,
+        do: [
+          "<text class=\"field more\" x=\"9\" y=\"#{line_y(offset + 1 + length(t.rows))}\">+ #{t.more} more</text>"
+        ],
+        else: ""
+      )
+    ]
+  end
+
+  defp args_svg(%{args: nil}), do: ""
+
+  defp args_svg(%{args: args}),
+    do: [
+      "<text class=\"field args\" x=\"9\" y=\"#{line_y(0)}\">args: ",
+      esc(truncate(args, 28)),
+      "</text>"
+    ]
 
   defp wire_row({:title, text}, x, y, w, r),
     do: [

@@ -43,6 +43,10 @@ defmodule Mix.Tasks.Datumo.Verify do
       Mix.shell().error("✗ #{slice}\n" <> indent(message))
     end
 
+    for {_title, {:fail, message, _}} <- Enum.sort(report.stories) do
+      Mix.shell().error("✗ " <> indent(message))
+    end
+
     for {name, _description, messages} <- report.rules || [], message <- messages do
       Mix.shell().error("✗ rule #{inspect(name)}: #{message}")
     end
@@ -56,8 +60,9 @@ defmodule Mix.Tasks.Datumo.Verify do
     s = Datumo.Verify.summary(report)
 
     Mix.shell().info(
-      "#{s.slices} slice(s): #{s.passed} scenario(s) pass, #{s.failed} fail; " <>
-        "#{s.without_scenarios} slice(s) without scenarios; #{s.breaches} rule breach(es); " <>
+      "#{s.slices} slice(s): #{s.steps_passed} story step(s) pass, #{s.steps_failed} fail; " <>
+        "#{s.passed} scenario(s) pass, #{s.failed} fail; " <>
+        "#{s.without_scenarios} slice(s) without story or scenarios; #{s.breaches} rule breach(es); " <>
         "#{s.warnings} warning(s)"
     )
   end

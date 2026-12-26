@@ -54,7 +54,7 @@ defmodule Datumo.IDETest do
     assert body =~ ~s(<svg class="chapter" data-chapter="1")
     assert body =~ ~s(<li class="ch" data-chapter="1">)
     assert body =~ ~s(<nav class="rail">)
-    assert body =~ "✗ 1 failing"
+    assert body =~ "✗ 0 step(s) · 1 scenario(s) failing"
     assert body =~ ~s(<template id="card-s1-1">)
     assert body =~ ~s(<template id="verify-summary">)
     assert body =~ ~s(<script src="/assets/ide.js)

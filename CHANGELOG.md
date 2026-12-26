@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.96 (2026-12-26)
+
+  * The IDE tells the story. Each line on the canvas shows its values
+    (`course_id  c1`) with its markers as badges (`#` tag, `◆` generated,
+    `○` optional, `≡` one of, `※` personal, `ƒ` derived, `←` from, `→`
+    next step); a line with no values shows its types and "no story yet".
+    A view step shows its args and its record, or its rows: at most 5,
+    then "+k more".
+  * A repeat is a column of its own, lighter and dashed, with its own lines
+    and values; its card says what it retells. A repeat whose original
+    isn't placed still jumps to it.
+  * Arrows per step: each view step gets one from each event it reads, the
+    latest above it; an event told in a chapter before comes through a
+    portal ("ch. 1 · Open course"), one told nowhere "from outside the
+    story". A step that reads an event told only later in its chapter gets
+    a red, dashed arrow.
+  * Each step's story runs in the IDE, as `mix datumo.verify` runs it. A
+    step whose story fails is drawn red, with a "computed" frame beside it:
+    the rows (or events) the code made. The status bar counts steps and
+    scenarios. `Datumo.Verify` gains `stories` (`title => :pass | {:fail,
+    message, computed}`), `steps_passed`/`steps_failed` in its summary,
+    and `"stories"` in its JSON; a failing step fails `ok?/1`.
+    `slice_status/2` counts a slice's story with its scenarios: a slice
+    with a story and no scenarios is checked, not grey.
+    `Datumo.Model.Story.result/2` returns the computed value on a failure.
+  * The card (click a slice) lists each line: field, value, type, markers;
+    where its module comes from (derived from its line, or the app's own),
+    and a derived module's source, as `mix datumo.inspect` prints it. A
+    view step's card shows its args and every row; a failing step's card
+    says why.
+  * The verify panel has "The story" (the failing steps, linked, with
+    why) and "Warnings: what's pending" (each warning rule's messages, the
+    slice each names linked to it).
+  * The model's JSON (`/model.json`, `Datumo.Model.to_map/1`) carries each
+    line's story (values, sources, markers; a view's args, rows and marks)
+    and a repeat's own lines, step reads and to-do row; `from_map/1` reads
+    them back.
+
 ## 0.7.95 (2026-12-26)
 
   * A line is the module. `command OpenCourse, course_id: generated("c1",
