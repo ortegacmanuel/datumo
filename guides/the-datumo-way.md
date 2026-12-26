@@ -49,7 +49,10 @@ A repeat is a step and nothing more: no folder, no page, no tool, no
 access, no scenarios. Those belong to the slice, said once, as Adam
 Dymitruk's article ties each specification to one command or view. If the
 step needs any of them for itself, it's a different slice.
-`mix datumo.gen.repeat` writes the line.
+`mix datumo.gen.repeat` writes the line. `mix datumo.gen.story` puts a
+step's example values on its lines (a repeat's too) where the model has
+none yet: a build kit uses it to bring a board's examples across, and it
+reports, never overwrites, what a person already wrote.
 
 ## Given is events
 

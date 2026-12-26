@@ -3783,7 +3783,9 @@ defmodule Datumo.Model do
   The differences between a model in code and a reference model, as
   `{slice_name, message}`: slices on one side only, a different kind, any part
   whose names differ (command, produced events, read model, events read,
-  processor, to-do list), and an event's tags when the reference knows them.
+  processor, to-do list), and an event's tags when the reference knows them;
+  since 0.7.99, what each view step reads where the reference says it
+  (`step_reads`).
   Chapters don't count: a slice can move between chapters without changing
   what it does. Retired slices (tombstones) aren't compared, and neither is a
   slice's `status`: a modelling tool's translator leaves retired slices out
@@ -3834,8 +3836,32 @@ defmodule Datumo.Model do
 
     Enum.sort(
       missing ++
-        invented ++ differing ++ contract_differing ++ repeat_differences(code, reference)
+        invented ++
+        differing ++
+        contract_differing ++
+        repeat_differences(code, reference) ++ step_reads_differences(code, reference)
     )
+  end
+
+  # What each view step reads (since 0.7.99), where the reference says it
+  # (`step_reads`): the owning step and each repeat. The union is compared
+  # with the slice's `reads`.
+  defp step_reads_differences(code, reference) do
+    index = fn model ->
+      for {_, %Slice{story: %{reads: reads}} = s} <- steps(model),
+          s.type in [:state_view, :repeat],
+          into: %{},
+          do: {s.name, reads |> Enum.map(&to_string/1) |> Enum.sort()}
+    end
+
+    code_reads = index.(code)
+
+    for {name, ref} <- index.(reference),
+        now = Map.get(code_reads, name),
+        now != nil and now != ref,
+        do:
+          {name,
+           "#{name}: reads #{inspect(now)} at this step in the model, #{inspect(ref)} in the reference"}
   end
 
   # Repeats: the same title, repeating the same slice, in the same chapter.

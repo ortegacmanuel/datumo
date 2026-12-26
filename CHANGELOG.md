@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.99 (2026-12-26)
+
+  * `mix datumo.gen.story "<step>"` (`Datumo.Gen.Story`): writes a step's
+    example values where the model has none, for a modelling tool's
+    translator. Values are JSON (`--command`, `--event Type=JSON`,
+    `--rows`, `--row`, `--args`, `--todo-row`, `--reads A,B`), cast to
+    each field's type. On the owning step a value replaces only the
+    generators' placeholder and keeps its marker, a view's rows go on a
+    line without any, and its `reads` narrows when the events taken off
+    are read by its repeats. A repeat without lines gets them. Anything
+    else that differs is printed (`differs: …`), never changed.
+  * `Datumo.Model.diff/2` compares what each view step reads (the owning
+    step and each repeat) where the reference says it (`step_reads`).
+  * `mix datumo.validate` prints the reference's reads that point forward
+    (`the reference: …`, an event read left of the step producing it),
+    which the model can't say. `Datumo.Rules.LeftOnly.problems/1` takes a
+    model struct.
+
 ## 0.7.98 (2026-12-26)
 
   * Landing from the story (experimental, off by default): with

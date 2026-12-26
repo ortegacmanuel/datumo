@@ -36,7 +36,16 @@ defmodule Datumo.Rules.LeftOnly do
 
   def check(%Datumo.Rules{model: module}) do
     Code.ensure_loaded!(module)
-    steps = Story.steps(module.__datumo_model__())
+    problems(module.__datumo_model__())
+  end
+
+  @doc """
+  `[{step, message}]`, each read of `model` (a `%Datumo.Model{}`, the app's
+  or a reference's) of an event no step above it produces (since 0.7.99,
+  for `mix datumo.validate`'s board arrows).
+  """
+  def problems(%Datumo.Model{} = model) do
+    steps = model |> Story.steps() |> Enum.map(&own_reads(&1, model))
 
     first =
       steps
@@ -59,6 +68,21 @@ defmodule Datumo.Rules.LeftOnly do
                "after it (a repeat of the view)"}
     end)
   end
+
+  # A view whose own step doesn't say what it reads (a reference written
+  # without `step_reads`) reads the view's union less what its repeats say.
+  defp own_reads(%Story.Step{slice: %{type: :state_view, story: nil} = view} = step, model) do
+    later =
+      for {_, %{type: :repeat, repeats: name, story: %{reads: reads}}} <-
+            Datumo.Model.steps(model),
+          name == view.name,
+          r <- reads,
+          do: r
+
+    %{step | reads: Enum.map(view.reads, &to_string/1) -- Enum.map(later, &to_string/1)}
+  end
+
+  defp own_reads(step, _model), do: step
 
   defp produced(%Story.Step{slice: %{type: type}, events: events})
        when type in [:state_change, :automation],

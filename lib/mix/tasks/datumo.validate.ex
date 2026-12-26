@@ -13,6 +13,11 @@ defmodule Mix.Tasks.Datumo.Validate do
   Those whose slice is pending for `:reference_model` are marked and don't
   fail; any other fails the task. The model module is `model:` in the same
   config.
+
+  Since 0.7.99 it compares each view step's reads where the reference says
+  them, and prints the reference's reads that point forward (`the
+  reference: …`, a step reading an event a later step produces), which the
+  model can't say: tell them with a repeat of the view after it.
   """
   use Mix.Task
 
@@ -35,6 +40,11 @@ defmodule Mix.Tasks.Datumo.Validate do
       model
       |> Datumo.Model.diff(reference)
       |> Enum.split_with(fn {slice, _} -> slice in pending end)
+
+    # The reference's own reads that point forward (a board arrow from an
+    # event to a view step left of it): the model can't say them.
+    for {_, message} <- Datumo.Rules.LeftOnly.problems(reference),
+        do: Mix.shell().info("the reference: " <> message)
 
     for {_, message} <- failing, do: Mix.shell().error(message)
     for {_, message} <- waiting, do: Mix.shell().info("pending: " <> message)
