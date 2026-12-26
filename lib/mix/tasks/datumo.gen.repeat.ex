@@ -8,14 +8,16 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
       mix datumo.gen.repeat "Lend a book" --as "Lend a book from an action" --chapter "16 · The focused action"
       mix datumo.gen.repeat "Loans" --as "Loans after the return" --chapter "3 · Returns" --before "Close the loan"
 
-  Without `--before`, it goes at the chapter's end.
+  Without `--before` or `--after` (since 0.7.97), it goes at the chapter's end.
   """
   use Mix.Task
 
   @impl true
   def run(args) do
     {opts, argv} =
-      OptionParser.parse!(args, strict: [as: :string, chapter: :string, before: :string])
+      OptionParser.parse!(args,
+        strict: [as: :string, chapter: :string, before: :string, after: :string]
+      )
 
     original = Mix.DatumoGen.title!(argv)
 
@@ -26,7 +28,13 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
     ctx = Mix.DatumoGen.setup()
 
     Mix.DatumoGen.apply_change(
-      Datumo.Gen.Change.add_repeat(ctx, original, opts[:as], opts[:chapter], opts[:before]),
+      Datumo.Gen.Change.add_repeat(
+        ctx,
+        original,
+        opts[:as],
+        opts[:chapter],
+        Mix.DatumoGen.placement(opts)
+      ),
       "#{opts[:as]}: repeats #{original}."
     )
   end

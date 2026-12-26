@@ -41,6 +41,8 @@ defmodule Datumo.Agents do
     them. A helper goes in its own module in the slice's folder.
   - If the slice needs anything else (a field, an event, a file outside its
     folder), stop and say which generator call or decision it needs.
+  - A view reads only events told above it in `model.ex` (`:left_only`).
+    Place new slices with `--after`/`--before`; never reorder to dodge it.
   - A slice is done when `mix datumo.done "<slice>"` passes.
   <!-- datumo-end -->
   """

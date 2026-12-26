@@ -1227,9 +1227,10 @@ defmodule Datumo.Gen.Change do
 
   @doc """
   A repeat (`Datumo.Model.repeats/2`) of the live slice `original`, titled
-  `as`, in the chapter `chapter`: at its end, or before the step `before`.
+  `as`, in the chapter `chapter`: at its end, before the step `before`, or
+  where `{:before, step}` / `{:after, step}` puts it.
   """
-  def add_repeat(ctx, original, as, chapter, before \\ nil) do
+  def add_repeat(ctx, original, as, chapter, at \\ nil) do
     taken = for {_, s} <- Model.steps(ctx.model), into: MapSet.new(), do: s.name
 
     with {:ok, _} <- live(ctx, original),
@@ -1241,10 +1242,8 @@ defmodule Datumo.Gen.Change do
       statement = "repeats #{inspect(original)}, as: #{inspect(as)}"
       source = File.read!(ctx.model_file)
 
-      model =
-        if before,
-          do: Gen.insert_before(source, chapter, before, statement),
-          else: Gen.insert(source, chapter, statement)
+      at = if is_binary(at), do: {:before, at}, else: at
+      model = Gen.place(source, chapter, statement, at)
 
       with {:ok, model} <- model, do: {:ok, [{:write, ctx.model_file, model}]}
     end

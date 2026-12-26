@@ -692,6 +692,10 @@ defmodule Datumo.Gen do
 
   ## The model
 
+  # What the view's step says it reads: all its events, or (placed with
+  # `--after`/`--before`, since 0.7.97) those told above it.
+  defp step_reads(spec), do: Map.get(spec, :step_reads) || spec.reads
+
   @doc """
   The slice's entry in the model. `prefix` is how the model names the app's
   slices: `"Slices."` when it has `alias App.Slices`, the full namespace
@@ -715,10 +719,10 @@ defmodule Datumo.Gen do
             do: [
               "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
                 shape_opts(spec.read_model[:shape]),
-              "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]"
+              "reads [#{Enum.map_join(step_reads(spec), ", ", &read_ref(&1, name))}]"
             ],
             else: [
-              "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]",
+              "reads [#{Enum.map_join(step_reads(spec), ", ", &read_ref(&1, name))}]",
               "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
                 rows_opts(spec.read_model[:shape])
             ]
@@ -872,35 +876,72 @@ defmodule Datumo.Gen do
   end
 
   @doc """
+  The model's source with `entry` placed in `chapter` (since 0.7.97): at its
+  end (`nil`), before the step `title` (`{:before, title}`), or right after
+  it (`{:after, title}`).
+  """
+  def place(source, chapter, entry, nil), do: insert(source, chapter, entry)
+
+  def place(source, chapter, entry, {:before, title}),
+    do: insert_before(source, chapter, title, entry)
+
+  def place(source, chapter, entry, {:after, title}),
+    do: insert_after(source, chapter, title, entry)
+
+  @doc """
+  The model's source with `entry` on the line after the step `title` (a
+  slice or a repeat) of the chapter `chapter` (since 0.7.97).
+  """
+  def insert_after(source, chapter, title, entry) do
+    with {:ok, line} <- step_line(source, chapter, title, :last) do
+      {:ok, insert_at(String.split(source, "\n"), line + 1, "\n" <> entry)}
+    end
+  end
+
+  @doc """
   The model's source with `entry` on the line before the step `title` (a
   slice or a repeat) of the chapter `chapter`.
   """
   def insert_before(source, chapter, title, entry) do
+    with {:ok, line} <- step_line(source, chapter, title, :first) do
+      {:ok, insert_at(String.split(source, "\n"), line, entry <> "\n")}
+    end
+  end
+
+  # The first or last line of the step `title` in `chapter`.
+  defp step_line(source, chapter, title, which) do
     with {:ok, ast} <- Code.string_to_quoted(source, token_metadata: true, columns: true) do
+      line = fn meta ->
+        case which do
+          :first -> meta[:line]
+          :last -> (meta[:end] || meta[:end_of_expression] || meta)[:line]
+        end
+      end
+
       {_, found} =
         Macro.prewalk(ast, :error, fn
           {:chapter, _, [^chapter, [{:do, body} | _]]} = node, :error ->
-            line =
+            at =
               Enum.find_value(List.wrap(steps_of(body)), fn
                 {kind, meta, [^title | _]}
                 when kind in [:state_change, :state_view, :automation] ->
-                  meta[:line]
+                  line.(meta)
 
-                {:repeats, meta, [_, [as: ^title]]} ->
-                  meta[:line]
+                {:repeats, meta, [_, [{:as, ^title} | _] | _]} ->
+                  line.(meta)
 
                 _ ->
                   nil
               end)
 
-            {node, if(line, do: {:ok, line}, else: {:error, :no_step})}
+            {node, if(at, do: {:ok, at}, else: {:error, :no_step})}
 
           node, acc ->
             {node, acc}
         end)
 
       case found do
-        {:ok, line} -> {:ok, insert_at(String.split(source, "\n"), line, entry <> "\n")}
+        {:ok, line} -> {:ok, line}
         {:error, :no_step} -> {:error, "no step #{inspect(title)} in chapter #{inspect(chapter)}"}
         :error -> {:error, "no chapter #{inspect(chapter)} in the model"}
       end

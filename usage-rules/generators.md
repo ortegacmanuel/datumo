@@ -33,6 +33,12 @@ mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
 - `--access <role>` makes a state change or a view served by the transports.
   Without it, nothing serves the slice.
 - `--todo none` makes an automation that runs when the app starts.
+- `--after "Step"` / `--before "Step"` place the slice in its chapter;
+  without them it goes at the end. A placed view's step reads only events
+  told above it; the rest are named, to read on a later repeat
+  (`gen.repeat "<view>" --as "…" --after "<step>"`, then its lines).
+- `gen.state_change`/`gen.automation --show "<view>"`: a repeat of the view
+  right after the new step, the result frame, its lines left to write.
 - The lines get example values to make into the story; the command and
   events are derived from them (no file). The folder gets the decider or
   processor, the read model, and an `Input` stub when a command's field is

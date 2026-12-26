@@ -22,6 +22,12 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
   doesn't exist), `--command` and `--event` (required), `--command-name` (the
   board's title for the command, when it isn't the module name), `--access`.
 
+  Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
+  `--before "Step"`. `--show "View"` adds, right after it, a repeat of the
+  view the person sees next, showing what they just did: the result frame
+  the convention tells after a state change. Its lines are left to write
+  (`:stories` lists it until they are).
+
   The slice lives in `lib/<app>/slices/<slice>/`, its modules under
   `<App>.Slices.<Slice>`. The fields and tags go into the model too: it's
   the truth, and the code is checked against it.
@@ -45,7 +51,10 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
           command: :string,
           command_name: :string,
           event: :keep,
-          access: :string
+          access: :string,
+          after: :string,
+          before: :string,
+          show: :string
         ]
       )
 
@@ -64,6 +73,7 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
           ]
       )
 
-    Mix.DatumoGen.write(spec, ctx)
+    Mix.DatumoGen.write(spec, ctx, Mix.DatumoGen.placement(opts))
+    Mix.DatumoGen.show(ctx, opts[:show], spec.chapter, spec.title)
   end
 end

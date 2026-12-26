@@ -40,7 +40,7 @@ defmodule Datumo.Rules do
   | `:example_emails` | `Datumo.Rules.ExampleEmails` — a scenario's e-mail addresses use a domain kept for examples (a warning) |
   | `:stories` | `Datumo.Rules.Stories` — every state change, view and automation writes its lines with example values (a warning) |
   | `:carry` | `Datumo.Rules.Carry` — event lines carry the command's values, view rows the events', unless derived (a warning) |
-  | `:left_only` | `Datumo.Rules.LeftOnly` — a view's step reads only events produced above it (a warning) |
+  | `:left_only` | `Datumo.Rules.LeftOnly` — a view's step reads only events produced above it (an error since 0.7.97) |
   | `:reads_once` | `Datumo.Rules.ReadsOnce` — a view's step reads only what's new since its previous step (a warning) |
   | `:derived_modules` | `Datumo.Rules.DerivedModules` — command and event modules derived from their lines, or `own(…)` (a warning, since 0.7.95) |
   | `:view_reads` | `Datumo.Rules.ViewReads` — a view's steps read what its code reads, both ways (a warning) |

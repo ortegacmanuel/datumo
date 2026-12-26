@@ -344,28 +344,39 @@ end
 ```
 
 Views show their rows at their place in the story, and say what they read
-there:
+there. Courses tells the catalogue right after the course opens, before
+anyone enrolls: what the person sees once they've acted.
 
 ```elixir
+state_change "Open course" do
+  # …
+end
+
 state_view "Course catalogue" do
-  reads [Slices.OpenCourse.CourseOpened, Slices.EnrollStudent.StudentEnrolled,
-         Slices.LeaveCourse.StudentLeftCourse]
+  reads Slices.OpenCourse.CourseOpened
 
   read_model Slices.CourseCatalogue.ReadModel,
     rows: [[course_id: "c1", title: "Elixir 101", capacity: 2,
-            seated: derived(2), next_step: step("Join waitlist")]]
+            seated: derived(0), next_step: step("Enroll student")]]
+end
+
+state_change "Enroll student" do
+  # …
 end
 ```
 
-`derived(2)` says the view counts the seats; `step(…)` that the field is
+`derived(0)` says the view counts the seats; `step(…)` that the field is
 the row's next step. `mix test` reads the events above with the read
 model's own queries and checks it shows exactly these rows. A view shows
 again later in a repeat, reading what's new since:
 
 ```elixir
-repeats "Seats to fill", as: "Nothing left to fill" do
-  reads Slices.PromoteFromWaitlist.StudentPromoted
-  read_model Slices.SeatsToFill.ReadModel, rows: []
+repeats "Course catalogue", as: "Elixir 101 is full" do
+  reads [Slices.EnrollStudent.StudentEnrolled, Slices.LeaveCourse.StudentLeftCourse]
+
+  read_model Slices.CourseCatalogue.ReadModel,
+    rows: [[course_id: "c1", title: "Elixir 101", capacity: 2,
+            seated: 2, next_step: "Join waitlist"]]
 end
 ```
 
@@ -381,12 +392,36 @@ automation "Promote from waitlist" do
 end
 ```
 
-Courses tells it whole: bo and cy fill the seats, dee joins the waitlist,
+Courses tells it whole: ana enrolls and sees her courses, leaves and sees
+them empty; bo and cy fill the seats and the catalogue shows it full, dee joins the waitlist,
 bo leaves, the automation gives dee the seat, and every view shows each
 change. `strict: [:stories, :carry, :left_only, :reads_once, :view_reads]`
 keeps it so: every step tells its part; values carry from command to
 event to row unless `derived`; a step reads only what happened above it,
 and only what's new; and what the steps read is what the code reads.
+
+### Order: one rule, the rest is style
+
+One rule of order is checked: **a view reads only what's told to its
+left** (above it in `model.ex`). `:left_only` is an error since 0.7.97. A
+state change needs no such check: its given is the events above it, by
+construction.
+
+The rest is how the story reads, not a rule. Datumo's convention, which
+the generators follow when told where:
+
+- After a state change, tell the view the person sees next: its result.
+  Other views only when they show something new.
+- A view's own block sits where it first shows; later showings are
+  repeats.
+- Two state changes in a row are fine (a person acts twice, an automation
+  reacts).
+
+`--after "Step"` or `--before "Step"` place a slice (without them it goes
+at the chapter's end). A placed view writes only the reads told above it
+and names the rest, for a repeat after the step that tells them.
+`mix datumo.gen.state_change … --show "My courses"` adds the result frame
+right after the new step, a repeat whose lines are left to write.
 
 ## 9. Calling it
 

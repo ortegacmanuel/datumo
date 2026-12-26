@@ -518,6 +518,56 @@ defmodule Datumo.GenTest do
     assert Gen.prefix(source, "App") == "App.Slices."
   end
 
+  test "place/4 puts a step at the chapter's end, before a step or right after it (since 0.7.97)" do
+    source = """
+    defmodule App.Model do
+      use Datumo.Model, name: "App"
+
+      chapter "Lending" do
+        state_change "Add book" do
+          command AddBook, book_id: "b1"
+        end
+
+        repeats "Add book", as: "Another book"
+
+        state_change "Lend book" do
+          command LendBook, book_id: "b1"
+        end
+      end
+    end
+    """
+
+    order = fn src ->
+      Regex.scan(~r/(?:state_change|state_view|repeats) "([^"]+)"(?:, as: "([^"]+)")?/, src)
+      |> Enum.map(fn
+        [_, _, as] -> as
+        [_, name] -> name
+      end)
+    end
+
+    entry = ~s|state_view "Shelf" do\nend\n|
+
+    {:ok, at_end} = Gen.place(source, "Lending", entry, nil)
+
+    assert order.(at_end) == ["Add book", "Another book", "Lend book", "Shelf"]
+
+    {:ok, after_block} = Gen.place(source, "Lending", entry, {:after, "Add book"})
+
+    assert order.(after_block) == ["Add book", "Shelf", "Another book", "Lend book"]
+
+    {:ok, after_repeat} = Gen.place(source, "Lending", entry, {:after, "Another book"})
+    assert order.(after_repeat) == ["Add book", "Another book", "Shelf", "Lend book"]
+
+    {:ok, before} = Gen.place(source, "Lending", entry, {:before, "Lend book"})
+    assert order.(before) == ["Add book", "Another book", "Shelf", "Lend book"]
+
+    for src <- [at_end, after_block, after_repeat, before],
+        do: assert({:ok, _} = Code.string_to_quoted(src))
+
+    assert {:error, "no step \"Nope\" in chapter \"Lending\""} =
+             Gen.place(source, "Lending", entry, {:after, "Nope"})
+  end
+
   defp write_decider(ctx, extra \\ "") do
     File.write!(file(ctx, "lend_book", "decider.ex"), """
     defmodule #{ctx.namespace}.Slices.LendBook.Decider do

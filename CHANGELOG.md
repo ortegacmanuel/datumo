@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.97 (2026-12-26)
+
+  * Order in the story: one rule, the rest is style. `:left_only` (a view
+    reads only events told to its left) is an error by default, no longer
+    a warning; an app still moving its reads lists the steps in
+    `pending: [left_only: [...]]`. A state change needs no such check: its
+    given is the events above it. Interleaving (a state change, then the
+    view the person sees next) is the convention, not a rule; two state
+    changes in a row stay allowed.
+  * `mix datumo.gen.state_change`, `gen.state_view` and `gen.automation`
+    take `--after "Step"` / `--before "Step"` to place the slice in its
+    chapter (a slice or a repeat); without them it goes at the chapter's
+    end, as before. `gen.repeat` takes `--after` too.
+  * A placed view's step reads only the events told above it; the others
+    are named, to read on a later repeat. Its read model and the view's
+    `reads` union still cover them all.
+  * `gen.state_change` and `gen.automation` take `--show "View"`: a repeat
+    of the view right after the new step ("View after Step"), the result
+    frame, its lines left to write.
+  * `Datumo.Gen.place/4` and `insert_after/4`; `Change.add_repeat/5` takes
+    `{:before, step}` or `{:after, step}`.
+  * Guides: "Building Courses" tells the catalogue right after a course
+    opens, and gains "Order: one rule, the rest is style". `usage-rules.md`
+    gains "Order in the story"; the generators' rules and the agents block
+    `datumo.new` writes say how to place a slice.
+
 ## 0.7.96 (2026-12-26)
 
   * The IDE tells the story. Each line on the canvas shows its values

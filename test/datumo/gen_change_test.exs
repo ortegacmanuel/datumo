@@ -721,6 +721,18 @@ defmodule Datumo.GenChangeTest do
 
     assert File.read!(ctx.model_file) =~ ~s(repeats "Loans", as: "Loans first")
 
+    # since 0.7.97: right after a step
+    ctx = %{ctx | model: model}
+
+    model =
+      change!(
+        ctx,
+        Change.add_repeat(ctx, "Loans", "Loans again", "Lending", {:after, "Lend book"})
+      )
+
+    assert for({_, s} <- Model.steps(model), do: s.name) ==
+             ["Lend book", "Loans again", "Loans", "Loans first", "Lend from an action"]
+
     ctx = %{ctx | model: model}
 
     assert {:error, [taken]} = Change.add_repeat(ctx, "Loans", "Lend book", "Lending")
@@ -728,7 +740,9 @@ defmodule Datumo.GenChangeTest do
     assert {:error, [_]} = Change.add_repeat(ctx, "Nope", "X", "Lending")
 
     assert {:error, [repeated]} = Change.retire(ctx, "Loans", ~D[2026-12-18], nil)
-    assert repeated =~ "Loans is repeated (Lending / Loans first): remove the repeats first"
+
+    assert repeated =~
+             "Loans is repeated (Lending / Loans again, Lending / Loans first): remove the repeats first"
   end
 
   test "retire: a tombstone, its events kept and declared, its other files deleted", ctx do

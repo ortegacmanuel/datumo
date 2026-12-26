@@ -9,9 +9,17 @@ defmodule Datumo.Rules.LeftOnly do
   produced elsewhere, a pack's) may be read at any step: it comes from
   outside the story.
 
-  A **warning** for now (`severity/0`); an app makes it an error with
-  `strict: [:left_only]` (`Datumo.Rules`). Pending entries: step titles.
-  Without `model:` the rule passes.
+  A state change needs no such check: its given is the event lines above
+  its step, by construction. What its decider's query reads is code, the
+  whole set the decision may weigh at any point (as a view's code reads the
+  union of its steps' reads); the story shows the cases it tells.
+
+  An **error** since 0.7.97 (a warning before): it's Event Modeling's one
+  hard rule of order, "a view uses only events to its left". Everything
+  else about order (state change, then the view that shows it) is a
+  convention, never checked. An app still moving lists its steps under
+  `pending: [left_only: [...]]` (`Datumo.Rules`). Without `model:` the rule
+  passes.
   """
   @behaviour Datumo.Rules
 
@@ -22,9 +30,6 @@ defmodule Datumo.Rules.LeftOnly do
 
   @impl true
   def description, do: "a view's step reads only events produced above it"
-
-  @impl true
-  def severity, do: :warning
 
   @impl true
   def check(%Datumo.Rules{model: nil}), do: []

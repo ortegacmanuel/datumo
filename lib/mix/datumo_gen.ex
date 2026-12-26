@@ -197,7 +197,71 @@ defmodule Mix.DatumoGen do
   def title!([title]), do: title
   def title!(_), do: Mix.raise(~s|give the slice's title, once: "Lend book"|)
 
-  def write(spec, ctx) do
+  @doc """
+  `--show "View"` (since 0.7.97): a repeat of the view right after the step
+  just written, titled "View after Step", its lines left to write.
+  """
+  def show(_ctx, nil, _chapter, _step), do: :ok
+
+  def show(_ctx, view, chapter, step) do
+    ctx = setup()
+    as = "#{view} after #{step}"
+
+    case Datumo.Gen.Change.add_repeat(ctx, view, as, chapter, {:after, step}) do
+      {:ok, _} = change ->
+        apply_change(
+          change,
+          "#{as}: repeats #{view}, the result frame of #{step}; its lines are left to write."
+        )
+
+      {:error, message} ->
+        Mix.raise("the slice is written, its result frame isn't: " <> message)
+    end
+  end
+
+  @doc "Where `--after`/`--before` place the slice (since 0.7.97): `nil` is the chapter's end."
+  def placement(opts) do
+    case {opts[:after], opts[:before]} do
+      {nil, nil} -> nil
+      {step, nil} -> {:after, step}
+      {nil, step} -> {:before, step}
+      _ -> Mix.raise("give --after or --before, not both")
+    end
+  end
+
+  @doc """
+  The event types told above where `at` places a step in `chapter`: every
+  step of the chapters before, and of `chapter` up to that point (all of it
+  when `at` is `nil`).
+  """
+  def told_above(model, chapter, at) do
+    {before, rest} = Enum.split_while(model.chapters, &(&1.name != chapter))
+
+    here =
+      case {rest, at} do
+        {[], _} ->
+          []
+
+        {[c | _], nil} ->
+          c.slices
+
+        {[c | _], {:before, t}} ->
+          Enum.take_while(c.slices, &(&1.name != t))
+
+        {[c | _], {:after, t}} ->
+          c.slices
+          |> Enum.split_while(&(&1.name != t))
+          |> then(fn {a, b} -> a ++ Enum.take(b, 1) end)
+      end
+
+    for s <- Enum.flat_map(before, & &1.slices) ++ here,
+        s.type in [:state_change, :automation, :repeat],
+        e <- List.wrap(s.produces),
+        into: MapSet.new(),
+        do: e.name
+  end
+
+  def write(spec, ctx, at \\ nil) do
     case Gen.problems(spec, ctx.model) do
       [] -> :ok
       problems -> Mix.raise("nothing written:\n" <> Enum.map_join(problems, "\n", &"  * #{&1}"))
@@ -231,7 +295,7 @@ defmodule Mix.DatumoGen do
         else: {aliased, entry}
 
     model =
-      case Gen.insert(source, spec.chapter, entry) do
+      case Gen.place(source, spec.chapter, entry, at) do
         {:ok, model} -> model
         {:error, message} -> Mix.raise("nothing written: " <> message)
       end

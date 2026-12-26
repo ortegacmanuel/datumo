@@ -14,6 +14,10 @@ defmodule Mix.Tasks.Datumo.Gen.Automation do
   the app starts. The rest is as `mix datumo.gen.state_change`, without
   `--access` (an automation acts as `:system`).
 
+  Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
+  `--before "Step"`; `--show "View"` adds a repeat of the view that shows
+  its result right after it (its to-do view, the row gone, per R8).
+
   The processor's `work/1` raises `Datumo.NotWritten` until it's written, as
   the decider's functions do.
   """
@@ -29,7 +33,10 @@ defmodule Mix.Tasks.Datumo.Gen.Automation do
           todo: :string,
           command: :string,
           command_name: :string,
-          event: :keep
+          event: :keep,
+          after: :string,
+          before: :string,
+          show: :string
         ]
       )
 
@@ -57,6 +64,7 @@ defmodule Mix.Tasks.Datumo.Gen.Automation do
           ]
       )
 
-    Mix.DatumoGen.write(spec, ctx)
+    Mix.DatumoGen.write(spec, ctx, Mix.DatumoGen.placement(opts))
+    Mix.DatumoGen.show(ctx, opts[:show], spec.chapter, spec.title)
   end
 end

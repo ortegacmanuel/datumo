@@ -74,6 +74,18 @@ when anything outside the slice's leaves changed.
   one is deleted (never deployed) or deprecated and retired (deployed). A
   pack's slice is superseded the same way, not stretched (`packs.md`).
 
+## Order in the story
+
+- **One rule:** a view reads only events told to its left (above it in
+  `model.ex`); `:left_only` refuses the rest. A state change's given is the
+  events above it.
+- **The rest is convention:** after a state change, its result frame (the
+  view the person sees next); a view's own block where it first shows,
+  later showings as `repeats`; two state changes in a row are allowed.
+- Place a new slice with `--after "Step"` / `--before "Step"`; add the
+  result frame with `gen.state_change … --show "View"`. Never reorder
+  steps to dodge `:left_only`: read the event on a later repeat.
+
 ## Words a person reads
 
 A field's label, an enum value's and a refusal's message are the model's

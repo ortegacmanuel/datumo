@@ -17,6 +17,11 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
   `--next-step next_step`, the field naming the slice a row leads to now
   («Its next step»).
 
+  Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
+  `--before "Step"`. Placed, its step reads only the events told above it
+  (a view uses only events to its left); the others are named, for a
+  repeat after the step that tells them.
+
   The read model's functions raise `Datumo.NotWritten` until they're
   written, with one `apply_event/2` clause per event read. The draft scenario
   is given one of each event; what the view should show is left to write.
@@ -37,7 +42,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
           returns: :string,
           fields: :string,
           args: :string,
-          next_step: :string
+          next_step: :string,
+          after: :string,
+          before: :string
         ]
       )
 
@@ -78,6 +85,33 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
           [reads: reads, read_model_name: opts[:name], shape: shape]
       )
 
-    Mix.DatumoGen.write(spec, ctx)
+    # Placed in the story, the step reads only what's told above it (a view
+    # uses only events to its left); the rest goes on a later repeat.
+    at = Mix.DatumoGen.placement(opts)
+
+    produced =
+      for {_, s} <- Model.slices(ctx.model),
+          e <- List.wrap(s.produces),
+          into: MapSet.new(),
+          do: e.name
+
+    spec =
+      if at do
+        above = Mix.DatumoGen.told_above(ctx.model, spec.chapter, at)
+        {now, later} = Enum.split_with(spec.reads, &(&1.type in above or &1.type not in produced))
+
+        if later != [] do
+          Mix.shell().info(
+            "#{Enum.map_join(later, ", ", & &1.type)}: told later in the story, so not read at this step. " <>
+              "Read it on a repeat after the step that tells it: mix datumo.gen.repeat #{inspect(spec.title)} --as \"…\" --after \"…\""
+          )
+        end
+
+        Map.put(spec, :step_reads, now)
+      else
+        spec
+      end
+
+    Mix.DatumoGen.write(spec, ctx, at)
   end
 end
