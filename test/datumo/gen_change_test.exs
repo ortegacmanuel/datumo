@@ -64,7 +64,8 @@ defmodule Datumo.GenChangeTest do
     {:ok, Map.put(ctx, :model, compile(ctx))}
   end
 
-  defp generate(ctx, spec) do
+  defp generate(ctx, spec, form \\ :files) do
+    spec = if form == :files, do: Map.put(spec, :form, :files), else: spec
     for {path, source} <- Gen.files(spec), do: write(Path.join(ctx.root, path), source)
     model = File.read!(ctx.model_file)
 
@@ -113,7 +114,239 @@ defmodule Datumo.GenChangeTest do
     s
   end
 
+  defp squash(source), do: String.replace(source, ~r/\s+/, " ")
+
   defp folder(ctx, name), do: Path.join(ctx.root, "lib/#{ctx.app}/slices/#{name}")
+
+  test "a derived slice: fields, events and personal fields are values on its lines", ctx do
+    {:ok, command} = Gen.parse_element("ReturnBook loan_id:string")
+    {:ok, returned} = Gen.parse_element("BookReturned loan_id:string:tag")
+
+    spec =
+      Gen.state_change("Return book",
+        app: ctx.app,
+        namespace: ctx.namespace,
+        chapter: "Lending",
+        command: command,
+        events: [returned]
+      )
+
+    generate(ctx, spec, :derived)
+
+    # A repeat that retells the step: its lines list every field.
+    source = File.read!(ctx.model_file)
+
+    write(
+      ctx.model_file,
+      String.replace(source, ~r/\n  end\nend\n*$/, """
+
+          repeats "Return book", as: "Bo returns" do
+            command ReturnBook, loan_id: "l2"
+            event BookReturned, loan_id: "l2"
+          end
+        end
+      end
+      """)
+    )
+
+    ctx = %{ctx | model: compile(ctx)}
+    refute File.exists?(Path.join(folder(ctx, "return_book"), "return_book.ex"))
+
+    model = change!(ctx, Change.add_fields(ctx, "ReturnBook", [returned_on: :date], []))
+    source = squash(File.read!(ctx.model_file))
+    assert source =~ ~s|command ReturnBook, loan_id: "loan_id-1", returned_on: ~D[2026-01-01]|
+    assert source =~ ~s|command ReturnBook, loan_id: "l2", returned_on: ~D[2026-01-01]|
+    assert slice!(model, "Return book").command.fields == [loan_id: :string, returned_on: :date]
+
+    ctx = %{ctx | model: model}
+    {:ok, fee} = Gen.parse_element("LateFeeCharged loan_id:string:tag fee:integer")
+    model = change!(ctx, Change.add_event(ctx, "Return book", fee))
+    source = squash(File.read!(ctx.model_file))
+    assert source =~ ~s|event LateFeeCharged, loan_id: tag("loan_id-1"), fee: 1|
+    assert source =~ ~s|event LateFeeCharged, loan_id: "loan_id-1", fee: 1|
+
+    assert ["BookReturned", "LateFeeCharged"] =
+             Enum.map(slice!(model, "Return book").produces, & &1.name)
+
+    ctx = %{ctx | model: model}
+    model = change!(ctx, Change.add_fields(ctx, "BookReturned", [email: :string], []))
+    ctx = %{ctx | model: model}
+
+    model =
+      change!(
+        ctx,
+        Change.set_personal(ctx, "BookReturned", :email, [subject: :loan_id, purpose: :account],
+          erase: :on_request
+        )
+      )
+
+    assert squash(File.read!(ctx.model_file)) =~
+             ~s|email: personal("email-1", subject: :loan_id, purpose: :account)|
+
+    [returned | _] = slice!(model, "Return book").produces
+    assert [{:email, %{subject: :loan_id, purpose: :account}}] = returned.personal
+    assert returned.module.__struct__() |> Map.has_key?(:email)
+  end
+
+  describe "since 0.7.95" do
+    defp return_book(ctx, scenarios \\ "") do
+      {:ok, command} = Gen.parse_element("ReturnBook loan_id:string")
+      {:ok, returned} = Gen.parse_element("BookReturned loan_id:string:tag")
+
+      spec =
+        Gen.state_change("Return book",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Lending",
+          command: command,
+          events: [returned]
+        )
+
+      generate(ctx, spec, :derived)
+
+      if scenarios != "" do
+        source = File.read!(ctx.model_file)
+
+        write(
+          ctx.model_file,
+          String.replace(source, ~s|event BookReturned, loan_id: tag("loan_id-1")|, """
+          event BookReturned, loan_id: tag("loan_id-1")
+
+          #{scenarios}
+          """)
+        )
+      end
+
+      File.write!(Path.join(folder(ctx, "return_book"), "decider.ex"), """
+      defmodule #{ctx.namespace}.Slices.ReturnBook.Decider do
+        use Datumo.StateChange
+        alias #{ctx.namespace}.Slices.ReturnBook.{BookReturned, ReturnBook}
+        @impl true
+        def query(_cmd), do: :none
+        @impl true
+        def initial_state, do: nil
+        @impl true
+        def apply_event(state, _event), do: state
+        @impl true
+        def execute(%ReturnBook{loan_id: id}, _), do: {:ok, [%BookReturned{loan_id: id}]}
+      end
+      """)
+    end
+
+    defp append_to_chapter(ctx, text) do
+      source = File.read!(ctx.model_file)
+
+      write(
+        ctx.model_file,
+        String.replace(source, ~r/\n  end\nend\n*$/, "\n" <> text <> "\n  end\nend\n")
+      )
+    end
+
+    test "split_reads: each read goes to the view's first step after its producer", ctx do
+      return_book(ctx)
+      append_to_chapter(ctx, ~s|repeats "Loans", as: "Loans again"|)
+
+      source = File.read!(ctx.model_file)
+
+      write(
+        ctx.model_file,
+        String.replace(
+          source,
+          "reads [Slices.LendBook.BookLent]",
+          "reads [Slices.LendBook.BookLent, Slices.ReturnBook.BookReturned]"
+        )
+      )
+
+      ctx = %{ctx | model: compile(ctx)}
+
+      assert {:ok,
+              %{own: ["BookLent"], repeats: [{"Loans again", ["BookReturned"]}], pending: []}} =
+               Change.reads_plan(ctx, "Loans")
+
+      model = change!(ctx, Change.split_reads(ctx, "Loans"))
+      source = squash(File.read!(ctx.model_file))
+      assert source =~ "reads [Slices.LendBook.BookLent] scenarios Slices.Loans.Scenarios"
+
+      assert source =~
+               ~s|repeats "Loans", as: "Loans again" do reads [Slices.ReturnBook.BookReturned] end|
+
+      assert slice!(model, "Loans").reads == ["BookLent", "BookReturned"]
+    end
+
+    test "reads_plan: an event produced after the view's last step is pending", ctx do
+      return_book(ctx)
+      source = File.read!(ctx.model_file)
+
+      write(
+        ctx.model_file,
+        String.replace(
+          source,
+          "reads [Slices.LendBook.BookLent]",
+          "reads [Slices.LendBook.BookLent, Slices.ReturnBook.BookReturned]"
+        )
+      )
+
+      ctx = %{ctx | model: compile(ctx)}
+
+      assert {:ok, %{own: ["BookLent", "BookReturned"], repeats: [], pending: ["BookReturned"]}} =
+               Change.reads_plan(ctx, "Loans")
+    end
+
+    test "Covered: a scenario that says what the story says", ctx do
+      return_book(ctx, """
+      scenarios do
+        scenario "A book comes back" do
+          given []
+          decide %ReturnBook{loan_id: "loan_id-1"}
+          expect {:ok, [%BookReturned{loan_id: "loan_id-1"}]}
+        end
+
+        scenario "Another loan" do
+          given []
+          decide %ReturnBook{loan_id: "l9"}
+          expect {:ok, [%BookReturned{loan_id: "l9"}]}
+        end
+      end
+      """)
+
+      model = compile(ctx)
+
+      assert [%{slice: "Return book", scenario: "A book comes back", inline?: true}] =
+               Datumo.Gen.Covered.find(model)
+
+      {:ok, source} =
+        Datumo.Gen.Edit.remove_scenarios(File.read!(ctx.model_file), "Return book", [
+          "A book comes back"
+        ])
+
+      refute source =~ "A book comes back"
+      assert source =~ "Another loan"
+    end
+
+    test "eject: the derived source in a file, the line own(…), and it compiles", ctx do
+      return_book(ctx)
+      model = compile(ctx)
+      slice = slice!(model, "Return book")
+      source = Datumo.Model.Derive.element_source(slice, slice.command, :command)
+      assert source =~ "use Datumo.Command"
+      assert source =~ "field :loan_id, :string"
+
+      write(Path.join(folder(ctx, "return_book"), "return_book.ex"), source)
+
+      {:ok, model_source} =
+        Datumo.Gen.Edit.own_line(
+          File.read!(ctx.model_file),
+          "Return book",
+          :command,
+          "ReturnBook"
+        )
+
+      assert model_source =~ ~s|command own(ReturnBook), loan_id: "loan_id-1"|
+      write(ctx.model_file, model_source)
+
+      assert slice!(compile(ctx), "Return book").command.origin == :own
+    end
+  end
 
   test "a first alias goes after the last use, below the moduledoc" do
     source = """

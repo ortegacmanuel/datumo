@@ -252,7 +252,204 @@ defmodule Datumo.Gen.Edit do
   end
 
   defp last({:__aliases__, _, parts}), do: parts |> List.last() |> to_string()
+  defp last({:own, _, [node]}), do: last(node)
   defp last(_), do: nil
+
+  @doc """
+  The model with values added to the line of `kind` (`:command` or
+  `:event`) named `name` (since 0.7.95): in the slice `title`, `values`
+  (`[{field, source}]`, markers included); in each repeat of it with a
+  block, `repeat_values` (the same fields, values only), since a repeat's
+  line lists every field.
+  """
+  def add_line_values(source, title, kind, name, values, repeat_values, lwp \\ []) do
+    put = fn values ->
+      fn list ->
+        {list, found} =
+          Enum.map_reduce(list, false, fn
+            {^kind, meta, [alias_node | rest]} = s, false ->
+              if last(alias_node) == name do
+                opts = List.first(rest) || []
+                {{kind, meta, [alias_node, put_opts(opts, values)]}, true}
+              else
+                {s, false}
+              end
+
+            s, found ->
+              {s, found}
+          end)
+
+        {:ok, list, found}
+      end
+    end
+
+    edit(
+      source,
+      fn ast ->
+        with {:ok, ast} <-
+               update_slice(ast, title, fn list ->
+                 case put.(values).(list) do
+                   {:ok, list, true} -> {:ok, list}
+                   _ -> {:error, "no `#{kind}` #{name} in #{inspect(title)}"}
+                 end
+               end) do
+          {:ok, update_repeats(ast, title, fn list -> put.(repeat_values).(list) end)}
+        end
+      end,
+      lwp
+    )
+  end
+
+  @doc """
+  The model with the line of `kind` named `name` in the slice `title`
+  saying `own(Name)` (since 0.7.95, `mix datumo.eject`): the module is the
+  app's now. A `validates_input` line goes: an own command checks its input
+  in its own changeset.
+  """
+  def own_line(source, title, kind, name, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        update_slice(ast, title, fn list ->
+          {list, found} =
+            Enum.map_reduce(list, false, fn
+              {^kind, meta, [{:__aliases__, _, [_]} = alias_node | rest]} = s, false ->
+                if last(alias_node) == name,
+                  do: {{kind, meta, [{:own, [], [alias_node]} | rest]}, true},
+                  else: {s, false}
+
+              s, found ->
+                {s, found}
+            end)
+
+          list =
+            if kind == :command,
+              do: Enum.reject(list, &match?({:validates_input, _, _}, &1)),
+              else: list
+
+          if found,
+            do: {:ok, list},
+            else: {:error, "no `#{kind} #{name}` with a short name in #{inspect(title)}"}
+        end)
+      end,
+      lwp
+    )
+  end
+
+  @doc """
+  The source without the scenarios called `names` (since 0.7.95, `mix
+  datumo.scenarios.covered --remove`): in the slice `title`'s `scenarios do
+  … end` of the model (which goes when it's left empty), or, with `title`
+  `nil`, anywhere in a scenarios file.
+  """
+  def remove_scenarios(source, title, names, lwp \\ []) do
+    drop = fn list ->
+      Enum.reject(list, fn
+        {:scenario, _, [name | _]} -> lit(name) in names
+        _ -> false
+      end)
+    end
+
+    edit(
+      source,
+      fn ast ->
+        if title do
+          update_slice(ast, title, fn list ->
+            {:ok,
+             Enum.flat_map(list, fn
+               {:scenarios, meta, [[{key, body}]]} = s ->
+                 if lit(key) == :do do
+                   case drop.(statements(body)) do
+                     [] -> []
+                     kept -> [{:scenarios, meta, [[{key, block(kept)}]]}]
+                   end
+                 else
+                   [s]
+                 end
+
+               s ->
+                 [s]
+             end)}
+          end)
+        else
+          {:ok,
+           Macro.prewalk(ast, fn
+             {:defmodule, meta, [name, [{key, body}]]} ->
+               {:defmodule, meta, [name, [{key, block(drop.(statements(body)))}]]}
+
+             node ->
+               node
+           end)}
+        end
+      end,
+      lwp
+    )
+  end
+
+  @doc "The model without the slice `title`'s `scenarios Module` line."
+  def drop_scenarios_line(source, title, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        update_slice(ast, title, fn list ->
+          {:ok, Enum.reject(list, &match?({:scenarios, _, [{:__aliases__, _, _}]}, &1))}
+        end)
+      end,
+      lwp
+    )
+  end
+
+  @doc """
+  The model with a statement added to each repeat of `title` that has a
+  block whose lines tell a state change (it lists its command and events).
+  """
+  def add_to_repeats(source, title, statement, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        {:ok,
+         update_repeats(ast, title, fn list ->
+           if Enum.any?(list, &match?({:command, _, _}, &1)),
+             do: {:ok, list ++ [quoted(statement)], true},
+             else: {:ok, list, false}
+         end)}
+      end,
+      lwp
+    )
+  end
+
+  defp update_repeats(ast, title, fun) do
+    Macro.prewalk(ast, fn
+      {:repeats, meta, [name, opts | rest]} = node ->
+        with true <- lit(name) == title,
+             {kw, do_kw} <- split_do(opts, rest),
+             {:ok, key, body} <- do_body(do_kw),
+             {:ok, list, true} <- fun.(statements(body)) do
+          rebuild_repeat(meta, name, kw, rest, key, block(list))
+        else
+          _ -> node
+        end
+
+      node ->
+        node
+    end)
+  end
+
+  # `repeats "X", as: "Y" do … end` parses as `[name, [as: …, do: …]]` or,
+  # with the block apart, `[name, [as: …], [do: …]]`.
+  defp split_do(opts, []) when is_list(opts) do
+    {do_kw, kw} = Enum.split_with(opts, fn {k, _} -> lit(k) == :do end)
+    if do_kw == [], do: nil, else: {kw, do_kw}
+  end
+
+  defp split_do(opts, [do_kw]) when is_list(do_kw), do: {opts, do_kw}
+  defp split_do(_opts, _rest), do: nil
+
+  defp rebuild_repeat(meta, name, kw, [], key, body),
+    do: {:repeats, meta, [name, kw ++ [{key, body}]]}
+
+  defp rebuild_repeat(meta, name, kw, [_], key, body),
+    do: {:repeats, meta, [name, kw, [{key, body}]]}
 
   defp fields_text(fields),
     do: "[#{Enum.map_join(fields, ", ", fn {n, t} -> "#{n}: #{inspect(t)}" end)}]"
@@ -303,6 +500,113 @@ defmodule Datumo.Gen.Edit do
       end),
       lwp
     )
+  end
+
+  @doc """
+  The model with a view's `reads` split along its steps (since 0.7.95,
+  `mix datumo.gen.reads --split`): the owning slice `title` keeps the reads
+  in `own` (event types), each repeat in `repeats` (`[{as, [type]}]`) gets
+  a `reads` with its own, added to what it says already (a repeat without
+  a block gets one). `named` says how a type is written in the owning
+  `reads`: `%{type => module's last segment}` (`nil` for a type string).
+  """
+  def split_reads(source, title, own, repeats, named, lwp \\ []) do
+    edit(
+      source,
+      fn ast ->
+        with {:ok, ast, items} <- take_reads(ast, title, own, named) do
+          {:ok,
+           Enum.reduce(repeats, ast, fn {as, types}, ast ->
+             put_repeat_reads(ast, as, Enum.map(types, &Map.fetch!(items, &1)))
+           end)}
+        end
+      end,
+      lwp
+    )
+  end
+
+  # The owning `reads` left with `own`; the items of every type, by type.
+  defp take_reads(ast, title, own, named) do
+    {_, items} =
+      Macro.prewalk(ast, nil, fn
+        {kind, _, [name, opts]} = node, nil when kind in @kinds ->
+          with true <- lit(name) == title,
+               {:ok, _key, body} <- do_body(opts),
+               {[{:reads, _, [items]}], _} <-
+                 Enum.split_with(statements(body), &(word(&1) == :reads)) do
+            {node, List.wrap(lit(items))}
+          else
+            _ -> {node, nil}
+          end
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    if items == nil do
+      {:error, "the view #{inspect(title)} has no `reads` in the model's source"}
+    else
+      by_type =
+        Map.new(named, fn {type, last_name} ->
+          {type,
+           Enum.find(items, fn item ->
+             lit(item) == type or (last_name != nil and last(item) == last_name)
+           end) || quoted(inspect(type))}
+        end)
+
+      kept = for type <- own, do: Map.fetch!(by_type, type)
+
+      with {:ok, ast} <-
+             update_slice(ast, title, fn list ->
+               {:ok,
+                Enum.map(list, fn
+                  {:reads, meta, _} -> {:reads, meta, [{:__block__, [], [kept]}]}
+                  s -> s
+                end)}
+             end),
+           do: {:ok, ast, by_type}
+    end
+  end
+
+  defp put_repeat_reads(ast, as, items) do
+    Macro.prewalk(ast, fn
+      {:repeats, meta, [name, opts | rest]} = node ->
+        kw = if is_list(opts), do: opts, else: []
+
+        if Enum.any?(kw, fn {k, v} -> lit(k) == :as and lit(v) == as end) do
+          case split_do(opts, rest) do
+            {kw, do_kw} ->
+              {:ok, key, body} = do_body(do_kw)
+              list = statements(body)
+
+              list =
+                case Enum.split_with(list, fn s -> word(s) == :reads end) do
+                  {[{:reads, rmeta, [old]}], others} ->
+                    [{:reads, rmeta, [{:__block__, [], [List.wrap(lit(old)) ++ items]}]} | others]
+
+                  {[], others} ->
+                    [{:reads, [], [{:__block__, [], [items]}]} | others]
+                end
+
+              rebuild_repeat(meta, name, kw, rest, key, block(list))
+
+            nil ->
+              line = meta[:line] || 1
+
+              {:repeats, meta ++ [do: [line: line], end: [line: line]],
+               [
+                 name,
+                 kw,
+                 [{{:__block__, [line: line], [:do]}, {:reads, [], [{:__block__, [], [items]}]}}]
+               ]}
+          end
+        else
+          node
+        end
+
+      node ->
+        node
+    end)
   end
 
   @doc "The model with the slice's `status` replaced by `statement` (`nil` removes it)."

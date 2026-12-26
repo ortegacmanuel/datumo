@@ -16,8 +16,10 @@ defmodule Datumo.Model.Line do
 
     * on a command: `generated(v)` (the server fills it: `generated(v, :id)`
       a new id, `generated(v, :now)` the time, `generated(v, actor: :field)`
-      the caller's, `generated(v)` a leaf of the slice), `optional(v)` (it may
-      be left out);
+      the caller's, `generated(v)` a leaf of the slice: `<Slice>.Input.generated/2`),
+      `optional(v)` (it may be left out), `one_of(v, [...])` (the values it
+      may have, since 0.7.95: the command refuses any other, its schema
+      publishes them);
     * on an event: `tag(v)` (the field is a tag; `tag(v, as: :name)` names
       it; a `tag` inside a map tags that key's path), `personal(v, subject:
       …, purpose: …)` (see `Datumo.Model.event/2`), `derived(v)` (the
@@ -34,7 +36,7 @@ defmodule Datumo.Model.Line do
 
   alias Datumo.Model
 
-  @markers [:tag, :generated, :optional, :personal, :typed, :derived, :from, :step]
+  @markers [:tag, :generated, :optional, :personal, :typed, :derived, :from, :step, :one_of]
 
   @old_options %{
     command: [:name, :fields, :generated, :optional, :labels, :values],
@@ -47,7 +49,7 @@ defmodule Datumo.Model.Line do
   }
 
   @allowed %{
-    command: [:generated, :optional, :typed],
+    command: [:generated, :optional, :typed, :one_of],
     event: [:tag, :personal, :typed, :derived]
   }
 
@@ -134,13 +136,14 @@ defmodule Datumo.Model.Line do
           optional: [],
           tags: [],
           personal: [],
+          one_of: [],
           sources: [],
           derived: [],
           typed: []
         },
         fn {field, written}, acc ->
           {markers, core} = peel(written)
-          problems = marker_problems(kind, field, markers) |> Enum.map(say)
+          problems = marker_problems(kind, field, markers, core) |> Enum.map(say)
 
           {type, type_problems} =
             case Keyword.fetch(markers, :typed) do
@@ -159,7 +162,8 @@ defmodule Datumo.Model.Line do
     opts =
       case kind do
         :command ->
-          [fields: fields_kw, generated: acc.generated, optional: acc.optional]
+          [fields: fields_kw, generated: acc.generated, optional: acc.optional] ++
+            if(acc.one_of != [], do: [one_of: acc.one_of], else: [])
 
         :event ->
           [fields: fields_kw, tags: acc.tags] ++
@@ -195,9 +199,11 @@ defmodule Datumo.Model.Line do
   defp marker_opts(:generated, source) when is_atom(source) and source != nil,
     do: [source: source]
 
+  defp marker_opts(:one_of, values), do: [in: values]
+
   defp marker_opts(_name, opts), do: opts
 
-  defp marker_problems(kind, field, markers) do
+  defp marker_problems(kind, field, markers, core) do
     names = Keyword.keys(markers)
 
     for(
@@ -213,7 +219,25 @@ defmodule Datumo.Model.Line do
         {:generated, opts} <- markers,
         problem <- source_problems(opts),
         do: "#{field}: #{problem}"
+      ) ++
+      for(
+        {:one_of, [in: values]} <- markers,
+        problem <- one_of_problems(values, plain(core)),
+        do: "#{field}: #{problem}"
       )
+  end
+
+  defp one_of_problems(values, value) do
+    cond do
+      not (is_list(values) and values != []) ->
+        ["`one_of(v, [...])` takes the list of the values it may have"]
+
+      value not in values ->
+        ["#{inspect(value)} isn't one of #{inspect(values)}"]
+
+      true ->
+        []
+    end
   end
 
   defp article(:command), do: "a command"
@@ -244,6 +268,9 @@ defmodule Datumo.Model.Line do
 
         {:optional, _}, acc ->
           %{acc | optional: acc.optional ++ [field]}
+
+        {:one_of, [in: values]}, acc ->
+          %{acc | one_of: acc.one_of ++ [{field, values}]}
 
         {:tag, opts}, acc ->
           %{acc | tags: acc.tags ++ [tag(field, [field], opts)]}

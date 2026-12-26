@@ -6,7 +6,9 @@ defmodule Datumo.StateView do
   There is no table and no materialised projection: the view is computed on
   every call, by `read/3`.
 
-    * `query/1` — what to read, from the call's arguments.
+    * `query/1` — what to read, from the call's arguments. `use
+      Datumo.StateView` (since 0.7.95) gives one from the model: the view's
+      `reads`; write it to narrow by tags.
     * `next_query/1` (optional) — what else to read, given what's folded so
       far: the plots of the receptions of a lot can't be named before the lot
       is read. It returns every follow-up query the state implies; `read/3`
@@ -24,6 +26,65 @@ defmodule Datumo.StateView do
     * `args/1` (optional) — a web request's query params (string keys) as
       this read model's arguments (`Datumo.Web`).
   """
+
+  @doc """
+  The behaviour, and (since 0.7.95) a `query/1` from the model: the events
+  the view's steps read, their union (`Datumo.Model.reads/1` of the slice),
+  so the list is said once, on the timeline.
+
+      defmodule Courses.Slices.CourseCatalogue.ReadModel do
+        use Datumo.StateView
+        …
+      end
+
+  The model is the one by the module's namespace (`Courses.Slices.…` →
+  `Courses.Model`), or `use Datumo.StateView, model: MyApp.Model`. It's
+  looked up when the view is read, not when it compiles. A read model that
+  reads by tag or by its arguments writes its own `query/1`, which wins.
+  """
+  defmacro __using__(opts) do
+    model = Keyword.get(opts, :model)
+
+    quote do
+      @behaviour Datumo.StateView
+
+      @impl true
+      def query(_args), do: Datumo.StateView.model_query(__MODULE__, unquote(model))
+
+      defoverridable query: 1
+    end
+  end
+
+  @doc false
+  def model_query(read_model, model) do
+    model = model || model_of(read_model)
+    Code.ensure_loaded!(model)
+
+    slice =
+      Enum.find_value(Datumo.Model.slices(model.__datumo_model__()), fn
+        {_, %Datumo.Model.Slice{type: :state_view, read_model: %{module: ^read_model}} = s} -> s
+        _ -> nil
+      end) ||
+        raise ArgumentError,
+              "#{inspect(read_model)}: no view of #{inspect(model)} has it as its read model; " <>
+                "write its query/1, or name the model (use Datumo.StateView, model: …)"
+
+    if slice.reads == [], do: :none, else: Datumo.Query.types(slice.reads)
+  end
+
+  defp model_of(read_model) do
+    parts = Module.split(read_model)
+
+    case Enum.find_index(parts, &(&1 == "Slices")) do
+      nil ->
+        raise ArgumentError,
+              "#{inspect(read_model)} isn't under a Slices namespace: " <>
+                "name its model (use Datumo.StateView, model: …)"
+
+      i ->
+        Module.concat(Enum.take(parts, i) ++ ["Model"])
+    end
+  end
 
   @callback query(args :: term()) :: term()
   @callback next_query(state :: term()) :: term() | nil

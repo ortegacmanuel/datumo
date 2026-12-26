@@ -25,6 +25,7 @@ defmodule Datumo.Gen.Shape do
     read_model: ~w(query next_query initial_state apply_event project scope args visible?)a,
     processor: ~w(work pass todo_args key)a,
     command: [:changeset, :generated],
+    input: [:validate, :generated],
     event: []
   }
 
@@ -96,8 +97,15 @@ defmodule Datumo.Gen.Shape do
     statements
     |> Enum.reject(&free?(&1, Map.fetch!(@leaves, role)))
     |> Enum.map(fn
-      {:use, meta, [module | _opts]} -> {:use, meta, [module]}
-      other -> other
+      # `use Datumo.StateView` (since 0.7.95) is the behaviour and its query/1.
+      {:use, meta, [{:__aliases__, _, [:Datumo, :StateView]} | _]} ->
+        {:@, meta, [{:behaviour, meta, [{:__aliases__, meta, [:Datumo, :StateView]}]}]}
+
+      {:use, meta, [module | _opts]} ->
+        {:use, meta, [module]}
+
+      other ->
+        other
     end)
     |> Enum.map(&strip/1)
   end

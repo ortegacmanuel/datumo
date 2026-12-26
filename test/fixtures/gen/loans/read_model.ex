@@ -1,9 +1,6 @@
 defmodule Golden.Slices.Loans.ReadModel do
-  @behaviour Datumo.StateView
-
-  @impl true
-  def query(_args),
-    do: raise(Datumo.NotWritten, "Loans: query/1, the events this view reads")
+  # query/1 reads what the view's steps say they read (the model's).
+  use Datumo.StateView
 
   @impl true
   def initial_state,

@@ -69,18 +69,27 @@ defmodule Datumo.Transport do
   @doc """
   A command's body as JSON Schema: its fields and their Ecto types, required
   unless the command names them `optional:`, without the ones the server
-  fills (`generated:`).
+  fills (`generated:`); a field's closed list (`one_of:`) as its `enum`.
   """
   def command_schema(module) do
     Code.ensure_loaded!(module)
     generated = exported(module, :__datumo_generated__)
     optional = exported(module, :__datumo_optional__)
+    one_of = exported(module, :__datumo_one_of__)
     fields = module.__schema__(:fields) -- [:id | generated]
+
+    property = fn field ->
+      schema = type(module, field, module.__schema__(:type, field))
+
+      case List.keyfind(one_of, field, 0) do
+        {_, values} -> Map.put(schema, "enum", values)
+        nil -> schema
+      end
+    end
 
     %{
       "type" => "object",
-      "properties" =>
-        Map.new(fields, &{to_string(&1), type(module, &1, module.__schema__(:type, &1))}),
+      "properties" => Map.new(fields, &{to_string(&1), property.(&1)}),
       "required" => for(f <- fields, f not in optional, do: to_string(f))
     }
   end

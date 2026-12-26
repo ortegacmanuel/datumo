@@ -18,14 +18,21 @@ in `deps/datumo/usage-rules/`:
 
 | What | Who |
 |---|---|
-| `model.ex`, the command and event modules, `@derive`, the slice's files | the generators (`mix datumo.gen.*`, `datumo.deprecate`, `datumo.retire`) |
+| `model.ex`, the slice's files | the generators (`mix datumo.gen.*`, `datumo.deprecate`, `datumo.retire`, `datumo.eject`) |
+| the story: the example values on `model.ex`'s lines | a person (it's the spec) |
 | the model's words: field labels, enum value labels, refusal messages | `mix datumo.gen.words` (into `model.ex`'s `vocabulary` and a slice's `refusals`) |
 | `scenarios.ex` (the spec) | a person, or you only when asked |
 | the leaves: the bodies that raise `Datumo.NotWritten` | you |
 | a pack's hooks module, after `mix datumo.pack.install` | you |
 
+A command or event is derived from its line in `model.ex` (`command
+OpenCourse, title: "Elixir 101"`): no file holds it, `mix datumo.inspect
+"<slice>"` prints it. One the app took into a file says `own(Name)` on its
+line (`mix datumo.eject`).
+
 A slice's leaves are the functions of its decider, its read model or its
-processor, plus a command's `changeset/2` or `generated/1` when it has them.
+processor, plus its `Input` module's `validate/1` or `generated/2` when it
+has one (or an own command's `changeset/2` or `generated/1`).
 `mix datumo.leaves "<slice>"` lists the ones still to write.
 
 ## Writing a slice
@@ -42,8 +49,8 @@ Stay in the slice's folder (`lib/<app>/slices/<slice>/`). A helper goes in its
 own module in that folder: `decider.ex` and `read_model.ex` define only the
 contract's functions, private ones included (the `slice_contract` rule).
 
-Don't edit `model.ex`, `scenarios.ex`, a command's schema, an event's struct
-or `@derive`, or any file outside the slice's folder. If the slice needs one
+Don't edit `model.ex`, `scenarios.ex`, an own command's schema, an own
+event's struct or `@derive`, or any file outside the slice's folder. If the slice needs one
 of those (a field, an event, another view), stop and say which generator
 call or decision it needs. `mix datumo.done "<slice>" --since <commit>` fails
 when anything outside the slice's leaves changed.

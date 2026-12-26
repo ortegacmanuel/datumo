@@ -47,29 +47,33 @@ and Datumo's block in `AGENTS.md`. `mix test` is green on an empty model.
 A field is `name:type`, then marks: `:tag` on an event's field makes it a tag
 (`course_id` → `course:<id>`), the key events are found by; `:generated` on a
 command's field is one the server fills. `--access` says who may call the
-slice. Each call adds the slice to the model:
+slice. Each call adds the slice to the model, its lines with example
+values to make the story with (section 8b):
 
 ```elixir
 chapter "Enrollment" do
   state_change "Open course" do
-    command Slices.OpenCourse.OpenCourse,
-      fields: [course_id: :string, title: :string, capacity: :integer],
-      generated: [:course_id]
+    command OpenCourse,
+      course_id: generated("course_id-1"),
+      title: "title-1",
+      capacity: 1
 
-    event Slices.OpenCourse.CourseOpened,
-      fields: [course_id: :string, title: :string, capacity: :integer],
-      tags: [:course_id]
-
+    event CourseOpened, course_id: tag("course_id-1"), title: "title-1", capacity: 1
     access :admin
   end
   # …
 end
 ```
 
-and writes the slice's folder: the command, the event, the decider with its
-leaves stubbed, and a draft scenario. The model doesn't name the decider or
-the scenarios: they're the slice's by its title, `Slices.OpenCourse.Decider`
-and `Slices.OpenCourse.Scenarios`. A line `decider …` or `scenarios …` names
+and writes the slice's folder: the decider with its leaves stubbed, and an
+`Input` module when the command has a field the server fills. No file holds
+the command or the event: the model derives them from their lines, named by
+the slice (`Courses.Slices.OpenCourse.OpenCourse`). `mix datumo.inspect
+"Open course"` prints them; `mix datumo.eject "Open course" OpenCourse`
+takes one into a file, its line then `command own(OpenCourse), …`, for what
+a line can't say. The model doesn't name the decider or the scenarios
+either: they're the slice's by its title, `Slices.OpenCourse.Decider` and
+`Slices.OpenCourse.Scenarios`. A line `decider …` or `scenarios …` names
 another module when one is needed.
 
 ## 3. The spec: scenarios
@@ -114,20 +118,20 @@ defmodule Courses.Slices.EnrollStudent.Scenarios do
 end
 ```
 
-Plus "There's no such course" and "A student enrolls in a course once". Take
-the generated draft out, commit the scenarios with the generated code: that
-commit is the slice's spec. `mix datumo.leaves "Enroll student"` now lists
+Plus "There's no such course" and "A student enrolls in a course once".
+Commit the scenarios with the generated code: that commit is the slice's
+spec. The happy path needs none: the story on the lines tells it (section
+8b), and `mix datumo.scenarios.covered` lists a scenario that only says it
+again. `mix datumo.leaves "Enroll student"` now lists
 four functions to write and five scenarios failing.
 
 ## 4. The leaves
 
 The leaves are the only code left. Open course first: what the server fills,
-and the decision.
-
-```elixir
-# lib/courses/slices/open_course/open_course.ex
-def generated(_actor), do: %{course_id: Ecto.UUID.generate()}
-```
+and the decision. The course's id is a new UUID, and its line says so:
+`course_id: generated("c1", :id)`. The derived command fills it, and the
+generated `Input` module goes. A value only the app knows stays a leaf:
+`Input.generated/2`.
 
 ```elixir
 # lib/courses/slices/open_course/decider.ex
@@ -145,7 +149,7 @@ def execute(%OpenCourse{} = c, _state),
   do: {:ok, [%CourseOpened{course_id: c.course_id, title: c.title, capacity: c.capacity}]}
 ```
 
-The id is made in `generated/1`, before the decision: the decider stays a
+The id is made before the decision: the decider stays a
 function of its inputs, and the scenario passes the id in.
 
     mix datumo.done "Open course" --since <the spec's commit>
@@ -244,12 +248,7 @@ A view folds events into what its reader needs. This one's reader is the
 automation: one row per course with a free seat and someone waiting.
 
 ```elixir
-def query(_args),
-  do:
-    Datumo.Query.types([
-      "CourseOpened", "StudentEnrolled", "StudentLeftCourse",
-      "StudentWaitlisted", "StudentPromoted"
-    ])
+use Datumo.StateView
 
 def initial_state, do: %{}
 
@@ -268,6 +267,8 @@ def project(state, _args) do
 end
 ```
 
+`use Datumo.StateView` gives it `query/1`: the events its steps read, as
+the model says (section 8b); a view that reads otherwise writes its own.
 Its scenarios read it after the events: `read nil`, then `expect` what it
 returns. `update/3` is a helper: `read_model.ex` holds only the view's
 contract, so a helper goes in a module of its own in the slice's folder
@@ -306,18 +307,18 @@ slice is as the generators and the model say.
 
 ## 8b. The story: example values on the lines
 
-The generators wrote each line's shape (`fields:`, `tags:`). The board
-says more: a sticky note with values. Write them on the lines, and the
-shape comes from them:
+The generators wrote each line with placeholder values. The board says
+more: a sticky note with real ones. Write them on the lines; the shape
+comes from them:
 
 ```elixir
 state_change "Open course" do
-  command Slices.OpenCourse.OpenCourse,
+  command OpenCourse,
     course_id: generated("c1", :id),
     title: "Elixir 101",
     capacity: 2
 
-  event Slices.OpenCourse.CourseOpened,
+  event CourseOpened,
     course_id: tag("c1"),
     title: "Elixir 101",
     capacity: 2
@@ -337,8 +338,8 @@ A step can be told again later, with other values:
 
 ```elixir
 repeats "Enroll student", as: "Bo enrolls" do
-  command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "bo"
-  event Slices.EnrollStudent.StudentEnrolled, course_id: "c1", student_id: "bo"
+  command EnrollStudent, course_id: "c1", student_id: "bo"
+  event StudentEnrolled, course_id: "c1", student_id: "bo"
 end
 ```
 
@@ -375,8 +376,8 @@ The automation says the row it works:
 automation "Promote from waitlist" do
   processor Slices.PromoteFromWaitlist.Processor, name: "Waitlist promoter"
   todo "Seats to fill", row: [course_id: "c1", student_id: "dee"]
-  command Slices.PromoteFromWaitlist.PromoteStudent, course_id: "c1", student_id: "dee"
-  event Slices.PromoteFromWaitlist.StudentPromoted, course_id: tag("c1"), student_id: tag("dee")
+  command PromoteStudent, course_id: "c1", student_id: "dee"
+  event StudentPromoted, course_id: tag("c1"), student_id: tag("dee")
 end
 ```
 

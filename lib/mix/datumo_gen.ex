@@ -213,9 +213,22 @@ defmodule Mix.DatumoGen do
         end
       end)
 
-    source = slices_alias(source, ctx, spec.namespace)
     spec = Map.put(spec, :derived, Gen.derived?(spec, ctx.config.model))
-    entry = Gen.model_entry(spec, Gen.prefix(source, spec.namespace))
+
+    spec = %{
+      spec
+      | events: for(e <- spec.events, do: Map.put(e, :adopted, e.type in adopted))
+    }
+
+    # The alias only when the entry names a slice's module: a state change's
+    # lines name none (since 0.7.95), and an unused alias warns.
+    aliased = slices_alias(source, ctx, spec.namespace)
+    entry = Gen.model_entry(spec, Gen.prefix(aliased, spec.namespace))
+
+    {source, entry} =
+      if aliased != source and not String.contains?(entry, "Slices."),
+        do: {source, Gen.model_entry(spec, Gen.prefix(source, spec.namespace))},
+        else: {aliased, entry}
 
     model =
       case Gen.insert(source, spec.chapter, entry) do
@@ -249,11 +262,12 @@ defmodule Mix.DatumoGen do
 
     #{spec.title}: in the model, with its files. Next:
 
-      1. Make the happy path in #{spec.folder}/scenarios.ex true, add the
-         failure cases, take `draft: true` out (a person: it's the spec).
+      1. Make its lines' values in #{ctx.model_file} the story you mean (a
+         person: it's the spec); the model derives the command and events
+         from them. Failure cases go in scenarios (`scenarios do … end`).
       2. mix datumo.leaves #{inspect(spec.title)}   what's left to write
       3. Write the leaves (by hand or by an agent: only those).
-      4. mix datumo.done #{inspect(spec.title)}     done when it passes
+      4. mix datumo.done #{inspect(spec.title)}     done when the story passes
     """)
 
     if spec.kind != :automation and is_nil(spec[:access]) do

@@ -33,6 +33,11 @@ mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
 - `--access <role>` makes a state change or a view served by the transports.
   Without it, nothing serves the slice.
 - `--todo none` makes an automation that runs when the app starts.
+- The lines get example values to make into the story; the command and
+  events are derived from them (no file). The folder gets the decider or
+  processor, the read model, and an `Input` stub when a command's field is
+  `:generated`: say on the line where its value comes from (`generated(v,
+  :id)`, `(v, :now)`, `(v, actor: :field)`) and the stub goes.
 
 ## Changing a slice
 
@@ -48,7 +53,14 @@ mix datumo.gen.scenario "Lend book" "A lent book can't be lent again"
 - `gen.fields`: fields on a command or an event (by module name or event
   type), with the same marks. A frozen event refuses.
 - `gen.reads`: an event a view reads, with a new `apply_event/2` leaf.
+  `gen.reads --split "<view>"` spreads a view's `reads`, all on its owning
+  step, along its steps: each event to the first step after its producer.
 - `gen.scenario`: a draft scenario.
+- `datumo.eject "<slice>" Name`: a derived command or event into a file in
+  the slice's folder; its line says `own(Name)`. `datumo.inspect
+  "<slice>"` prints what the model derives, without writing.
+- `datumo.scenarios.covered [--remove]`: the scenarios the story tells
+  already.
 - `gen.personal_field`: a field of an event is personal (`--subject`,
   `--purpose`, `--unique`, `--forgotten`); `--erase-on-request` or
   `--retain 5:years` declares the purpose when the model hasn't yet.

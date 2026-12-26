@@ -114,6 +114,7 @@ defmodule Datumo.LoopTest do
           :carry,
           :left_only,
           :reads_once,
+          :derived_modules,
           :view_reads
         ]
       )

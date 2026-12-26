@@ -26,8 +26,47 @@ defmodule Datumo.Gen.Change do
   def add_event(ctx, title, event) do
     with {:ok, s} <- live(ctx, title),
          :ok <- decision(s),
-         :ok <- unknown_type(ctx, event.name),
-         {:ok, folder} <- folder(s) do
+         :ok <- unknown_type(ctx, event.name) do
+      if derived?(s), do: add_event_line(ctx, s, event), else: add_event_file(ctx, s, event)
+    end
+    |> errors()
+  end
+
+  # A slice whose command the model derives (since 0.7.95): the event is a
+  # line with example values, derived too; each repeat telling the slice's
+  # step gets the line as well.
+  defp add_event_line(ctx, s, event) do
+    values =
+      line_values(event.fields, fn f, v -> if f in event.tags, do: "tag(#{v})", else: v end)
+
+    plain = line_values(event.fields, fn _f, v -> v end)
+
+    with {:ok, model} <-
+           Edit.add_to_slice(
+             File.read!(ctx.model_file),
+             s.name,
+             "event #{event.name}#{values}",
+             [:event, :produces, :decider, :command],
+             ctx.lwp
+           ),
+         {:ok, model} <-
+           Edit.add_to_repeats(model, s.name, "event #{event.name}#{plain}", ctx.lwp) do
+      {:ok, [{:write, ctx.model_file, model}]}
+    end
+  end
+
+  defp line_values(fields, mark) do
+    for {field, type} <- fields,
+        value = Gen.example_value(field, type),
+        into: "",
+        do: ", #{field}: #{mark.(field, value)}"
+  end
+
+  defp derived?(%{command: %Element{origin: :derived}}), do: true
+  defp derived?(_slice), do: false
+
+  defp add_event_file(ctx, s, event) do
+    with {:ok, folder} <- folder(s) do
       module = "#{base(s)}.#{event.name}"
       path = "#{folder}/#{Macro.underscore(event.name)}.ex"
 
@@ -35,7 +74,7 @@ defmodule Datumo.Gen.Change do
            {:ok, model} <-
              Edit.add_to_slice(
                File.read!(ctx.model_file),
-               title,
+               s.name,
                "event #{ref(ctx, module)}, fields: #{fields(event.fields)}, tags: #{inspect(event.tags)}",
                [:event, :produces, :decider],
                ctx.lwp
@@ -53,7 +92,6 @@ defmodule Datumo.Gen.Change do
          ]}
       end
     end
-    |> errors()
   end
 
   ## An event of the contract, before its producer
@@ -173,8 +211,70 @@ defmodule Datumo.Gen.Change do
          :ok <- marks_fit(kind, new_tags, new_generated ++ new_optional),
          :ok <- not_frozen(ctx, kind, element),
          :ok <- declared(element),
-         :ok <- new_names(element, new_fields),
-         {:ok, file} <- Shape.source(element.module) do
+         :ok <- new_names(element, new_fields) do
+      if element.origin == :derived,
+        do:
+          add_line_fields(
+            ctx,
+            s,
+            kind,
+            element,
+            new_fields,
+            new_tags,
+            new_generated,
+            new_optional
+          ),
+        else:
+          add_file_fields(
+            ctx,
+            s,
+            kind,
+            element,
+            new_fields,
+            new_tags,
+            new_generated,
+            new_optional
+          )
+    end
+    |> errors()
+  end
+
+  # A derived command or event (since 0.7.95): the fields are values on its
+  # line, with their markers; each repeat's line gets the same values.
+  defp add_line_fields(ctx, s, kind, element, new_fields, tags, generated, optional) do
+    mark = fn field, value ->
+      cond do
+        field in tags -> "tag(#{value})"
+        field in generated -> "generated(#{value})"
+        field in optional -> "optional(#{value})"
+        true -> value
+      end
+    end
+
+    pairs = fn mark ->
+      for {field, type} <- new_fields,
+          value = Gen.example_value(field, type),
+          do: {field, mark.(field, value)}
+    end
+
+    name = element.module |> Module.split() |> List.last()
+
+    with {:ok, model} <-
+           Edit.add_line_values(
+             File.read!(ctx.model_file),
+             s.name,
+             kind,
+             name,
+             pairs.(mark),
+             pairs.(fn _f, v -> v end),
+             ctx.lwp
+           ) do
+      {:ok, [{:write, ctx.model_file, model}]}
+    end
+  end
+
+  defp add_file_fields(ctx, s, kind, element, new_fields, new_tags, new_generated, new_optional) do
+    with {:ok, file} <- Shape.source(element.module) do
       fields = element.fields ++ new_fields
       file = Path.relative_to_cwd(file)
       last = element.module |> Module.split() |> List.last()
@@ -211,7 +311,6 @@ defmodule Datumo.Gen.Change do
         {:ok, [{:write, file, source}, {:write, ctx.model_file, model}]}
       end
     end
-    |> errors()
   end
 
   defp command_marks(_ctx, _element, source, []), do: {:ok, source}
@@ -293,6 +392,105 @@ defmodule Datumo.Gen.Change do
       else: {:error, "#{inspect(element.module)} has #{Enum.join(taken, ", ")} already"}
   end
 
+  ## A view's reads along its steps
+
+  @doc """
+  Where each event a view's owning step reads belongs on the timeline
+  (since 0.7.95, `mix datumo.gen.reads --split`): at the view's first step
+  (owning or repeat) that has the event's producer above it, as
+  `Datumo.Rules.LeftOnly` wants. `{:ok, %{own: [type], repeats: [{as,
+  [type]}], pending: [type]}}`: an event no step of the story produces stays
+  on the owning step (it comes from outside); one produced only after the
+  view's last step stays there too, and is `pending`: the view needs a
+  repeat after its producer.
+  """
+  def reads_plan(ctx, title) do
+    alias Datumo.Model.Story
+
+    with {:ok, s} <- live(ctx, title),
+         :ok <- kind(s, :state_view, "a state view") do
+      indexed = ctx.model |> Story.steps() |> Enum.with_index()
+      appearances = for {step, i} <- indexed, step.slice.name == title, do: {step, i}
+      owning = Enum.find_value(appearances, fn {step, _} -> if not step.repeat, do: step end)
+
+      first =
+        for {step, i} <- indexed,
+            step.slice.type in [:state_change, :automation],
+            e <- step.events,
+            reduce: %{},
+            do: (acc -> Map.put_new(acc, e.name, i))
+
+      said =
+        for {%{repeat: true} = step, _} <- appearances, t <- step.reads, into: MapSet.new(), do: t
+
+      {placed, pending} =
+        Enum.reduce((owning && owning.reads) || [], {%{}, []}, fn type, {placed, pending} ->
+          at =
+            case first[type] do
+              nil ->
+                {:own, false}
+
+              p ->
+                Enum.find_value(appearances, {:own, true}, fn {step, i} ->
+                  if i > p, do: {step, false}
+                end)
+            end
+
+          case at do
+            {:own, late?} ->
+              {Map.update(placed, :own, [type], &(&1 ++ [type])),
+               if(late?, do: pending ++ [type], else: pending)}
+
+            {%{repeat: false}, _} ->
+              {Map.update(placed, :own, [type], &(&1 ++ [type])), pending}
+
+            {step, _} ->
+              placed =
+                if MapSet.member?(said, type),
+                  do: placed,
+                  else: Map.update(placed, step.title, [type], &(&1 ++ [type]))
+
+              {placed, pending}
+          end
+        end)
+
+      repeats =
+        for {%{repeat: true, title: as}, _} <- appearances,
+            Map.has_key?(placed, as),
+            do: {as, placed[as]}
+
+      {:ok, %{own: Map.get(placed, :own, []), repeats: repeats, pending: pending}}
+    end
+    |> errors()
+  end
+
+  @doc "Splits a view's `reads` along its steps, as `reads_plan/2` says."
+  def split_reads(ctx, title) do
+    with {:ok, plan} <- reads_plan(ctx, title) do
+      named =
+        for {_, s} <- Model.all_slices(ctx.model),
+            %Element{name: type, module: m} <- s.produces,
+            into: %{},
+            do: {type, if(is_atom(m) and m != nil, do: m |> Module.split() |> List.last())}
+
+      types = plan.own ++ Enum.flat_map(plan.repeats, &elem(&1, 1))
+      named = Map.new(types, &{&1, Map.get(named, &1)})
+
+      with {:ok, model} <-
+             Edit.split_reads(
+               File.read!(ctx.model_file),
+               title,
+               plan.own,
+               plan.repeats,
+               named,
+               ctx.lwp
+             ) do
+        {:ok, [{:write, ctx.model_file, model}]}
+      end
+      |> errors()
+    end
+  end
+
   ## A personal field
 
   @doc """
@@ -317,6 +515,62 @@ defmodule Datumo.Gen.Change do
     adopt? = Keyword.get(gen, :adopt, false)
     frozen? = MapSet.member?(ctx.frozen, type)
 
+    case personal_target(ctx, type) do
+      {:ok, {:element, title, %Element{origin: :derived} = e}} ->
+        with :ok <- personal_frozen(type, frozen?, adopt?) do
+          set_personal_line(ctx, title, e, field, opts, rule)
+        end
+        |> errors()
+
+      _ ->
+        set_personal_entry(ctx, type, field, opts, rule, gen, adopt?, frozen?)
+    end
+  end
+
+  # A derived event (since 0.7.95): the field's value on its line wrapped in
+  # `personal(v, subject: …, purpose: …)`; the event's derive follows.
+  defp set_personal_line(ctx, title, e, field, opts, rule) do
+    with {:ok, value} <- line_value(e, field),
+         :ok <- not_a_tag(e, field),
+         {:ok, purpose_edit} <- purpose_edit(ctx, opts[:purpose], rule) do
+      text =
+        "personal(#{inspect(value)}, " <>
+          Enum.map_join(opts, ", ", fn {k, v} -> "#{k}: #{inspect(v)}" end) <> ")"
+
+      name = e.module |> Module.split() |> List.last()
+
+      with {:ok, model} <-
+             Edit.add_line_values(
+               File.read!(ctx.model_file),
+               title,
+               :event,
+               name,
+               [{field, text}],
+               [],
+               ctx.lwp
+             ),
+           {:ok, model} <- purpose_edit.(model) do
+        {:ok, [{:write, ctx.model_file, model}]}
+      end
+    end
+  end
+
+  defp line_value(%Element{story: %{values: values}, name: name}, field) do
+    case Keyword.fetch(values, field) do
+      {:ok, value} -> {:ok, value}
+      :error -> {:error, "#{name} has no field #{field}"}
+    end
+  end
+
+  defp line_value(%Element{name: name}, _field), do: {:error, "#{name}'s line has no values"}
+
+  defp not_a_tag(%Element{tags: tags, name: name}, field) do
+    if Datumo.Event.Any.tag_name(field) in List.wrap(tags),
+      do: {:error, "#{name}: #{field} is a tag; a tag is never personal"},
+      else: :ok
+  end
+
+  defp set_personal_entry(ctx, type, field, opts, rule, gen, adopt?, frozen?) do
     with {:ok, target} <- personal_target(ctx, type),
          :ok <- personal_frozen(type, frozen?, adopt?),
          {:ok, fields, write_fields?} <-

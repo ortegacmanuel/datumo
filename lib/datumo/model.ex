@@ -293,6 +293,10 @@ defmodule Datumo.Model do
     it doesn't say. A command or an event written with its example values
     (since 0.7.92, `Datumo.Model.Line`) carries its `story`: `%{values:,
     sources:, derived:, typed:}`; `nil` when the line has no values.
+    A command's `one_of` (since 0.7.95) are its closed lists (`[{field,
+    [value]}]`), `nil` when none. `origin` (since 0.7.95) is `:derived`
+    when the model derives the module from the line, `:own` when the line
+    says `own(…)`, `nil` for the form of before (`Datumo.Model.Derive`).
     """
     defstruct name: nil,
               label: nil,
@@ -307,7 +311,9 @@ defmodule Datumo.Model do
               returns: nil,
               args: nil,
               next_step: nil,
-              story: nil
+              story: nil,
+              one_of: nil,
+              origin: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -343,6 +349,9 @@ defmodule Datumo.Model do
     view's `%{reads: [type]}`, the events this step reads (`reads` is the
     union over the view's steps), and an automation's `%{todo_row: row}`,
     the to-do row it works.
+
+    `input` (since 0.7.95) is the module whose `validate/1` a derived
+    command's changeset passes through (`validates_input`), `nil` when none.
     """
     defstruct name: nil,
               repeats: nil,
@@ -366,7 +375,9 @@ defmodule Datumo.Model do
               sunset: nil,
               refusals: [],
               derived: [],
-              story: nil
+              story: nil,
+              input: nil,
+              origins: %{}
 
     @type t :: %__MODULE__{}
   end
@@ -428,6 +439,7 @@ defmodule Datumo.Model do
     repeats: 3,
     command: 1,
     command: 2,
+    validates_input: 1,
     decider: 1,
     produces: 1,
     event: 1,
@@ -704,6 +716,7 @@ defmodule Datumo.Model do
           repeats: 3,
           command: 1,
           command: 2,
+          validates_input: 1,
           decider: 1,
           produces: 1,
           event: 1,
@@ -740,6 +753,7 @@ defmodule Datumo.Model do
       @datumo_store Keyword.get(unquote(opts), :store)
       @datumo_identity Keyword.get(unquote(opts), :identity)
       Module.register_attribute(__MODULE__, :datumo_chapters, accumulate: true)
+      Module.register_attribute(__MODULE__, :datumo_inline_scenarios, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_slices, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_retired, accumulate: true)
       Module.register_attribute(__MODULE__, :datumo_chapter_events, accumulate: true)
@@ -913,7 +927,7 @@ defmodule Datumo.Model do
   The slice's command struct, with its example values (since 0.7.92,
   `Datumo.Model.Line`):
 
-      command Slices.OpenCourse.OpenCourse,
+      command OpenCourse,
         course_id: generated("c1", :id), title: "Elixir 101", capacity: 2
 
   The values are its fields, in order, typed by their values; checked
@@ -922,9 +936,128 @@ defmodule Datumo.Model do
   still compiles; `name:` there is still accepted and means nothing (the
   board title is the module's last segment). On a line with values, `name`
   is a field.
+
+  ## Derived from its line (since 0.7.95)
+
+  A short name is a module the model derives, named by the slice
+  (`Library.Slices.OpenCourse.OpenCourse`): its schema, its `generated/1`
+  and its checks come from the line, and no file holds it (`mix
+  datumo.inspect` prints it).
+
+      command OpenCourse, course_id: generated("c1", :id), title: "Elixir 101"
+
+  `one_of(v, [...])` closes a field to a list (an enum in the transports'
+  schema); `generated(v)` with no source asks the slice's `Input` module
+  (`Input.generated(field, actor)`); `validates_input Input` before the
+  line runs `Input.validate(changeset)` too. `own(OpenCourse)` is the app's
+  own module, checked against the line (`mix datumo.eject` writes it). A
+  full name is the form of before, and `Datumo.Rules.DerivedModules` warns.
   """
-  defmacro command(module, opts \\ []),
-    do: put(:command, element(module, Datumo.Model.Line.markers(opts)))
+  defmacro command(module, opts \\ []) do
+    opts = Datumo.Model.Line.markers(opts)
+
+    case Datumo.Model.Derive.name(module, __CALLER__) do
+      {module, nil} -> put(:command, element(module, opts))
+      {short, origin} -> derived_line(:command, short, origin, opts)
+    end
+  end
+
+  # A line naming its module short (since 0.7.95, `Datumo.Model.Derive`):
+  # the module by the slice's namespace, derived from the line unless it
+  # says `own(…)`. In a repeat, the original slice's.
+  defp derived_line(kind, short, origin, opts) do
+    quote do
+      unless @datumo_slice,
+        do:
+          raise(
+            ArgumentError,
+            "#{unquote(kind)} #{unquote(short) |> inspect() |> String.replace_prefix("Elixir.", "")}: " <>
+              "a short name goes in a slice (a contract event in a chapter takes its full module name)"
+          )
+
+      datumo_opts = unquote(opts)
+
+      datumo_module =
+        Datumo.Model.derived_module(
+          __MODULE__,
+          @datumo_slice.repeats || @datumo_slice.name,
+          unquote(short)
+        )
+
+      @datumo_slice Datumo.Model.__line__(
+                      @datumo_slice,
+                      unquote(kind),
+                      {:element, datumo_module, datumo_opts},
+                      unquote(origin)
+                    )
+
+      if @datumo_slice.type != :repeat and unquote(origin) == :derived,
+        do:
+          Datumo.Model.Derive.define(
+            unquote(kind),
+            datumo_module,
+            datumo_opts,
+            {Datumo.Model.derived_module(__MODULE__, @datumo_slice.name, "Input"),
+             @datumo_slice.input != nil},
+            __ENV__
+          )
+    end
+  end
+
+  @doc false
+  def __line__(%Slice{} = slice, kind, {:element, module, _} = element, origin) do
+    slice =
+      case kind do
+        :command -> %{slice | command: element}
+        :event -> %{slice | produces: List.wrap(slice.produces) ++ [element]}
+      end
+
+    if slice.type == :repeat,
+      do: slice,
+      else: %{slice | origins: Map.put(slice.origins, module, origin)}
+  end
+
+  @doc """
+  The slice's input check (since 0.7.95): a derived command's changeset
+  passes through `validate/1` of the slice's `Input` module, the app's
+  leaf, last. The module must exist (`mix datumo.gen.state_change` writes
+  it, raising `Datumo.NotWritten`). It goes before the command line.
+
+      state_change "Open course" do
+        validates_input Input
+        command OpenCourse, course_id: generated("c1", :id), title: "Elixir 101", capacity: 2
+        …
+      end
+
+  `Input` is `<Slice>.Input` (`Courses.Slices.OpenCourse.Input`). A
+  field written `generated(v)`, with no source, is that module's too: its
+  `generated(field, actor)`. A command the app writes itself (`own(…)` or
+  the form of before) checks its input in its own `changeset/2`.
+  """
+  defmacro validates_input({:__aliases__, _, [:Input]}) do
+    quote do
+      if @datumo_slice && @datumo_slice.command,
+        do:
+          raise(
+            ArgumentError,
+            "#{@datumo_slice.name}: validates_input goes before the command line"
+          )
+
+      unquote(
+        put(
+          :input,
+          quote(do: Datumo.Model.derived_module(__MODULE__, @datumo_slice.name, "Input"))
+        )
+      )
+    end
+  end
+
+  defmacro validates_input(other),
+    do:
+      raise(
+        ArgumentError,
+        "validates_input takes Input (the slice's Input module), not #{Macro.to_string(other)}"
+      )
 
   @doc "The slice's decider (`use Datumo.StateChange`)."
   defmacro decider(module), do: put(:decider, module)
@@ -990,7 +1123,7 @@ defmodule Datumo.Model do
   In a state change, the event line says its values, as the sticky note
   on the board does (`Datumo.Model.Line`):
 
-      event Slices.OpenCourse.CourseOpened,
+      event CourseOpened,
         course_id: tag("c1"), title: "Elixir 101", capacity: 2
 
   The values are its fields and types; `tag(v)` a tag, `personal(v, …)` a
@@ -998,6 +1131,11 @@ defmodule Datumo.Model do
   command's carried over: `Datumo.Rules.Carry`). The options above
   (`fields:`, `tags:`, `personal:`) are the line without values; a line has
   one or the other.
+
+  A short name is derived from the line (since 0.7.95), as a command's is
+  (`command/2`): `event CourseOpened, course_id: tag("c1")` is
+  `<App>.Slices.OpenCourse.CourseOpened`, `own(CourseOpened)` the app's. A
+  contract event in a chapter takes its full name.
 
   ## In a chapter: the contract before its producer
 
@@ -1029,6 +1167,13 @@ defmodule Datumo.Model do
   defmacro event(module, opts \\ []) do
     opts = Datumo.Model.Line.markers(opts)
 
+    case Datumo.Model.Derive.name(module, __CALLER__) do
+      {module, nil} -> event_line(module, opts)
+      {short, origin} -> derived_line(:event, short, origin, opts)
+    end
+  end
+
+  defp event_line(module, opts) do
     quote do
       cond do
         @datumo_slice ->
@@ -1176,19 +1321,15 @@ defmodule Datumo.Model do
       end
   """
   defmacro scenarios(do: block) do
-    model = __CALLER__.module
-
     quote do
       unless @datumo_slice,
         do: raise(ArgumentError, "scenarios outside a slice")
 
-      defmodule Datumo.Model.derived_module(__MODULE__, @datumo_slice.name, "Scenarios") do
-        use Datumo.Model.Scenarios,
-          slice: Module.get_attribute(unquote(model), :datumo_slice).name
-
-        Datumo.Model.__inline_aliases__(unquote(model))
-        unquote(block)
-      end
+      # Compiled once the model's body is read (`__before_compile__/1`): a
+      # scenario may name an event a later line derives (since 0.7.95).
+      @datumo_inline_scenarios {@datumo_slice.name,
+                                Datumo.Model.__inline_modules__(@datumo_slice),
+                                unquote(Macro.escape(block)), __ENV__.line}
 
       @datumo_slice Map.put(
                       @datumo_slice,
@@ -1203,17 +1344,29 @@ defmodule Datumo.Model do
   # Inline scenarios name the slice's command and events by their last
   # segment.
   @doc false
-  defmacro __inline_aliases__(model) do
-    slice = Module.get_attribute(model, :datumo_slice)
+  def __inline_modules__(slice) do
+    for part <- [slice.command | List.wrap(slice.produces)],
+        module = element_module(part),
+        is_atom(module) and module != nil,
+        uniq: true,
+        do: module
+  end
 
-    modules =
-      for part <- [slice.command | List.wrap(slice.produces)],
-          module = element_module(part),
-          is_atom(module) and module != nil,
-          uniq: true,
-          do: module
+  # The inline scenarios modules, with the slice's command and events aliased.
+  defp create_inline_scenarios(env) do
+    for {slice, modules, block, line} <-
+          env.module |> Module.get_attribute(:datumo_inline_scenarios) |> Enum.reverse() do
+      aliases = for module <- modules, do: quote(do: alias(unquote(module)))
 
-    {:__block__, [], for(module <- modules, do: quote(do: alias(unquote(module))))}
+      body =
+        quote do
+          use Datumo.Model.Scenarios, slice: unquote(slice)
+          unquote_splicing(aliases)
+          unquote(block)
+        end
+
+      Module.create(derived_module(env.module, slice, "Scenarios"), body, %{env | line: line})
+    end
   end
 
   defp element_module({:element, module, _opts}), do: module
@@ -1545,6 +1698,7 @@ defmodule Datumo.Model do
   end
 
   defmacro __before_compile__(env) do
+    create_inline_scenarios(env)
     name = Module.get_attribute(env.module, :datumo_name)
     chapters = env.module |> Module.get_attribute(:datumo_chapters) |> Enum.reverse()
     elsewhere = Module.get_attribute(env.module, :datumo_produced_elsewhere)
@@ -2365,7 +2519,8 @@ defmodule Datumo.Model do
         :generated,
         :optional,
         :labels,
-        :values
+        :values,
+        :one_of
       ])
 
     {decider, p2} = resolve_module(slice.decider, Datumo.StateChange)
@@ -2408,7 +2563,8 @@ defmodule Datumo.Model do
         reads_purposes: reads_purposes
     }
 
-    slice = attach_stories(slice, stories)
+    slice = attach_stories(slice, stories) |> with_origins()
+    p_input = input_problems(slice)
     {slice, p7} = resolve_scenarios(slice)
     {slice, p9} = resolve_refusals(slice)
     {slice, p10} = resolve_says(slice)
@@ -2417,6 +2573,7 @@ defmodule Datumo.Model do
     {slice,
      p0 ++
        p_lines ++
+       p_input ++
        p1 ++
        p2 ++
        p3 ++
@@ -2518,6 +2675,62 @@ defmodule Datumo.Model do
 
     %{slice | command: command, produces: produces}
   end
+
+  # Each line's module: derived, the app's by `own(…)`, or the form of
+  # before (since 0.7.95, `Datumo.Model.Derive`).
+  defp with_origins(%Slice{origins: origins} = slice) do
+    origin = fn
+      %Element{module: module} = e -> %{e | origin: Map.get(origins, module)}
+      other -> other
+    end
+
+    %{
+      slice
+      | command: origin.(slice.command),
+        produces: Enum.map(List.wrap(slice.produces), origin),
+        origins: %{}
+    }
+  end
+
+  # `validates_input` and `generated(v)` with no source: the slice's Input
+  # module, the app's leaf.
+  defp input_problems(%Slice{command: %Element{} = command} = slice) do
+    leaf? =
+      command.origin == :derived and command.story != nil and
+        Enum.any?(command.story.sources, &match?({_, :leaf}, &1))
+
+    needs =
+      if(slice.input != nil and command.origin == :derived, do: [{:validate, 1}], else: []) ++
+        if leaf?, do: [{:generated, 2}], else: []
+
+    module = slice.input || if(leaf?, do: Datumo.Model.Derive.input_module(command.module))
+
+    own_input =
+      if slice.input != nil and command.origin != :derived,
+        do: [
+          "validates_input goes with a command the model derives; " <>
+            "#{inspect(command.module)} checks its input in its own changeset/2"
+        ],
+        else: []
+
+    missing =
+      for {fun, arity} <- needs,
+          not (Code.ensure_compiled(module) == {:module, module} and
+                 function_exported?(module, fun, arity)),
+          do:
+            "#{inspect(module)}.#{fun}/#{arity} doesn't exist: " <>
+              if(fun == :validate,
+                do: "the slice validates_input",
+                else: "a field is `generated(v)` with no source"
+              )
+
+    own_input ++ missing
+  end
+
+  defp input_problems(%Slice{input: input}) when input != nil,
+    do: ["validates_input goes on a slice with a command"]
+
+  defp input_problems(_slice), do: []
 
   defp screen_problems(%Slice{screen: nil}), do: []
 
@@ -2816,7 +3029,8 @@ defmodule Datumo.Model do
        values: words[:values],
        returns: shape[:returns],
        args: shape[:args],
-       next_step: shape[:next_step]
+       next_step: shape[:next_step],
+       one_of: if(kind == :struct, do: Keyword.get(opts, :one_of))
      },
      problems ++
        option_problems ++
@@ -3933,6 +4147,7 @@ defmodule Datumo.Model do
     |> put_some("since", s.since && Date.to_iso8601(s.since))
     |> put_some("sunset", s.sunset && Date.to_iso8601(s.sunset))
     |> put_some("refusals", words_to_map(s.refusals))
+    |> put_some("input", module_name(s.input))
   end
 
   defp scenario_to_map(%Scenario{} = s) do
@@ -3978,6 +4193,12 @@ defmodule Datumo.Model do
       |> put_some("returns", e.returns && to_string(e.returns))
       |> put_known("args", e.args && Enum.map(e.args, &field_to_map/1))
       |> put_some("next_step", e.next_step && to_string(e.next_step))
+      |> put_some(
+        "one_of",
+        e.one_of &&
+          Enum.map(e.one_of, fn {f, vs} -> %{"field" => to_string(f), "values" => vs} end)
+      )
+      |> put_some("origin", e.origin && to_string(e.origin))
 
   defp personal_to_map({field, opts}) do
     %{
@@ -4154,7 +4375,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads step_reads todo_row reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals),
+      ~w(name label pack type command decider produces read_model reads step_reads todo_row reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals input),
       "a slice"
     )
 
@@ -4185,7 +4406,8 @@ defmodule Datumo.Model do
       status: status_from_map(map["status"]),
       since: map["since"] && Date.from_iso8601!(map["since"]),
       sunset: map["sunset"] && Date.from_iso8601!(map["sunset"]),
-      refusals: words_from_map(map["refusals"]) || []
+      refusals: words_from_map(map["refusals"]) || [],
+      input: module_from_name(map["input"])
     }
   end
 
@@ -4214,7 +4436,7 @@ defmodule Datumo.Model do
   defp element_from_map(map) do
     known!(
       map,
-      ~w(name label module tags fields generated optional personal labels values returns args next_step),
+      ~w(name label module tags fields generated optional personal labels values returns args next_step one_of origin),
       "an element"
     )
 
@@ -4234,7 +4456,11 @@ defmodule Datumo.Model do
       values: values_from_map(map["values"]),
       returns: returns_from_map(map["returns"]),
       args: map["args"] && Enum.map(map["args"], &field_from_map/1),
-      next_step: map["next_step"] && String.to_atom(map["next_step"])
+      next_step: map["next_step"] && String.to_atom(map["next_step"]),
+      one_of:
+        map["one_of"] &&
+          Enum.map(map["one_of"], &{String.to_atom(&1["field"]), &1["values"]}),
+      origin: map["origin"] && String.to_existing_atom(map["origin"])
     }
   end
 

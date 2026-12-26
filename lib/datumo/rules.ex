@@ -42,6 +42,7 @@ defmodule Datumo.Rules do
   | `:carry` | `Datumo.Rules.Carry` — event lines carry the command's values, view rows the events', unless derived (a warning) |
   | `:left_only` | `Datumo.Rules.LeftOnly` — a view's step reads only events produced above it (a warning) |
   | `:reads_once` | `Datumo.Rules.ReadsOnce` — a view's step reads only what's new since its previous step (a warning) |
+  | `:derived_modules` | `Datumo.Rules.DerivedModules` — command and event modules derived from their lines, or `own(…)` (a warning, since 0.7.95) |
   | `:view_reads` | `Datumo.Rules.ViewReads` — a view's steps read what its code reads, both ways (a warning) |
 
   ## Warnings
@@ -106,6 +107,7 @@ defmodule Datumo.Rules do
     Datumo.Rules.Carry,
     Datumo.Rules.LeftOnly,
     Datumo.Rules.ReadsOnce,
+    Datumo.Rules.DerivedModules,
     Datumo.Rules.ViewReads
   ]
 

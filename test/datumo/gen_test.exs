@@ -141,23 +141,29 @@ defmodule Datumo.GenTest do
   end
 
   describe "a state change" do
-    test "is added to the model with its files, and compiles", ctx do
+    test "is added to the model with its lines, and compiles", ctx do
       model = generate(ctx, lend_book(ctx))
       source = File.read!(ctx.model_file)
 
       assert source =~ "# The model."
       assert source =~ ~s|chapter "Lending" do|
-      assert source =~ "command Slices.LendBook.LendBook,"
-      assert source =~ "tags: [:book_id, :member_id]"
+      assert source =~ ~s|command LendBook, loan_id: "loan_id-1"|
+      assert source =~ ~r/book_id: tag\("book_id-1"\),\s+member_id: tag\("member_id-1"\)/
 
       slice = slice!(model, "Lend book")
       assert slice.access == :member
       assert slice.command.fields == [loan_id: :string, book_id: :string, member_id: :string]
-      assert [%{name: "BookLent", tags: ["book", "member"]}] = slice.produces
-      assert [%{name: "Happy path", draft: true}] = slice.scenarios
+      assert slice.command.origin == :derived
+      assert [%{name: "BookLent", tags: ["book", "member"], origin: :derived}] = slice.produces
+
+      # The command and the event are the model's: no file, no draft scenario.
+      refute File.exists?(file(ctx, "lend_book", "lend_book.ex"))
+      refute File.exists?(file(ctx, "lend_book", "book_lent.ex"))
+      refute File.exists?(file(ctx, "lend_book", "scenarios.ex"))
+      assert slice.scenarios in [nil, []]
     end
 
-    test "starts with every leaf unwritten and a draft that fails", ctx do
+    test "starts with every leaf unwritten and a story that fails", ctx do
       model = generate(ctx, lend_book(ctx))
       slice = slice!(model, "Lend book")
 
@@ -166,30 +172,26 @@ defmodule Datumo.GenTest do
       assert Enum.map(leaves.unwritten, &{&1.function, &1.arity}) ==
                [query: 1, initial_state: 0, apply_event: 2, execute: 2]
 
-      assert [%{name: "Happy path", draft: true, passes: false, message: message}] =
-               leaves.scenarios
-
+      assert {:error, message} = Datumo.Model.Story.check(model, "Lend book")
       assert message =~ "Datumo.NotWritten"
       assert Status.shape(slice) == []
     end
 
-    test "is done once the leaves are written and the draft approved", ctx do
+    test "is done once the leaves are written and its story passes", ctx do
       model = generate(ctx, lend_book(ctx))
       problems = Status.done(slice!(model, "Lend book"), model)
 
-      assert Enum.any?(problems, &(&1 =~ "is a draft"))
-      assert Enum.any?(problems, &(&1 =~ "fails"))
+      assert Enum.any?(problems, &(&1 =~ "its story fails"))
       assert Enum.any?(problems, &(&1 =~ "Decider.execute/2 isn't written"))
 
       write_decider(ctx)
-      approve(ctx, "lend_book")
       model = compile(ctx)
 
       assert Status.done(slice!(model, "Lend book"), model) == []
     end
 
     test "a public function, or a changed struct, isn't the generators' shape", ctx do
-      generate(ctx, lend_book(ctx))
+      generate(ctx, Map.put(lend_book(ctx), :form, :files))
       write_decider(ctx, "\n  def helper, do: :ok\n")
 
       # Same keys, another order: the model's fields still match, the shape doesn't.
@@ -264,21 +266,24 @@ defmodule Datumo.GenTest do
       )
     end
 
-    test "the model says which, the command declares them, and generated/1 is a leaf", ctx do
+    test "the line marks them, the derived command declares them, Input.generated/2 is a leaf",
+         ctx do
       model = generate(ctx, lend_book_filled(ctx))
       source = File.read!(ctx.model_file)
-      assert source =~ "generated: [:loan_id, :lent_at]"
-      assert source =~ "optional: [:note]"
+      assert source =~ ~s|loan_id: generated("loan_id-1")|
+      assert source =~ ~s|note: optional("note-1")|
+      assert source =~ ~s|lent_at: generated(~U[2026-01-01 09:00:00Z])|
 
-      command = File.read!(file(ctx, "lend_book", "lend_book.ex"))
-      assert command =~ "use Datumo.Command, generated: [:loan_id, :lent_at], optional: [:note]"
+      input = File.read!(file(ctx, "lend_book", "input.ex"))
+      assert input =~ "def generated(field, _actor)"
 
       slice = slice!(model, "Lend book")
       assert slice.command.generated == [:loan_id, :lent_at]
       assert slice.command.optional == [:note]
+      assert slice.command.module.__datumo_generated__() == [:loan_id, :lent_at]
       assert Status.shape(slice) == []
 
-      assert {:generated, 1} in Enum.map(
+      assert {:generated, 2} in Enum.map(
                Status.leaves(slice, model).unwritten,
                &{&1.function, &1.arity}
              )
@@ -288,8 +293,8 @@ defmodule Datumo.GenTest do
       assert Model.from_map(map) |> Model.to_map() == map
     end
 
-    test "the model and the code must agree", ctx do
-      generate(ctx, lend_book_filled(ctx))
+    test "a command of the form of before: the model and the code must agree", ctx do
+      generate(ctx, Map.put(lend_book_filled(ctx), :form, :files))
       path = file(ctx, "lend_book", "lend_book.ex")
 
       File.write!(
@@ -339,9 +344,10 @@ defmodule Datumo.GenTest do
       loans = slice!(model, "Loans")
       assert loans.reads == ["BookLent"]
 
-      scenarios = File.read!(file(ctx, "loans", "scenarios.ex"))
-      assert scenarios =~ ~s|given [%BookLent{loan_id: "loan_id-1"|
-      assert scenarios =~ "read nil"
+      read_model = File.read!(file(ctx, "loans", "read_model.ex"))
+      assert read_model =~ "use Datumo.StateView"
+      refute read_model =~ "def query"
+      assert %Datumo.Query{types: ["BookLent"]} = loans.read_model.module.query(nil)
 
       {:ok, command} = Gen.parse_element("SendReminder loan_id:string")
       {:ok, sent} = Gen.parse_element("ReminderSent loan_id:string:tag sent_on:date")
@@ -366,15 +372,16 @@ defmodule Datumo.GenTest do
       assert Enum.map(Status.unwritten(remind), &{inspect(&1.module), &1.function}) |> List.last() ==
                {"#{ctx.namespace}.Slices.RemindLoans.Processor", :work}
 
-      assert File.read!(file(ctx, "remind_loans", "scenarios.ex")) =~
-               "expect {:ok, [%ReminderSent{loan_id: \"loan_id-1\", sent_on: ~D[2026-01-01]}]}"
+      assert File.read!(ctx.model_file) =~
+               ~s|event ReminderSent, loan_id: tag("loan_id-1"), sent_on: ~D[2026-01-01]|
 
       assert Status.shape(loans) == []
       assert Status.shape(remind) == []
 
       {problems, not_checked} = Status.check(model)
       assert not_checked == []
-      assert Enum.any?(problems, &(&1 =~ ~s|Loans: scenario "Happy path" is a draft|))
+      assert Enum.any?(problems, &(&1 =~ "Loans.ReadModel.initial_state/0 isn't written"))
+      refute Enum.any?(problems, &(&1 =~ "Loans.ReadModel.query/1"))
     end
   end
 
@@ -418,7 +425,7 @@ defmodule Datumo.GenTest do
   end
 
   test "a draft goes through JSON; `draft:` is the only option", ctx do
-    model = generate(ctx, lend_book(ctx))
+    model = generate(ctx, Map.put(lend_book(ctx), :form, :files))
     map = Model.to_map(model)
     [slice] = map["chapters"] |> hd() |> Map.fetch!("slices")
     assert [%{"name" => "Happy path", "draft" => true}] = slice["scenarios"]

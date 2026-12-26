@@ -8,6 +8,7 @@ locals_without_parens = [
   repeats: 3,
   command: 1,
   command: 2,
+  validates_input: 1,
   decider: 1,
   produces: 1,
   event: 1,

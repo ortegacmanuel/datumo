@@ -97,8 +97,25 @@ The decider (`use Datumo.StateChange`):
 The decision is made again if another append changed what it read: write it
 as a pure function of the command and the state.
 
-The command (`use Datumo.Command`) is an `embedded_schema`; every field is
-required unless it's in `optional:`. Two leaves may exist on it:
+The command and its events are derived from their lines in `model.ex`
+(since 0.7.95): `command LendBook, loan_id: generated("l1", :id), book_id:
+"b1"`. Every field is required unless its value is `optional(v)`;
+`one_of(v, [...])` closes a field to a list. `generated(v, :id)`, `(v,
+:now)` and `(v, actor: :user)` fill a field on the server, before the
+decision; a value only the app knows is `generated(v)`, and the slice's
+`Input` module makes it:
+
+```elixir
+defmodule Library.Slices.LendBook.Input do
+  def generated(:due_on, _actor), do: Date.utc_today() |> Date.add(14)
+end
+```
+
+`validates_input Input` before the command line runs the slice's
+`Input.validate(changeset)` on every command, for a check a line can't say.
+Both are leaves. A command the app took into a file (`own(Name)` on its
+line, `mix datumo.eject`) is a `use Datumo.Command` module: an
+`embedded_schema`, and two leaves may exist on it:
 
 - `generated(actor)`: when the model says the command has `generated:`
   fields, the server fills them (ids, instants, who's calling) with this
@@ -136,9 +153,11 @@ type produced below the step. Mark row fields the view computes with
 step with `step("…")`, on the view's first line that shows a row. The story
 test checks the rows exactly, in order.
 
-The read model (`@behaviour Datumo.StateView`):
+The read model (`use Datumo.StateView`):
 
-- `query(args)`: the events to read, from the read's arguments.
+- `query(args)` (optional): the events to read, from the read's arguments.
+  The default reads the view's `reads`, the union of its steps'; write it
+  to narrow by tags.
 - `initial_state()`, `apply_event(state, event)`: the fold, one clause per
   event the view reads.
 - `project(state, args)` (optional): what the caller gets. Without it, the

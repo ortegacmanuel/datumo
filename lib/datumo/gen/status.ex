@@ -75,7 +75,7 @@ defmodule Datumo.Gen.Status do
     folder = folder(s)
 
     command =
-      if s.command,
+      if s.command && s.command.origin != :derived,
         do:
           Shape.compare(
             s.command.module,
@@ -92,6 +92,7 @@ defmodule Datumo.Gen.Status do
     events =
       for %Element{module: m} = e <- s.produces,
           is_atom(m) and m != nil,
+          e.origin != :derived,
           in_folder?(m, folder),
           message <-
             Shape.compare(
@@ -132,8 +133,27 @@ defmodule Datumo.Gen.Status do
 
   @doc "The leaves still raising `Datumo.NotWritten`, with their module."
   def unwritten(%Slice{} = s) do
-    # The command's `generated/1` too, when the model says the server fills fields.
-    command = if s.command && s.command.module, do: [{:command, s.command.module}], else: []
+    # The command's `generated/1` too, when the model says the server fills
+    # fields; a derived command's are its Input's (since 0.7.95).
+    command =
+      cond do
+        s.command && s.command.origin == :derived ->
+          leaf? =
+            s.command.story != nil and
+              Enum.any?(s.command.story.sources, &match?({_, :leaf}, &1))
+
+          input = s.input || Datumo.Model.Derive.input_module(s.command.module)
+
+          if (s.input != nil or leaf?) and Code.ensure_loaded?(input),
+            do: [{:input, input}],
+            else: []
+
+        s.command && s.command.module ->
+          [{:command, s.command.module}]
+
+        true ->
+          []
+      end
 
     for {_, module} <- leaf_modules(s) ++ command,
         leaf <- Shape.unwritten(module),
@@ -174,6 +194,25 @@ defmodule Datumo.Gen.Status do
     |> String.trim_trailing()
   end
 
+  # The slice's own step of the story (since 0.7.95): `nil` when its lines
+  # have no values, `:ok` or `{:error, message}` once checked.
+  defp story(%Slice{} = s, %Model{} = model) do
+    alias Datumo.Model.Story
+
+    case Enum.find(Story.steps(model), &(&1.title == s.name and not &1.repeat)) do
+      nil ->
+        nil
+
+      step ->
+        if Story.told?(step) do
+          case Story.check(model, s.name) do
+            {:ok, _} -> :ok
+            error -> error
+          end
+        end
+    end
+  end
+
   @doc "What `mix datumo.leaves` shows for a slice."
   def leaves(%Slice{} = s, %Model{} = model) do
     %{
@@ -198,11 +237,22 @@ defmodule Datumo.Gen.Status do
     folder = folder(s)
     scenarios = scenarios(s, model)
 
+    story = story(s, model)
+
     spec =
-      if(scenarios == [],
-        do: ["no scenarios: a slice is done when its spec passes; write it in scenarios.ex"],
+      if(scenarios == [] and story == nil,
+        do: [
+          "no story and no scenarios: a slice is done when its spec passes; " <>
+            "write its lines' values (the story) or its scenarios"
+        ],
         else: []
       ) ++
+        case(story,
+          do: (
+            {:error, message} -> ["its story fails: #{first_lines(message)}"]
+            _ -> []
+          )
+        ) ++
         for(
           %{draft: true, name: name} <- scenarios,
           do:

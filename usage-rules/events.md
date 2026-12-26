@@ -39,19 +39,16 @@ personal_purposes do
   purpose :eudr, retain: {5, :years}
 end
 
-event Slices.Register.UserRegistered,
-  fields: [user_id: :string, name: :string, email: :string],
-  tags: [:user_id],
-  personal: [
-    name: [subject: :user_id, purpose: :account],
-    email: [subject: :user_id, purpose: :account, unique: true]
-  ]
+event UserRegistered,
+  user_id: tag("u1"),
+  name: personal("Ana", subject: :user_id, purpose: :account),
+  email: personal("ana@example.com", subject: :user_id, purpose: :account, unique: true)
 ```
 
 Declare it with `mix datumo.gen.personal_field UserRegistered email
---subject user_id --purpose account --unique`: the model's entry and the
-struct's `@derive {Datumo.Event, …, personal: [...]}` (which keeps the field
-out of `inspect/1`) together.
+--subject user_id --purpose account --unique`: it marks the line's value,
+and the derived event's `@derive {Datumo.Event, …, personal: [...]}` keeps
+the field out of `inspect/1`.
 
 - **Never tag a personal field.** A tag is indexed by every store and is
   part of the frozen fact: an erased person's email would stay in it. Tag

@@ -45,10 +45,15 @@ Example values are what the store and the screens would hold:
   `bo@lastrojas.test`), never one someone may own. The `:example_emails` rule
   says which ones don't. The same goes for names, phones and ids: make them up.
 
-A generated scenario is a draft (`draft: true`): the happy path guessed from
-the fields. `mix datumo.done` and `mix datumo.check` fail while a draft is
-left. Make it true, then take `draft: true` out. `mix datumo.gen.scenario
-"<slice>" "<name>"` adds another draft.
+The happy path is the story's: the example values on the slice's lines in
+`model.ex`, checked by `mix test` at the slice's place on the timeline. A
+scenario that only says it again is listed by `mix
+datumo.scenarios.covered` (`--remove` takes it out). Scenarios are for
+what the story doesn't tell: the failure cases, and other paths.
+
+`mix datumo.gen.scenario "<slice>" "<name>"` adds a draft (`draft: true`).
+`mix datumo.done` and `mix datumo.check` fail while a draft is left. Make it
+true, then take `draft: true` out.
 
 Each failure case on the board is its own scenario: one `given`, one
 `decide` or `read`, one `expect`, with no helpers and no setup outside it.

@@ -388,7 +388,7 @@ defmodule Datumo.Gen do
   ## Files
 
   @doc "The slice's files, `{path, source}`, sources unformatted."
-  def files(spec) do
+  def files(%{form: :files} = spec) do
     command =
       if spec.command,
         do: [{file(spec, spec.command.module), command_source(spec.command)}],
@@ -413,6 +413,46 @@ defmodule Datumo.Gen do
       events ++
       decider ++
       read_model ++ processor ++ [{file(spec, spec.scenarios), scenarios_source(spec)}]
+  end
+
+  def files(spec) do
+    # The command and the events are the model's, from their lines (since
+    # 0.7.95, `Datumo.Model.Derive`): no file. A field the server fills is
+    # the slice's Input leaf until its line says a source.
+    input =
+      if spec.command && (spec.command[:generated] || []) != [],
+        do: [{file(spec, "#{spec.base}.Input"), input_source(spec)}],
+        else: []
+
+    decider =
+      if spec.decider, do: [{file(spec, spec.decider), decider_source(spec)}], else: []
+
+    read_model =
+      if spec.read_model,
+        do: [{file(spec, spec.read_model.module), read_model_source(spec)}],
+        else: []
+
+    processor =
+      if spec.processor,
+        do: [{file(spec, spec.processor.module), processor_source(spec)}],
+        else: []
+
+    input ++ decider ++ read_model ++ processor
+  end
+
+  @doc false
+  def input_source(spec) do
+    """
+    defmodule #{spec.base}.Input do
+      @moduledoc false
+      # The values the server fills for #{spec.title} that the line can't
+      # source (`generated(v)`): write them here, or say `generated(v, :id)`,
+      # `generated(v, :now)` or `generated(v, actor: :field)` on the line.
+
+      def generated(field, _actor),
+        do: raise(Datumo.NotWritten, "#{last(spec.command.module)}: generated/2 for \#{field}")
+    end
+    """
   end
 
   defp file(spec, module) do
@@ -495,11 +535,7 @@ defmodule Datumo.Gen do
   def read_model_source(spec) do
     """
     defmodule #{spec.read_model.module} do
-      @behaviour Datumo.StateView
-
-      @impl true
-      def query(_args),
-        do: raise(Datumo.NotWritten, "#{spec.title}: query/1, the events this view reads")
+    #{read_model_head(spec)}
 
       @impl true
       def initial_state,
@@ -508,6 +544,23 @@ defmodule Datumo.Gen do
       @impl true
     #{apply_events(spec.title, Enum.map(spec.reads, & &1.type))}
     end
+    """
+  end
+
+  defp read_model_head(%{form: :files} = spec) do
+    """
+      @behaviour Datumo.StateView
+
+      @impl true
+      def query(_args),
+        do: raise(Datumo.NotWritten, "#{spec.title}: query/1, the events this view reads")
+    """
+  end
+
+  defp read_model_head(_spec) do
+    """
+      # query/1 reads what the view's steps say they read (the model's).
+      use Datumo.StateView
     """
   end
 
@@ -602,6 +655,10 @@ defmodule Datumo.Gen do
   @doc false
   def example_values(fields, side), do: values(fields, side)
 
+  @doc false
+  # A field's example value as source, for a line (since 0.7.95).
+  def example_value(name, type), do: example(name, type, :value)
+
   defp values(fields, side) do
     fields
     |> Enum.map(fn {name, type} -> {name, example(name, type, side)} end)
@@ -654,11 +711,17 @@ defmodule Datumo.Gen do
     lines =
       case spec.kind do
         :state_view ->
-          [
-            "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
-              shape_opts(spec.read_model[:shape]),
-            "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]"
-          ]
+          if spec[:form] == :files,
+            do: [
+              "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
+                shape_opts(spec.read_model[:shape]),
+              "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]"
+            ],
+            else: [
+              "reads [#{Enum.map_join(spec.reads, ", ", &read_ref(&1, name))}]",
+              "read_model #{name.(spec.read_model.module)}#{opt_name(spec.read_model.name)}" <>
+                rows_opts(spec.read_model[:shape])
+            ]
 
         :automation ->
           [
@@ -670,9 +733,14 @@ defmodule Datumo.Gen do
           decision_lines(spec, name, derived)
       end
 
+    # Since 0.7.95 no scenarios file is written: the story is the happy
+    # path, and the scenarios by the title are found when there are some.
     lines =
       lines ++
-        if(derived, do: [], else: ["scenarios #{name.(spec.scenarios)}"]) ++
+        if(derived or spec[:form] != :files,
+          do: [],
+          else: ["scenarios #{name.(spec.scenarios)}"]
+        ) ++
         if(spec.access, do: ["access #{inspect(spec.access)}"], else: [])
 
     """
@@ -697,7 +765,10 @@ defmodule Datumo.Gen do
 
   defp read_ref(%{module: module}, name), do: name.(module)
 
-  defp decision_lines(spec, name, derived) do
+  # The command and its events with example values, by their short names
+  # (since 0.7.95): the model derives their modules. An event taken over
+  # from the contract keeps its module, named in full.
+  defp decision_lines(%{form: :files} = spec, name, derived) do
     command = spec.command
 
     [
@@ -708,6 +779,55 @@ defmodule Datumo.Gen do
       for e <- spec.events do
         "event #{name.(e.module)}, fields: #{fields(e.fields, :model)}, tags: #{inspect(e.tags)}"
       end
+  end
+
+  defp decision_lines(spec, name, derived) do
+    command = spec.command
+
+    mark = fn field, value ->
+      cond do
+        field in (command[:generated] || []) -> "generated(#{value})"
+        field in (command[:optional] || []) -> "optional(#{value})"
+        true -> value
+      end
+    end
+
+    [
+      "command #{last(command.module)}" <> line_values(command.fields, mark)
+    ] ++
+      if(derived, do: [], else: ["decider #{name.(spec.decider)}"]) ++
+      for e <- spec.events do
+        ref = if e[:adopted], do: name.(e.module), else: last(e.module)
+        tag = fn field, value -> if field in e.tags, do: "tag(#{value})", else: value end
+        "event #{ref}" <> line_values(e.fields, tag)
+      end
+  end
+
+  defp line_values(fields, mark) do
+    for {field, type} <- fields,
+        value = example(field, type, :value),
+        into: "",
+        do: ", #{field}: #{mark.(field, value)}"
+  end
+
+  # A view's shape as its line's example row (since 0.7.95).
+  defp rows_opts(nil), do: ""
+
+  defp rows_opts(%{returns: returns, fields: fields, args: args}) do
+    row = "[" <> String.trim_leading(line_values(fields || [], fn _, v -> v end), ", ") <> "]"
+
+    rows =
+      case returns do
+        :one -> ", row: #{row}"
+        _ -> ", rows: [#{row}]"
+      end
+
+    args =
+      if args in [nil, []],
+        do: "",
+        else: ", args: [" <> String.trim_leading(line_values(args, fn _, v -> v end), ", ") <> "]"
+
+    args <> rows
   end
 
   defp fields(fields, :model),

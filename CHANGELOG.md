@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.7.95 (2026-12-26)
+
+  * A line is the module. `command OpenCourse, course_id: generated("c1",
+    :id), title: "Elixir 101"` and `event CourseOpened, course_id:
+    tag("c1")` with a short name make the model derive the command and the
+    event when it compiles, named by the slice
+    (`Courses.Slices.OpenCourse.OpenCourse`): schema, `generated/1`,
+    `@derive` and struct, from the values and their markers. No file holds
+    them; `mix datumo.inspect "Slice"` prints them. In a repeat the short
+    name is the original's module. A contract event in a chapter keeps its
+    full name.
+  * `own(Name)` on a line is the app's module, checked against the line as
+    before; `mix datumo.eject "Slice" Name` writes the derived module into
+    the slice's folder and marks the line. A full name is the form of
+    before: it still works, and the new rule `:derived_modules` (a warning)
+    lists it.
+  * `one_of(v, [...])` on a command's value closes the field to a list: the
+    changeset checks it, the transports' schema says it as an `enum`.
+    `generated(v)` with no source asks the slice's `Input` module
+    (`Input.generated(field, actor)`); `validates_input Input` before the
+    command line runs `Input.validate(changeset)` on every command. Both
+    are leaves.
+  * `use Datumo.StateView` gives a read model a `query/1`: the events the
+    view's steps read, from the model. Writing `query/1` still overrides it
+    (to narrow by tags).
+  * The generators write lines with short names and example values, and no
+    command, event or scenarios file: a slice's folder is its decider (or
+    processor), its read model, and an `Input` stub when a field is
+    `generated`. The happy path is the story's: no draft scenario.
+    `mix datumo.done` fails a slice with no story and no scenarios, or
+    whose story fails. `gen.fields`, `gen.event` and
+    `gen.personal_field` edit a derived slice's lines, its repeats'
+    included.
+  * `mix datumo.scenarios.covered` lists the scenarios that say only what
+    the story says (same given, command or args, and result as the slice's
+    step); `--remove` takes them out, and a scenarios file left empty goes.
+  * `mix datumo.gen.reads --split "View"` spreads a view's `reads`, written
+    all on its owning step, along its steps: each event to the view's first
+    step after its producer; one produced only after the view's last step
+    stays, and is listed.
+  * Fix: an inline `scenarios do … end` may name an event a later line of
+    the model derives: inline scenarios compile once the model's body is
+    read.
+  * The model's JSON carries each element's `origin` (`derived`, `own`) and
+    `one_of`, and a slice's `input`.
+
 ## 0.7.94 (2026-12-25)
 
   * Views and automations tell their part of the story. A view's line
