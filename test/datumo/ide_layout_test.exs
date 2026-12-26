@@ -1,3 +1,30 @@
+defmodule Datumo.IDE.LayoutTest.Lands do
+  use Datumo.Model, name: "Lands"
+
+  alias Datumo.Jobs
+
+  chapter "Jobs" do
+    state_view "Overview" do
+      read_model Jobs.JobsToDo
+      reads [Jobs.JobRequested]
+      access :member
+    end
+
+    state_change "Request job" do
+      command Jobs.RequestJob
+      decider Jobs.RequestDecider
+      produces Jobs.JobRequested
+      access :member
+    end
+
+    state_view "My jobs" do
+      read_model Jobs.JobsToDo
+      reads [Jobs.JobRequested]
+      access :member
+    end
+  end
+end
+
 defmodule Datumo.IDE.LayoutTest do
   use ExUnit.Case, async: true
 
@@ -115,5 +142,55 @@ defmodule Datumo.IDE.LayoutTest do
 
     one = %{line | story: %{line.story | one: true, rows: nil, row: nil}}
     assert %{one: true, fields: [{"no record", "", [:note]}]} = Layout.table(one, one)
+  end
+
+  test "a frame marks what changed since the view's last frame with the same args (0.7.98)" do
+    line = fn rows ->
+      %Datumo.Model.Element{
+        fields: [book_id: :string, title: :string],
+        story: %{one: false, args: nil, rows: rows, row: nil, marks: []}
+      }
+    end
+
+    before = line.([%{book_id: "b1", title: "A"}, %{book_id: "b2", title: "B"}])
+
+    now =
+      line.([
+        %{book_id: "b1", title: "A"},
+        %{book_id: "b2", title: "B2"},
+        %{book_id: "b3", title: "C"}
+      ])
+
+    assert %{delta: [:same, :same], removed: 0} = Layout.table(before, before)
+
+    assert %{delta: [:same, :changed, :added], removed: 0} =
+             Layout.table(now, now, before.story)
+
+    assert %{delta: [], removed: 2} = Layout.table(line.([]), line.([]), before.story)
+
+    record = fn row ->
+      %Datumo.Model.Element{
+        fields: [book_id: :string, title: :string],
+        story: %{one: true, args: nil, rows: nil, row: row, marks: []}
+      }
+    end
+
+    a = record.(%{book_id: "b1", title: "A"})
+    b = record.(%{book_id: "b1", title: "B"})
+
+    assert %{fields: [{"book_id", "b1", []}, {"title", "B", [:changed]}]} =
+             Layout.table(b, b, a.story)
+  end
+
+  test "the landing arrow: a state change → its result frame, only when the app lands on the story" do
+    model = Datumo.IDE.LayoutTest.Lands.__datumo_model__()
+    [off] = Layout.chapters(model)
+    refute Enum.any?(off.edges, &(&1.kind == :lands))
+
+    [on] = Layout.chapters(model, nil, lands: true)
+    assert [edge] = Enum.filter(on.edges, &(&1.kind == :lands))
+    nodes = Map.new(on.nodes, &{&1.id, &1})
+    assert nodes[edge.from].kind == :command
+    assert %{kind: :view, slice: "s1-3"} = nodes[edge.to]
   end
 end

@@ -136,13 +136,17 @@ defmodule Datumo.Loop do
       show that view with these values (datumo_live: it has a page whose
       route fills). Default: every view;
     * `:origin`: the names of the views the place the person came from
-      shows, or `nil` when there is no such place (default).
+      shows, or `nil` when there is no such place (default);
+    * `:story`: rank the told result frame first (`result_frames/2`), as
+      the app's `landing: :story` does (default: the app's setting, see
+      `story?/1`).
 
   In this order:
 
     1. `:origin`, when it shows one of the outcome views;
-    2. the first outcome view (`landing_views/2`) the renderer shows and the
-       actor may read (`model.can?/2`);
+    2. the first outcome view (`landing_views/2`, or with `:story` the told
+       result frames first) the renderer shows and the actor may read
+       (`model.can?/2`);
     3. the first one the renderer shows that the model says the caller can
        come to read (`visible?/2`): an action can give the caller a role,
        as accepting an invitation does;
@@ -162,7 +166,11 @@ defmodule Datumo.Loop do
     shows? = Keyword.get(opts, :shows?, fn _ -> true end)
     origin = Keyword.get(opts, :origin)
 
-    views = landing_views(m, title)
+    views =
+      if Keyword.get_lazy(opts, :story, fn -> story?(model) end),
+        do: story_views(m, title),
+        else: landing_views(m, title)
+
     reachable = Enum.filter(views, &shows?.(&1.name))
 
     cond do
@@ -181,6 +189,47 @@ defmodule Datumo.Loop do
       true ->
         :home
     end
+  end
+
+  @doc """
+  Whether the app lands on the story's result frames (since 0.7.98,
+  experimental): `config :my_app, Datumo.Loop, landing: :story`. Off
+  (`:derived`, `landing_views/2` alone) by default.
+  """
+  def story?(model) when is_atom(model) do
+    app = Application.get_application(model)
+    app != nil and Keyword.get(Application.get_env(app, __MODULE__, []), :landing) == :story
+  end
+
+  @doc """
+  The told result frames of the state change `name` (since 0.7.98): the
+  views the story shows right after its step, before the next state change
+  or automation (a repeat counts as its original view), that show its
+  result (`outcomes/2`), as slices in story order.
+  """
+  def result_frames(%Model{} = model, name) do
+    views =
+      for {_, %Slice{type: :state_view} = v} <- Model.slices(model), into: %{}, do: {v.name, v}
+
+    outcomes = MapSet.new(outcomes(model, name), fn {_, v} -> v.name end)
+
+    model
+    |> Model.steps()
+    |> Enum.drop_while(fn {_, s} -> s.name != name end)
+    |> Enum.drop(1)
+    |> Enum.map(fn
+      {_, %Slice{type: :repeat, repeats: original}} -> Map.get(views, original, :stop)
+      {_, %Slice{type: :state_view} = v} -> v
+      _ -> :stop
+    end)
+    |> Enum.take_while(&(&1 != :stop))
+    |> Enum.filter(&(&1.name in outcomes))
+    |> Enum.uniq_by(& &1.name)
+  end
+
+  # The told result frames first, then the derived order.
+  defp story_views(model, name) do
+    Enum.uniq_by(result_frames(model, name) ++ landing_views(model, name), & &1.name)
   end
 
   @doc """

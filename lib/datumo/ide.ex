@@ -22,6 +22,13 @@ if Code.ensure_loaded?(Plug) do
     rows and args, and why its story fails. The verify panel lists the
     failing steps and each warning rule's pending slices, linked to them.
 
+    Since 0.7.98 a view step marks what changed since the view last showed
+    with the same args: `+` a new row, `~` a changed one (or a changed
+    field of a record), "− k gone" the rows it no longer shows. When the
+    app lands on the story (`config :my_app, Datumo.Loop, landing: :story`,
+    `Datumo.Loop.story?/1`), a dotted arrow goes from each state change to
+    the result frame it lands on.
+
     It serves only the machine it runs on: it listens on `127.0.0.1`, answers
     only requests addressed to `localhost`/`127.0.0.1` (against DNS
     rebinding), and only with the token `mix datumo.ide` prints (the first

@@ -211,3 +211,5 @@ svg.tracing .edge.hl{stroke:#e6e7ea;stroke-dasharray:6 4;animation:dash 1s linea
 .life-tag{margin-left:6px;font-size:10px;padding:0 4px;border-radius:3px;border:1px solid var(--none);opacity:.8}
 .col.life-retired{fill:rgba(128,128,128,.08)}
 .col.life-deprecated{fill:rgba(255,193,7,.06)}
+.node .row-added{fill:#9ee6c0}.node .row-changed,.node .f-changed{fill:#ffcf9e}.node .row-removed{fill:#ff9e9e;font-style:italic}
+.edge.k-lands{stroke:#8fb4ff;stroke-width:1.6;stroke-dasharray:2 3}

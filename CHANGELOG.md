@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.98 (2026-12-26)
+
+  * Landing from the story (experimental, off by default): with
+    `config :my_app, Datumo.Loop, landing: :story`, a state change lands
+    on its told result frame, the first view the story shows right after
+    its step (a repeat counts as its view, up to the next state change or
+    automation) that shows its result, the actor may read and the renderer
+    has a page for. Otherwise the derived landing, as before; a page's own
+    `landing/2` still wins. Every transport's `"next"` and datumo_live's
+    pages follow it, through `Datumo.Loop.landing/4`.
+    `Datumo.Loop.result_frames/2`, `story?/1`, and `landing/4`'s `:story`
+    option.
+  * The IDE marks each view step's change since the view last showed with
+    the same args: `+` a new row, `~` a changed row or record field, and
+    "− k gone since the last frame". When the app lands on the story, a
+    dotted arrow goes from each state change to the frame it lands on.
+  * Guide: "Building Courses" says how to turn landing from the story on.
+
 ## 0.7.97 (2026-12-26)
 
   * Order in the story: one rule, the rest is style. `:left_only` (a view

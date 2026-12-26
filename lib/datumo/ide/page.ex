@@ -10,7 +10,7 @@ defmodule Datumo.IDE.Page do
   alias Datumo.Verify
 
   def render(%Datumo.Model{} = model, report, stamp, opts \\ []) do
-    chapters = Layout.chapters(model, report)
+    chapters = Layout.chapters(model, report, lands: Keyword.get(opts, :lands, false))
     producers = Diagram.producers(model)
     numbered = model.chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
     version = Application.spec(:datumo, :vsn) |> to_string()
@@ -385,6 +385,7 @@ defmodule Datumo.IDE.Page do
   defp badge(:step), do: "→ "
   defp badge(:row), do: ""
   defp badge(:note), do: ""
+  defp badge(:changed), do: "~ "
 
   defp marker_class({:generated, _}), do: "generated"
   defp marker_class(m), do: to_string(m)
@@ -405,6 +406,7 @@ defmodule Datumo.IDE.Page do
       :step -> "the row's next step"
       :row -> "the to-do row it works"
       :note -> ""
+      :changed -> "changed since the view's last frame"
     end)
   end
 
@@ -438,14 +440,18 @@ defmodule Datumo.IDE.Page do
       if(t.rows == [],
         do: ["<text class=\"field f-note\" x=\"9\" y=\"#{line_y(offset + 1)}\">no rows</text>"],
         else:
-          for {row, i} <- Enum.with_index(t.rows) do
+          for {{row, change}, i} <-
+                Enum.with_index(
+                  Enum.zip(t.rows, Map.get(t, :delta) || List.duplicate(:same, length(t.rows)))
+                ) do
             text = Enum.join(row, " · ")
+            {prefix, class, words} = row_change(change)
 
             [
-              "<text class=\"field rowline\" x=\"9\" y=\"#{line_y(offset + 1 + i)}\">",
-              esc(truncate(text, 34)),
+              "<text class=\"field rowline#{class}\" x=\"9\" y=\"#{line_y(offset + 1 + i)}\">",
+              esc(truncate(prefix <> text, 34)),
               "<title>",
-              esc(text),
+              esc(text <> words),
               "</title></text>"
             ]
           end
@@ -455,9 +461,26 @@ defmodule Datumo.IDE.Page do
           "<text class=\"field more\" x=\"9\" y=\"#{line_y(offset + 1 + length(t.rows))}\">+ #{t.more} more</text>"
         ],
         else: ""
-      )
+      ),
+      case Map.get(t, :removed, 0) do
+        0 ->
+          ""
+
+        k ->
+          y = line_y(offset + 1 + max(length(t.rows), 1) + if(t.more > 0, do: 1, else: 0))
+
+          [
+            "<text class=\"field row-removed\" x=\"9\" y=\"#{y}\">− #{k} gone since the last frame",
+            "<title>rows this view showed before and doesn't now</title></text>"
+          ]
+      end
     ]
   end
+
+  # A row against the view's previous frame (since 0.7.98).
+  defp row_change(:added), do: {"+ ", " row-added", " (new since the last frame)"}
+  defp row_change(:changed), do: {"~ ", " row-changed", " (changed since the last frame)"}
+  defp row_change(_), do: {"", "", ""}
 
   defp args_svg(%{args: nil}), do: ""
 

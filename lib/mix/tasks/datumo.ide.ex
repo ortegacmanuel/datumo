@@ -56,7 +56,8 @@ defmodule Mix.Tasks.Datumo.Ide do
     {:ok, _} =
       Datumo.IDE.State.start_link(
         model: fn -> Mix.Tasks.Datumo.Validate.code_model(config) end,
-        rules: config
+        rules: config,
+        lands: fn -> Datumo.Loop.story?(config.model) end
       )
 
     if opts[:node] do

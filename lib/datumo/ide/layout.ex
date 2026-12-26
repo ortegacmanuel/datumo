@@ -37,8 +37,12 @@ defmodule Datumo.IDE.Layout do
   def head, do: @head
   def row, do: @row
 
-  @doc "Every chapter's page: `[%{n, name, slices, width, height, lanes, nodes, edges}]`."
-  def chapters(%Model{} = model, report \\ nil) do
+  @doc """
+  Every chapter's page: `[%{n, name, slices, width, height, lanes, nodes, edges}]`.
+  `lands: true` (the app lands on the story, `Datumo.Loop.story?/1`) adds an
+  arrow from each state change to the result frame it lands on.
+  """
+  def chapters(%Model{} = model, report \\ nil, opts \\ []) do
     # the slices' chapters, for repeats to point at: {:home, slice name} → n
     homes =
       for {chapter, n} <- Enum.with_index(model.chapters, 1),
@@ -59,13 +63,46 @@ defmodule Datumo.IDE.Layout do
           do: {{:chapter, chapter.name}, {n, chapter.slices}}
 
     producers =
-      producers(model) |> Map.merge(homes) |> Map.merge(originals) |> Map.merge(chapters)
+      producers(model)
+      |> Map.merge(homes)
+      |> Map.merge(originals)
+      |> Map.merge(chapters)
+      |> Map.merge(previous_frames(model, originals))
+      |> Map.put(:lands, Keyword.get(opts, :lands, false) && result_frames(model))
 
     ctx = Wireframe.context(model)
 
     model.chapters
     |> Enum.with_index(1)
     |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers, ctx, report) end)
+  end
+
+  # state change → the names of its told result frames (Datumo.Loop).
+  defp result_frames(model) do
+    for {_, %Slice{type: :state_change, status: status} = s} <- Model.slices(model),
+        status != :retired,
+        into: %{},
+        do: {s.name, Enum.map(Datumo.Loop.result_frames(model, s.name), & &1.name)}
+  end
+
+  # Each view step's previous frame (since 0.7.98): the story of the step
+  # that last showed the same view with the same args, for the change
+  # between them. {:prev, step name} → story | nil.
+  defp previous_frames(model, originals) do
+    {frames, _} =
+      Enum.reduce(Model.steps(model), {%{}, %{}}, fn {_, s}, {frames, last} ->
+        original = if s.type == :repeat, do: originals[{:slice, s.repeats}], else: s
+
+        if match?(%Slice{type: :state_view}, original) and told_view?(s.read_model) do
+          story = s.read_model.story
+          key = {original.name, story.args}
+          {Map.put(frames, {:prev, s.name}, last[key]), Map.put(last, key, story)}
+        else
+          {frames, last}
+        end
+      end)
+
+    frames
   end
 
   # event name → [{chapter n, chapter name, slice name}]
@@ -93,6 +130,8 @@ defmodule Datumo.IDE.Layout do
         |> column(i, slice, chapter.name, producers, report)
         |> with_screen(n, chapter.name, ctx)
       end)
+
+    lands = producers[:lands]
 
     nav? =
       Enum.any?(columns, fn c ->
@@ -145,7 +184,9 @@ defmodule Datumo.IDE.Layout do
           }
         end,
       nodes: nodes,
-      edges: (edges(placed) ++ screen_edges(placed, chapter.name, ctx)) |> number()
+      edges:
+        (edges(placed) ++ screen_edges(placed, chapter.name, ctx) ++ land_edges(placed, lands))
+        |> number()
     }
   end
 
@@ -250,7 +291,7 @@ defmodule Datumo.IDE.Layout do
               name: view_name(original),
               module: original.read_model.module,
               fields: if(told_view?(s.read_model), do: [], else: [no_story()]),
-              table: table(s.read_model, original.read_model),
+              table: table(s.read_model, original.read_model, producers[{:prev, s.name}]),
               hint: "reads, every step: " <> Enum.join(original.reads, ", ")
             })
           ] ++ computed(base, id, outcome, {:view, view_names(original.read_model)})
@@ -442,7 +483,9 @@ defmodule Datumo.IDE.Layout do
   def table_lines(%{one: true, fields: fields} = t), do: args_line(t) + max(length(fields), 1)
 
   def table_lines(%{rows: rows, more: more} = t),
-    do: args_line(t) + 1 + max(length(rows), 1) + if(more > 0, do: 1, else: 0)
+    do:
+      args_line(t) + 1 + max(length(rows), 1) + if(more > 0, do: 1, else: 0) +
+        if(Map.get(t, :removed, 0) > 0, do: 1, else: 0)
 
   def table_lines(%{none: true} = t), do: args_line(t) + 1
 
@@ -559,6 +602,26 @@ defmodule Datumo.IDE.Layout do
     Enum.reject(own, &is_nil/1) ++ navigates
   end
 
+  # A state change → the first of its result frames told right after it in
+  # this chapter (since 0.7.98, when the app lands on the story).
+  defp land_edges(_placed, lands) when lands in [nil, false], do: []
+
+  defp land_edges(placed, lands) do
+    for c <- placed,
+        match?(%Slice{type: :state_change}, c.slice),
+        frames = Map.get(lands, c.slice.name, []),
+        frames != [],
+        [cmd | _] = c.flow,
+        target =
+          placed
+          |> Enum.drop(c.i + 1)
+          |> Enum.take_while(&match?(%Slice{type: :state_view}, &1.original))
+          |> Enum.find(&(&1.original.name in frames)),
+        target != nil,
+        [view | _] = target.flow,
+        do: {cmd, view, :lands}
+  end
+
   defp number(edges) do
     edges
     |> Enum.with_index()
@@ -574,6 +637,16 @@ defmodule Datumo.IDE.Layout do
     lift = @nav_lift + 6
 
     "M#{x1},#{from.y} C#{x1},#{from.y - lift} #{x2},#{to.y - lift} #{x2},#{to.y}"
+  end
+
+  # A landing: from the command's side to the result frame's, over the lane.
+  defp path(from, to, :lands) do
+    x1 = from.x + from.w
+    y1 = from.y + 10
+    x2 = to.x
+    y2 = to.y + 10
+
+    "M#{x1},#{y1} C#{x1 + 30},#{y1 - 26} #{x2 - 30},#{y2 - 26} #{x2},#{y2}"
   end
 
   defp path(from, to, _kind), do: path(from, to)
@@ -653,7 +726,9 @@ defmodule Datumo.IDE.Layout do
   # A view step's frame: the rows it shows (five at most) or its record.
   @doc false
   # A view step's frame: its record, or its rows cut at `max_table_rows/0`.
-  def table(%Element{story: %{one: _} = story}, shape) do
+  def table(line, shape, prev \\ nil)
+
+  def table(%Element{story: %{one: _} = story}, shape, prev) do
     marks = Map.new((shape.story && shape.story[:marks]) || []) |> Map.merge(Map.new(story.marks))
 
     names =
@@ -673,25 +748,65 @@ defmodule Datumo.IDE.Layout do
             [{"no record", "", [:note]}]
 
           row ->
-            for name <- names,
-                do: {to_string(name), value_text(Map.get(row, name)), mark(marks[name])}
+            before = prev_record(prev)
+
+            for name <- names do
+              changed =
+                if before != :none and Map.get(before || %{}, name) != Map.get(row, name),
+                  do: [:changed],
+                  else: []
+
+              {to_string(name), value_text(Map.get(row, name)), mark(marks[name]) ++ changed}
+            end
         end
 
       %{one: true, args: args, fields: fields}
     else
-      {shown, rest} = Enum.split(story.rows || [], @max_table_rows)
+      rows = story.rows || []
+      {shown, rest} = Enum.split(rows, @max_table_rows)
+      {delta, removed} = row_delta(shown, rows, prev, names)
 
       %{
         one: false,
         args: args,
         cols: Enum.map(names, &{to_string(&1), mark(marks[&1])}),
         rows: for(row <- shown, do: Enum.map(names, &value_text(Map.get(row, &1)))),
+        delta: delta,
+        removed: removed,
         more: length(rest)
       }
     end
   end
 
-  def table(_line, _shape), do: nil
+  def table(_line, _shape, _prev), do: nil
+
+  # The record the view showed before: `:none` when it hasn't shown yet.
+  defp prev_record(%{one: true, row: row}), do: row
+  defp prev_record(_), do: :none
+
+  # Each shown row against the view's previous frame: `:added` (no row with
+  # its ids before), `:changed` (its ids, other values) or `:same`; and how
+  # many rows before have gone. No marks on a view's first frame.
+  defp row_delta(shown, rows, %{one: false, rows: before}, names) do
+    before = before || []
+    ids = Enum.filter(names, &String.ends_with?(to_string(&1), "_id"))
+    key = fn row -> if ids == [], do: row, else: Map.take(row, ids) end
+    keys = MapSet.new(before, key)
+
+    delta =
+      for row <- shown do
+        cond do
+          row in before -> :same
+          MapSet.member?(keys, key.(row)) -> :changed
+          true -> :added
+        end
+      end
+
+    now = MapSet.new(rows, key)
+    {delta, Enum.count(before, &(not MapSet.member?(now, key.(&1))))}
+  end
+
+  defp row_delta(shown, _rows, _prev, _names), do: {Enum.map(shown, fn _ -> :same end), 0}
 
   defp story_names(%{rows: [row | _]}), do: Map.keys(row)
   defp story_names(%{row: row}) when is_map(row), do: Map.keys(row)

@@ -66,6 +66,44 @@ defmodule Datumo.LoopLandingTest.Model do
   end
 end
 
+defmodule Datumo.LoopLandingTest.StoryModel do
+  use Datumo.Model, name: "Loop story", identity: Datumo.LoopLandingTest.Identity
+
+  alias Datumo.Jobs
+
+  # An overview first in the model; the story tells "My jobs" right after
+  # the request, and the overview again after joining.
+  chapter "Jobs" do
+    state_view "Overview" do
+      read_model Jobs.JobsToDo
+      reads [Jobs.JobRequested]
+      access :member
+    end
+
+    state_change "Request job" do
+      command Jobs.RequestJob
+      decider Jobs.RequestDecider
+      produces Jobs.JobRequested
+      access :member
+    end
+
+    state_view "My jobs" do
+      read_model Jobs.JobsToDo
+      reads [Jobs.JobRequested]
+      access :member
+    end
+
+    state_change "Join" do
+      command Jobs.RequestJob
+      decider Jobs.RequestDecider
+      produces Jobs.JobRequested
+      access :member
+    end
+
+    repeats "Overview", as: "Overview after joining"
+  end
+end
+
 defmodule Datumo.LoopLandingTest do
   use ExUnit.Case, async: true
 
@@ -129,5 +167,35 @@ defmodule Datumo.LoopLandingTest do
              %{"job_id" => "j2", "note" => "x"}
 
     assert Loop.values([], nil) == %{}
+  end
+
+  describe "landing on the story's result frame (0.7.98, :story)" do
+    alias Datumo.LoopLandingTest.StoryModel
+
+    test "off by default: the model's order" do
+      refute Loop.story?(StoryModel)
+      assert {:view, "Overview", _} = Loop.landing(StoryModel, "Request job", @member)
+    end
+
+    test "on: the view told right after the step, a repeat as its original" do
+      assert {:view, "My jobs", _} =
+               Loop.landing(StoryModel, "Request job", @member, story: true)
+
+      assert {:view, "Overview", _} = Loop.landing(StoryModel, "Join", @member, story: true)
+    end
+
+    test "result frames stop at the next state change" do
+      m = StoryModel.__datumo_model__()
+      assert Enum.map(Loop.result_frames(m, "Request job"), & &1.name) == ["My jobs"]
+      assert Enum.map(Loop.result_frames(m, "Join"), & &1.name) == ["Overview"]
+    end
+
+    test "a frame the renderer can't show falls back to the model's order" do
+      assert {:view, "Overview", _} =
+               Loop.landing(StoryModel, "Request job", @member,
+                 story: true,
+                 shows?: &(&1 != "My jobs")
+               )
+    end
   end
 end

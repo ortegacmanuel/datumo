@@ -6,11 +6,12 @@ defmodule Datumo.IDE.State do
 
   use GenServer
 
-  defstruct [:compile, :model, :rules, :current]
+  defstruct [:compile, :model, :rules, :lands, :current]
 
   @doc """
   Options: `model:` a function returning the `%Datumo.Model{}`, `rules:` a
-  `Datumo.Rules` configuration or `nil`, `compile:` a function returning
+  `Datumo.Rules` configuration or `nil`, `lands:` a function saying whether
+  the app lands on the story (`Datumo.Loop.story?/1`), `compile:` a function returning
   `:ok`, `:noop` or `{:error, [message]}` (default: Mix's `compile.elixir`).
   """
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -24,7 +25,8 @@ defmodule Datumo.IDE.State do
      %__MODULE__{
        compile: Keyword.get(opts, :compile, &compile/0),
        model: Keyword.fetch!(opts, :model),
-       rules: Keyword.get(opts, :rules)
+       rules: Keyword.get(opts, :rules),
+       lands: Keyword.get(opts, :lands, fn -> false end)
      }}
   end
 
@@ -44,7 +46,7 @@ defmodule Datumo.IDE.State do
     model = state.model.()
     report = Datumo.Verify.run(model, rules: state.rules)
     stamp = Integer.to_string(:erlang.phash2({model, Datumo.Verify.to_map(report)}))
-    html = Datumo.IDE.Page.render(model, report, stamp, root: File.cwd!())
+    html = Datumo.IDE.Page.render(model, report, stamp, root: File.cwd!(), lands: state.lands.())
     %{stamp: stamp, html: html, model: model, report: report}
   rescue
     error -> broken(nil, [Exception.message(error)])

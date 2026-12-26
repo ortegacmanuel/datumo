@@ -423,6 +423,20 @@ and names the rest, for a repeat after the step that tells them.
 `mix datumo.gen.state_change … --show "My courses"` adds the result frame
 right after the new step, a repeat whose lines are left to write.
 
+The story can also say where a person lands (since 0.7.98, experimental).
+With
+
+```elixir
+config :courses, Datumo.Loop, landing: :story
+```
+
+a state change lands on the view told right after it (the first the
+person may read and the app has a page for); without one, on the model's
+derived landing, as before. A page's own `landing/2` still wins. In
+Courses, enrolling lands on My courses instead of the catalogue. `mix
+datumo.ide` draws each landing as a dotted arrow, and marks in each view
+step what changed since the view last showed.
+
 ## 9. Calling it
 
 `mix phx.server`, and the model is served, checked as any caller is
