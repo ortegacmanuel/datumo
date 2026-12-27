@@ -344,6 +344,29 @@ defmodule Datumo.Gen do
     for event <- spec.events, Map.has_key?(contract, event.type), do: event.type
   end
 
+  @doc """
+  The spec with each event it takes over from the contract marked
+  `adopted: true` when its module is a file (a line with `fields:`): its
+  line names it in full. A contract event the model derives (a line with
+  values, since 0.7.101) becomes the slice's short line.
+  """
+  def adopt(spec, model) do
+    contract = contract(model)
+
+    events =
+      for e <- spec.events do
+        adopted? =
+          case contract[e.type] do
+            nil -> false
+            %{story: story} -> story == nil
+          end
+
+        Map.put(e, :adopted, adopted?)
+      end
+
+    %{spec | events: events}
+  end
+
   # A slice takes over an event of the contract as declared: the same module
   # (the declaration names the slice's folder), fields and tags.
   defp adoption_problems(event, %Model.Element{} = declared) do

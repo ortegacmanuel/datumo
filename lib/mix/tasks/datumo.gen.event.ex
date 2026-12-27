@@ -16,16 +16,17 @@ defmodule Mix.Tasks.Datumo.Gen.Event do
   With `--chapter`, the event goes in that chapter, outside any slice: part
   of the contract, no slice producing it yet (`Datumo.Model.event/2`).
   Slices may then be given it in their scenarios and views may read it, in
-  any order. `--by` is the slice that will produce it; its module is written
-  in that slice's folder, where it stays:
+  any order. `--by` is the slice that will produce it: the line says the
+  event's values (the generators' examples) and the model derives its module
+  in that slice's folder (since 0.7.101; no file):
 
       mix datumo.gen.event --chapter "Lending" "BookAdded book_id:string:tag title:string" --by "Add book"
 
   Without `--by`, it's a type only, brainstormed before its producer is
   known. Run again for an event of the contract, it replaces its fields and
-  tags (nothing is frozen: it was never written) and adds its module once
-  `--by` is given. When `mix datumo.gen.state_change "Add book" …` makes
-  the slice, the slice takes the event over.
+  tags (nothing is frozen: it was never written) and gives it its module
+  once `--by` is given. When `mix datumo.gen.state_change "Add book" …`
+  makes the slice, the slice takes the event over, as its short line.
   """
   use Mix.Task
 

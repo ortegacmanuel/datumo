@@ -281,7 +281,7 @@ defmodule Mix.DatumoGen do
 
     spec = %{
       spec
-      | events: for(e <- spec.events, do: Map.put(e, :adopted, e.type in adopted))
+      | events: Gen.adopt(spec, ctx.model).events
     }
 
     # The alias only when the entry names a slice's module: a state change's

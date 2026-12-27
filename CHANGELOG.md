@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.101 (2026-12-27)
+
+  * A contract event written with its values (`event Slices.AddBook.BookAdded,
+    book_id: tag("b1"), …` in a chapter) has its module derived, as a
+    slice's line: no file. `mix datumo.gen.event --chapter … --by` writes it
+    so, and the producing slice takes it over as its short line (`event
+    BookAdded, …`), the same module. A contract line with `fields:` and its
+    module file work as before, named in full when taken over.
+    `Datumo.Gen.adopt/2`.
+
 ## 0.7.100 (2026-12-27)
 
   * `mix datumo.gen.story`: a view's rows that are the generators'

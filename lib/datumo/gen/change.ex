@@ -111,24 +111,24 @@ defmodule Datumo.Gen.Change do
     declared = Gen.contract(ctx.model)[event.name]
     module = by && "#{ctx.namespace}.Slices.#{Gen.module_name(by)}.#{event.name}"
 
-    path =
-      by &&
-        Path.join([
-          Path.dirname(ctx.model_file),
-          "slices",
-          Macro.underscore(Gen.module_name(by)),
-          Macro.underscore(event.name) <> ".ex"
-        ])
-
     with :ok <- not_produced(ctx, event.name),
          :ok <- not_frozen(ctx, :event, %Element{name: event.name}),
          :ok <- not_built(ctx, by, event.name),
          :ok <- same_module(declared, module) do
       ref = if module, do: ref(ctx, module), else: inspect(event.name)
 
+      # With its producer, the line says its values and the model derives
+      # its module (since 0.7.101): no file. A type only says its fields.
       statement =
-        "event #{ref}, fields: #{fields(event.fields)}" <>
-          if(event.tags == [], do: "", else: ", tags: #{inspect(event.tags)}")
+        if module,
+          do:
+            "event #{ref}" <>
+              line_values(event.fields, fn f, v ->
+                if f in event.tags, do: "tag(#{v})", else: v
+              end),
+          else:
+            "event #{ref}, fields: #{fields(event.fields)}" <>
+              if(event.tags == [], do: "", else: ", tags: #{inspect(event.tags)}")
 
       source = File.read!(ctx.model_file)
 
@@ -138,20 +138,7 @@ defmodule Datumo.Gen.Change do
           else: Gen.insert(source, chapter, statement)
 
       with {:ok, model} <- model do
-        file =
-          if module,
-            do: [
-              {:write, path,
-               Gen.event_source(%{
-                 module: module,
-                 type: event.name,
-                 fields: event.fields,
-                 tags: event.tags
-               })}
-            ],
-            else: []
-
-        {:ok, file ++ [{:write, ctx.model_file, model}]}
+        {:ok, [{:write, ctx.model_file, model}]}
       end
     end
     |> errors()

@@ -91,6 +91,8 @@ defmodule Datumo.GenContractTest do
         source
       end)
 
+    spec = Gen.adopt(spec, model)
+
     {:ok, source} =
       Gen.insert(source, spec.chapter, Gen.model_entry(spec, Gen.prefix(source, ctx.namespace)))
 
@@ -103,6 +105,8 @@ defmodule Datumo.GenContractTest do
     compile(ctx)
   end
 
+  defp squash(source), do: String.replace(source, ~r/\s+/, " ")
+
   defp ctx_with(ctx, model), do: Map.put(ctx, :model, model)
 
   defp declare(ctx, model, chapter, event, by) do
@@ -111,7 +115,7 @@ defmodule Datumo.GenContractTest do
 
   @added "BookAdded book_id:string:tag title:string"
 
-  test "an event of the contract: in its chapter, its module in its producer's folder", %{
+  test "an event of the contract: in its chapter, its module derived in its producer's folder", %{
     ctx: ctx
   } do
     model = declare(ctx, compile(ctx), "Lending", @added, "Add book")
@@ -120,8 +124,10 @@ defmodule Datumo.GenContractTest do
     assert event.module == Module.concat([ctx.namespace, "Slices.AddBook.BookAdded"])
     assert event.fields == [book_id: :string, title: :string]
     assert event.tags == ["book"]
-    assert File.exists?(Path.join(ctx.root, "lib/#{ctx.app}/slices/add_book/book_added.ex"))
-    assert File.read!(ctx.model_file) =~ "event Slices.AddBook.BookAdded"
+    refute File.exists?(Path.join(ctx.root, "lib/#{ctx.app}/slices/add_book/book_added.ex"))
+
+    assert squash(File.read!(ctx.model_file)) =~
+             ~s|event Slices.AddBook.BookAdded, book_id: tag("book_id-1"), title: "title-1"|
   end
 
   test "brainstormed as a type, then given its producer and new fields", %{ctx: ctx} do
@@ -159,11 +165,11 @@ defmodule Datumo.GenContractTest do
     assert [{_, %{name: "BookAdded"}}] = Model.contract_events(model)
   end
 
-  test "its producer takes it over: out of the chapter, same module", %{ctx: ctx} do
+  test "its producer takes it over: out of the chapter, its short line, same module", %{
+    ctx: ctx
+  } do
     model = declare(ctx, compile(ctx), "Lending", @added, "Add book")
     [{_, %{module: module}}] = Model.contract_events(model)
-    file = Path.join(ctx.root, "lib/#{ctx.app}/slices/add_book/book_added.ex")
-    File.write!(file, File.read!(file) <> "# kept\n")
 
     spec =
       Gen.state_change(
@@ -180,6 +186,45 @@ defmodule Datumo.GenContractTest do
     assert {_, %{produces: [%{name: "BookAdded", module: ^module}]}} =
              Enum.find(Model.slices(model), fn {_, s} -> s.name == "Add book" end)
 
+    assert squash(File.read!(ctx.model_file)) =~ ~s|event BookAdded, book_id: tag(|
+    assert Path.wildcard(Path.join(ctx.root, "lib/**/book_added.ex")) == []
+  end
+
+  test "a contract event with its module file keeps it, named in full, when taken over", %{
+    ctx: ctx
+  } do
+    file = Path.join(ctx.root, "lib/#{ctx.app}/slices/add_book/book_added.ex")
+
+    write(
+      file,
+      Gen.event_source(%{
+        module: "#{ctx.namespace}.Slices.AddBook.BookAdded",
+        type: "BookAdded",
+        fields: [book_id: :string, title: :string],
+        tags: [:book_id]
+      }) <> "# kept\n"
+    )
+
+    write(
+      ctx.model_file,
+      String.replace(
+        File.read!(ctx.model_file),
+        ~s|chapter "Lending" do|,
+        ~s|chapter "Lending" do\n    event Slices.AddBook.BookAdded, fields: [book_id: :string, title: :string], tags: [:book_id]|
+      )
+    )
+
+    model = compile(ctx)
+
+    spec =
+      Gen.state_change(
+        "Add book",
+        opts(ctx) ++
+          [command: element("AddBook book_id:string title:string"), events: [element(@added)]]
+      )
+
+    generate(ctx, spec, model)
+    assert squash(File.read!(ctx.model_file)) =~ "event Slices.AddBook.BookAdded, book_id:"
     assert File.read!(file) =~ "# kept"
   end
 

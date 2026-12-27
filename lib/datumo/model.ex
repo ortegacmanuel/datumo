@@ -1135,7 +1135,8 @@ defmodule Datumo.Model do
   A short name is derived from the line (since 0.7.95), as a command's is
   (`command/2`): `event CourseOpened, course_id: tag("c1")` is
   `<App>.Slices.OpenCourse.CourseOpened`, `own(CourseOpened)` the app's. A
-  contract event in a chapter takes its full name.
+  contract event in a chapter takes its full name; written with its values
+  (since 0.7.101) its module is derived there too.
 
   ## In a chapter: the contract before its producer
 
@@ -1156,9 +1157,15 @@ defmodule Datumo.Model do
         end
       end
 
+  Written with its values (since 0.7.101), the model derives its module at
+  that name, as a slice's line, and no file is needed:
+
+      event Slices.AddBook.BookAdded, book_id: tag("b1"), title: "Dune"
+
   Its module lives in the folder of the slice that will produce it, so it
   never moves: when that slice is generated, it takes the event over (`mix
-  datumo.gen.state_change` moves the entry into the slice). Brainstormed
+  datumo.gen.state_change` moves the entry into the slice, as its short line
+  when the model derives it, named in full when its module is a file). Brainstormed
   before its producer is known, an event is a type string with no module;
   it gets one (`mix datumo.gen.event --chapter … --by "Add book"`) before a
   slice uses it. Nothing runs for an event no slice produces, and it isn't
@@ -1184,6 +1191,19 @@ defmodule Datumo.Model do
                         )
 
         @datumo_chapter ->
+          # A contract event written with its values (since 0.7.101): the
+          # model derives its module, as a slice's line, at the full name
+          # (the folder of the slice that will produce it).
+          if Datumo.Model.Line.values?(:event, unquote(opts)),
+            do:
+              Datumo.Model.Derive.define(
+                :event,
+                unquote(module),
+                unquote(opts),
+                {nil, false},
+                __ENV__
+              )
+
           @datumo_chapter_events {:element, unquote(module), unquote(opts)}
 
         true ->
@@ -2367,7 +2387,13 @@ defmodule Datumo.Model do
      option_problems ++ field_problems ++ tag_problems ++ personal_problems}
   end
 
-  defp contract_event({:element, _module, _opts} = element), do: event_element(element, [])
+  # A contract event with its values (since 0.7.101) reads as a slice's
+  # event line: its options from the values, its story kept on the element.
+  defp contract_event({:element, _module, _opts} = element) do
+    {element, story, problems} = read_line(:event, element)
+    {event, more} = event_element(element, [])
+    {%{event | story: story}, problems ++ more}
+  end
 
   @becauses [:fields, :tags, :meaning, :dropped]
 
