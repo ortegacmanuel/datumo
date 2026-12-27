@@ -47,10 +47,11 @@ defmodule Datumo.WebTest do
 
     assert Map.keys(fields) == ["book_id"]
 
+    # In the model's order (since 0.7.103).
     assert Enum.map(index["views"], & &1["slug"]) == [
-             "loan",
              "my-loans",
              "my-loans-by-id",
+             "loan",
              "shelfs-books"
            ]
   end

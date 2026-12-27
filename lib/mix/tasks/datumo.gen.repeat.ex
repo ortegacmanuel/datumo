@@ -32,7 +32,7 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
         ctx,
         original,
         opts[:as],
-        opts[:chapter],
+        Mix.DatumoGen.chapter!(ctx, opts[:chapter]),
         Mix.DatumoGen.placement(opts)
       ),
       "#{opts[:as]}: repeats #{original}."

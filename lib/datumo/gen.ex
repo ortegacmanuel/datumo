@@ -805,6 +805,38 @@ defmodule Datumo.Gen do
   end
 
   @doc """
+  The chapter `given` names (since 0.7.103): `{:ok, name}` for a chapter's
+  exact name, or else the one chapter whose name starts with it (`"3"` for
+  `"3 · Returns"`); `{:error, message}` when several do; `{:new, given}`
+  when none does (a generator then adds the chapter at the model's end).
+  """
+  def chapter_named(%Model{} = model, given) when is_binary(given) do
+    names = Enum.map(model.chapters, & &1.name)
+
+    cond do
+      given in names ->
+        {:ok, given}
+
+      String.trim(given) == "" ->
+        {:error, "--chapter takes a chapter's name"}
+
+      true ->
+        case Enum.filter(names, &String.starts_with?(&1, given)) do
+          [name] ->
+            {:ok, name}
+
+          [] ->
+            {:new, given}
+
+          several ->
+            {:error,
+             "#{inspect(given)} starts several chapters' names: " <>
+               Enum.map_join(several, ", ", &inspect/1) <> "; give more of the name"}
+        end
+    end
+  end
+
+  @doc """
   Whether the slice's decider and scenarios are the ones its title gives
   under `model` (`Datumo.Model.derived_module/3`, since 0.7.87): then the
   model's entry leaves both lines out.

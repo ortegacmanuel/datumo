@@ -28,7 +28,9 @@ mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
   --event "ReminderSent loan_id:string:tag sent_on:date"
 ```
 
-- `--chapter` is created at the end of the model when it doesn't exist.
+- `--chapter` takes a chapter's name or its start (`"3"` for `"3 · Returns"`).
+  A name no chapter has is created at the end of the model (the generator
+  says so: check it isn't a typo).
 - `--event` may be given more than once.
 - `--access <role>` makes a state change or a view served by the transports.
   Without it, nothing serves the slice.
@@ -39,6 +41,11 @@ mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
   (`gen.repeat "<view>" --as "…" --after "<step>"`, then its lines).
 - `gen.state_change`/`gen.automation --show "<view>"`: a repeat of the view
   right after the new step, the result frame, its lines left to write.
+- `mix datumo.reorder "<step>" --after/--before "<step>"` moves a step in
+  its chapter; `--chapter "<chapter>" --after/--before "<chapter>"` moves a
+  chapter; with neither, the chapters take the reference's order (where
+  `mix datumo.validate` prints `order: …`). It refuses an order that breaks
+  the model (left-only included); `--dry-run` shows it first.
 - The lines get example values to make into the story; the command and
   events are derived from them (no file). The folder gets the decider or
   processor, the read model, and an `Input` stub when a command's field is

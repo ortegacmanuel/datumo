@@ -68,8 +68,9 @@ defmodule Datumo.MCPTest do
     test "the list: only what the caller may call, never slices without access" do
       %{"result" => %{"tools" => tools}} = rpc("tools/list")
 
+      # In the model's order (since 0.7.103).
       assert Enum.map(tools, & &1["name"]) ==
-               ["borrow-book", "loan", "my-loans", "my-loans-by-id", "shelfs-books"]
+               ["borrow-book", "my-loans", "my-loans-by-id", "loan", "shelfs-books"]
 
       borrow = Enum.find(tools, &(&1["name"] == "borrow-book"))
       assert borrow["title"] == "Borrow book"

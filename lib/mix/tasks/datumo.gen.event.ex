@@ -46,6 +46,7 @@ defmodule Mix.Tasks.Datumo.Gen.Event do
 
       {chapter, [event]} when is_binary(chapter) ->
         event = Mix.DatumoGen.element!(event, "event")
+        chapter = Mix.DatumoGen.chapter!(ctx, chapter)
 
         # Its module is a slice's (`Slices.AddBook.BookAdded`): the model
         # gets `alias <App>.Slices` first, as the slice generators give it.

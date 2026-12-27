@@ -38,12 +38,12 @@ defmodule Mix.Tasks.Datumo.Verify do
   end
 
   defp print(report) do
-    for {slice, outcomes} <- Enum.sort(report.scenarios),
+    for {slice, outcomes} <- Datumo.Verify.in_order(report, report.scenarios),
         {_name, {:fail, message}} <- outcomes do
       Mix.shell().error("✗ #{slice}\n" <> indent(message))
     end
 
-    for {_title, {:fail, message, _}} <- Enum.sort(report.stories) do
+    for {_title, {:fail, message, _}} <- Datumo.Verify.in_order(report, report.stories) do
       Mix.shell().error("✗ " <> indent(message))
     end
 

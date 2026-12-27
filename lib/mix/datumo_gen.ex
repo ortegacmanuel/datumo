@@ -162,9 +162,35 @@ defmodule Mix.DatumoGen do
       app: ctx.app,
       namespace: ctx.config.namespace,
       chapter:
-        opts[:chapter] || Mix.raise("--chapter is required: the chapter the slice goes in"),
+        chapter!(
+          ctx,
+          opts[:chapter] || Mix.raise("--chapter is required: the chapter the slice goes in")
+        ),
       access: opts[:access] && String.to_atom(opts[:access])
     ]
+  end
+
+  @doc """
+  The chapter `--chapter` names (since 0.7.103): its exact name, or the one
+  chapter whose name starts with it (`Datumo.Gen.chapter_named/2`). A name
+  no chapter has is a new chapter, at the model's end: said, so a typo shows.
+  """
+  def chapter!(ctx, given) do
+    case Gen.chapter_named(ctx.model, given) do
+      {:ok, name} ->
+        name
+
+      {:error, message} ->
+        Mix.raise(message)
+
+      {:new, name} ->
+        Mix.shell().info(
+          "New chapter #{inspect(name)}, at the end of the model; move it with " <>
+            "mix datumo.reorder --chapter #{inspect(name)} --before \"…\""
+        )
+
+        name
+    end
   end
 
   @doc """

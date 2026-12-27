@@ -3806,6 +3806,37 @@ defmodule Datumo.Model do
   ## Comparing two models
 
   @doc """
+  Where the steps of a chapter stand in another order than in the reference
+  (since 0.7.103), as `{chapter, message}`, one per chapter. Only the steps
+  both have in that chapter count (slices and repeats; retired slices
+  don't), so a step on one side only or in another chapter changes nothing
+  here: `diff/2` tells those. Chapter order isn't compared: it is the
+  model's declaration order, which a reference doesn't hold. A warning, not
+  a difference: an order that breaks what a step reads fails on its own
+  (left-only). `mix datumo.reorder` puts the model in the reference's order.
+  """
+  def order_diff(%__MODULE__{} = code, %__MODULE__{} = reference) do
+    retired = MapSet.new(tombstones(code), fn {_, s} -> s.name end)
+    ref = Map.new(reference.chapters, &{&1.name, Enum.map(&1.slices, fn s -> s.name end)})
+
+    for chapter <- code.chapters,
+        ref_order = Map.get(ref, chapter.name, []),
+        shared =
+          MapSet.new(chapter.slices, & &1.name)
+          |> MapSet.intersection(MapSet.new(ref_order))
+          |> MapSet.difference(retired),
+        mine = for(s <- chapter.slices, s.name in shared, do: s.name),
+        theirs = Enum.filter(ref_order, &(&1 in shared)),
+        mine != theirs do
+      {here, there} = mine |> Enum.zip(theirs) |> Enum.find(fn {m, t} -> m != t end)
+
+      {chapter.name,
+       "#{chapter.name}: the reference has #{inspect(there)} before #{inspect(here)}; " <>
+         "the model has it after (mix datumo.reorder)"}
+    end
+  end
+
+  @doc """
   The differences between a model in code and a reference model, as
   `{slice_name, message}`: slices on one side only, a different kind, any part
   whose names differ (command, produced events, read model, events read,

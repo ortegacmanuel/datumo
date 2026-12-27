@@ -423,6 +423,16 @@ and names the rest, for a repeat after the step that tells them.
 `mix datumo.gen.state_change … --show "My courses"` adds the result frame
 right after the new step, a repeat whose lines are left to write.
 
+To move a step afterwards, `mix datumo.reorder "Leave course" --before
+"My courses"` (since 0.7.103) moves its lines, with the comment above it,
+and compiles the model; if the new order breaks it (a view reading an event
+told only later), the file is put back and nothing changes. `--chapter
+"Waitlist" --before "Enrollment"` moves a chapter: chapter order is the
+order `model.ex` declares them in. `--chapter` takes a chapter's name or
+its start (`--chapter "Wait"`), here and in the generators; a name no
+chapter has starts a new chapter at the model's end, and the generator says
+so.
+
 The story can also say where a person lands (since 0.7.98, experimental).
 With
 

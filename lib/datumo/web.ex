@@ -98,6 +98,7 @@ if Code.ensure_loaded?(Plug) do
         model: model,
         identity: model.__datumo_identity__(),
         slices: by_slug,
+        ordered: Datumo.Transport.ordered(model),
         retired: Datumo.Transport.retired_slugs(model),
         openapi: Keyword.get(opts, :openapi, []),
         docs: Keyword.get(opts, :docs, false),
@@ -281,7 +282,8 @@ if Code.ensure_loaded?(Plug) do
     defp status(reason, _), do: {409, reason}
 
     defp index(opts) do
-      slices = Enum.sort(opts.slices)
+      # In the model's order (since 0.7.103).
+      slices = opts.ordered
 
       commands =
         for {slug, %Slice{type: :state_change} = s} <- slices do

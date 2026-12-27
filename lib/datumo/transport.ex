@@ -47,6 +47,19 @@ defmodule Datumo.Transport do
   end
 
   @doc """
+  `slices/1` as `[{slug, slice}]` in the model's order (since 0.7.103):
+  chapters as declared, steps top to bottom. What lists them follows it.
+  """
+  def ordered(model) do
+    by_slug = slices(model)
+
+    for {_chapter, slice} <- Datumo.Model.slices(model.__datumo_model__()),
+        slug = slug(slice.name),
+        Map.get(by_slug, slug) == slice,
+        do: {slug, slice}
+  end
+
+  @doc """
   The slugs of `model`'s retired state changes and views (tombstones): a
   call to one is answered "gone" (410 on the web), not "unknown".
   """

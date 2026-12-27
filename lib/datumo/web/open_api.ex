@@ -67,17 +67,20 @@ if Code.ensure_loaded?(Plug) do
       datumo_model = model.__datumo_model__()
       schemes = Keyword.get(opts, :security_schemes, %{})
 
-      slices = model |> Datumo.Transport.slices() |> Map.values()
+      slices = model |> Datumo.Transport.ordered() |> Enum.map(&elem(&1, 1))
 
+      # In the model's order (since 0.7.103).
       paths =
-        for slice <- slices, into: %{} do
-          slug = Datumo.Web.slug(slice.name)
+        Jason.OrderedObject.new(
+          for slice <- slices do
+            slug = Datumo.Web.slug(slice.name)
 
-          case slice.type do
-            :state_change -> {"/commands/#{slug}", %{"post" => command(slice, schemes)}}
-            :state_view -> {"/views/#{slug}", %{"get" => view(slice, schemes)}}
+            case slice.type do
+              :state_change -> {"/commands/#{slug}", %{"post" => command(slice, schemes)}}
+              :state_view -> {"/views/#{slug}", %{"get" => view(slice, schemes)}}
+            end
           end
-        end
+        )
 
       components = %{"schemas" => %{"Error" => error_schema()}}
 

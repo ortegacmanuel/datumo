@@ -227,7 +227,7 @@ defmodule Datumo.Verify do
           }
         end,
       "stories" =>
-        for {title, outcome} <- Enum.sort(report.stories) do
+        for {title, outcome} <- in_order(report, report.stories) do
           case outcome do
             :pass -> %{"step" => title, "status" => "pass"}
             {:fail, message, _} -> %{"step" => title, "status" => "fail", "message" => message}
@@ -254,4 +254,19 @@ defmodule Datumo.Verify do
 
   defp stringify(list) when is_list(list), do: Enum.map(list, &stringify/1)
   defp stringify(other), do: other
+
+  @doc """
+  The entries of `outcomes` (a map by slice or step name: `report.scenarios`,
+  `report.stories`) in the model's order (since 0.7.103): chapters as
+  declared, steps top to bottom; a name the model hasn't, last, by name.
+  """
+  def in_order(%__MODULE__{model: model}, outcomes) do
+    rank =
+      model
+      |> Model.steps()
+      |> Enum.with_index()
+      |> Enum.reduce(%{}, fn {{_, s}, i}, acc -> Map.put_new(acc, s.name, i) end)
+
+    Enum.sort_by(outcomes, fn {name, _} -> {Map.get(rank, name, :infinity), name} end)
+  end
 end

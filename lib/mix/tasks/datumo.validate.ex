@@ -18,6 +18,11 @@ defmodule Mix.Tasks.Datumo.Validate do
   them, and prints the reference's reads that point forward (`the
   reference: …`, a step reading an event a later step produces), which the
   model can't say: tell them with a repeat of the view after it.
+
+  Since 0.7.103 it prints `order: …` for each chapter whose steps the
+  reference has in another order (`Datumo.Model.order_diff/2`). Those don't
+  fail the task: `mix datumo.reorder` puts the model in the reference's
+  order.
   """
   use Mix.Task
 
@@ -45,6 +50,11 @@ defmodule Mix.Tasks.Datumo.Validate do
     # event to a view step left of it): the model can't say them.
     for {_, message} <- Datumo.Rules.LeftOnly.problems(reference),
         do: Mix.shell().info("the reference: " <> message)
+
+    # Since 0.7.103: steps in another order than the reference's, inside a
+    # chapter. A warning: `mix datumo.reorder` fixes it.
+    for {_, message} <- Datumo.Model.order_diff(model, reference),
+        do: Mix.shell().info("order: " <> message)
 
     for {_, message} <- failing, do: Mix.shell().error(message)
     for {_, message} <- waiting, do: Mix.shell().info("pending: " <> message)

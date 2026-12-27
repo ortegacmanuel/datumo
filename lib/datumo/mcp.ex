@@ -110,7 +110,7 @@ defmodule Datumo.MCP do
     identity = model.__datumo_identity__()
 
     tools =
-      for {slug, slice} <- Enum.sort(Datumo.Transport.slices(model)),
+      for {slug, slice} <- Datumo.Transport.ordered(model),
           Datumo.Transport.allowed?(identity, slice, actor),
           do: tool(slug, slice)
 

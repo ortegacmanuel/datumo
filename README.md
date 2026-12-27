@@ -206,7 +206,10 @@ config :my_app, Datumo.Rules, model: MyApp.Model, reference: "path/to/model.json
 
 `mix datumo.validate` compares the model in code with the reference, slice by
 slice and event tag by event tag (`Datumo.Model.diff/2`), and so does the
-`:reference_model` rule in `mix test`.
+`:reference_model` rule in `mix test`. Where a chapter's steps stand in
+another order than the reference's, it prints `order: …` (a warning,
+`Datumo.Model.order_diff/2`), and `mix datumo.reorder` puts them in the
+reference's order.
 
 ### Scenarios
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.103 (2026-12-27)
+
+  * Order (item 13, O4–O9). `mix datumo.validate` prints `order: …` for
+    each chapter whose steps the reference has in another order
+    (`Datumo.Model.order_diff/2`: only the steps both have in the chapter;
+    a warning, it doesn't fail). `mix datumo.reorder` moves steps and
+    chapters in `model.ex`: with no step, each chapter takes the
+    reference's order; `"Step" --after/--before "Other"` moves one step in
+    its chapter; `--chapter "X" --after/--before "Y"` moves a chapter.
+    Each moves with the comment lines above it; the model is compiled and
+    left-only checked, and nothing is written when the new order breaks
+    either. `--dry-run`. `Datumo.Gen.Reorder`.
+  * `--chapter` takes a chapter's name or the start of it (`"3"` for
+    `"3 · Returns"`; several matches is an error). A name no chapter has is
+    a new chapter at the model's end, and the generator now says so.
+    `Datumo.Gen.chapter_named/2`.
+  * What lists the model's slices follows its order (chapters as declared,
+    steps top to bottom), no longer the name's: MCP `tools/list`, the HTTP
+    index, the OpenAPI `paths`, `mix datumo.verify`'s output and its JSON
+    `stories`. `Datumo.Transport.ordered/1`, `Datumo.Verify.in_order/2`.
+
 ## 0.7.102 (2026-12-27)
 
   * Screens from the generators (EM3 E3.5). `mix datumo.gen.state_change`
