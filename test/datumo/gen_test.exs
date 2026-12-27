@@ -134,6 +134,67 @@ defmodule Datumo.GenTest do
     end
   end
 
+  describe "screens (0.7.102)" do
+    test "a state change says its screen first, a view last; a screen model then", ctx do
+      assert Gen.screen_model?(%Model{})
+
+      spec = %{lend_book(ctx) | screen: "Lend a book"}
+      entry = Gen.model_entry(spec, "Slices.")
+      assert entry =~ ~r/\Astate_change "Lend book" do\nscreen "Lend a book"\n/
+      model = generate(ctx, spec)
+      assert slice!(model, "Lend book").screen == "Lend a book"
+
+      {:ok, event} = Gen.parse_element("BookLent loan_id:string book_id:string member_id:string")
+      [lent] = slice!(model, "Lend book").produces
+
+      view =
+        Gen.state_view("Loans",
+          app: ctx.app,
+          namespace: ctx.namespace,
+          chapter: "Lending",
+          reads: [%{type: event.name, module: inspect(lent.module), fields: lent.fields}],
+          access: :member,
+          screen: "Loans"
+        )
+
+      entry = Gen.model_entry(view, "Slices.")
+      assert entry =~ ~r/access :member\nscreen "Loans"\nend\n\z/
+      model = generate(ctx, view)
+      assert slice!(model, "Loans").screen == "Loans"
+      assert Gen.screen_model?(model)
+      assert Enum.map(Model.screens(model), & &1.name) == ["Lend a book", "Loans"]
+    end
+
+    test "a step a person sees without a screen: not a screen model", ctx do
+      model = generate(ctx, lend_book(ctx))
+      assert slice!(model, "Lend book").screen == nil
+      refute Gen.model_entry(lend_book(ctx), "Slices.") =~ "screen"
+      refute Gen.screen_model?(model)
+    end
+
+    test "diff: a step's screen where the reference names one" do
+      model = %Model{
+        chapters: [
+          %Model.Chapter{
+            name: "Lending",
+            slices: [%Model.Slice{type: :state_view, name: "Loans", screen: "Loans"}]
+          }
+        ]
+      }
+
+      named = fn screen ->
+        update_in(model.chapters, fn [c] ->
+          [%{c | slices: [%{hd(c.slices) | screen: screen}]}]
+        end)
+      end
+
+      assert Model.diff(model, named.(nil)) == []
+
+      assert [{"Loans", message}] = Model.diff(model, named.("Desk"))
+      assert message =~ ~s(screen is "Loans" in the model, "Desk" in the reference)
+    end
+  end
+
   test "module_name/1 turns a title into a module name" do
     assert Gen.module_name("Lend book") == "LendBook"
     assert Gen.module_name("Añadir el correo del comprador") == "AnadirElCorreoDelComprador"

@@ -161,7 +161,7 @@ defmodule Datumo.Gen do
   @doc """
   The spec of a state change. `opts`: `:app`, `:namespace` (`"Library"`),
   `:chapter`, `:command` and `:events` (parsed by `parse_element/1`),
-  `:command_name` and `:access` (optional).
+  `:command_name`, `:access` and `:screen` (optional).
   """
   def state_change(title, opts) do
     base(:state_change, title, opts)
@@ -171,7 +171,7 @@ defmodule Datumo.Gen do
   @doc """
   The spec of a state view. `opts`: `:app`, `:namespace`, `:chapter`,
   `:reads` (`[%{type:, module:, fields:}]`, `module` and `fields` `nil` when the
-  model has none), `:read_model_name` and `:access` (optional).
+  model has none), `:read_model_name`, `:access` and `:screen` (optional).
   """
   def state_view(title, opts) do
     spec = base(:state_view, title, opts)
@@ -217,6 +217,7 @@ defmodule Datumo.Gen do
       base: "#{namespace}.Slices.#{slice}",
       folder: "lib/#{Keyword.fetch!(opts, :app)}/slices/#{Macro.underscore(slice)}",
       access: Keyword.get(opts, :access),
+      screen: Keyword.get(opts, :screen),
       command: nil,
       events: [],
       decider: nil,
@@ -770,11 +771,37 @@ defmodule Datumo.Gen do
         ) ++
         if(spec.access, do: ["access #{inspect(spec.access)}"], else: [])
 
+    # The screen (since 0.7.102) where the convention tells it: first in a
+    # state change (screen → command → events), last in a view (events →
+    # read model → screen).
+    lines =
+      case {spec[:screen], spec.kind} do
+        {nil, _} -> lines
+        {screen, :state_change} -> ["screen #{inspect(screen)}" | lines]
+        {screen, :state_view} -> lines ++ ["screen #{inspect(screen)}"]
+        _ -> lines
+      end
+
     """
     #{spec.kind} #{inspect(spec.title)} do
     #{Enum.join(lines, "\n")}
     end
     """
+  end
+
+  @doc """
+  Whether `model` is a screen model (since 0.7.102): every step a person
+  sees (a state change or view of the app's own with `access`) names its
+  screen. A model with no such step yet (a new app) is one. The generators
+  default a new step's screen to its title only in a screen model: in a
+  model whose steps don't name screens, one `screen` line would switch
+  datumo_live to screen pages and every other step would lose its page.
+  """
+  def screen_model?(%Model{} = model) do
+    Enum.all?(Model.slices(model), fn {_, s} ->
+      s.type not in [:state_change, :state_view] or s.pack != nil or s.access == nil or
+        s.screen != nil
+    end)
   end
 
   @doc """

@@ -3811,7 +3811,8 @@ defmodule Datumo.Model do
   whose names differ (command, produced events, read model, events read,
   processor, to-do list), and an event's tags when the reference knows them;
   since 0.7.99, what each view step reads where the reference says it
-  (`step_reads`).
+  (`step_reads`); since 0.7.102, a step's `screen` where the reference names
+  one.
   Chapters don't count: a slice can move between chapters without changing
   what it does. Retired slices (tombstones) aren't compared, and neither is a
   slice's `status`: a modelling tool's translator leaves retired slices out
@@ -3937,7 +3938,8 @@ defmodule Datumo.Model do
       same("reads", Enum.sort(c.reads), Enum.sort(r.reads)),
       same("processor", name(c.processor), name(r.processor)),
       same("todo", c.todo, r.todo),
-      if(r.access, do: same("access", c.access, r.access))
+      if(r.access, do: same("access", c.access, r.access)),
+      if(r.screen, do: same("screen", c.screen, r.screen))
     ]
     |> Enum.reject(&is_nil/1)
     |> Kernel.++(tag_differences(c.produces, r.produces))

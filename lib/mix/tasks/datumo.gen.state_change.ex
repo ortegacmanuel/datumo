@@ -22,6 +22,13 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
   doesn't exist), `--command` and `--event` (required), `--command-name` (the
   board's title for the command, when it isn't the module name), `--access`.
 
+  Its screen (since 0.7.102): `--screen "Lend a book"` names the screen the
+  person sees, written first in the slice (screen → command → events).
+  Without it, a step with `--access` gets its title as its screen when the
+  model is a screen model (every step a person sees names one; a new app
+  is one); `--no-screen` leaves it out. A model whose steps don't name
+  screens gets none (one line would switch datumo_live to screen pages).
+
   Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
   `--before "Step"`. `--show "View"` adds, right after it, a repeat of the
   view the person sees next, showing what they just did: the result frame
@@ -54,7 +61,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
           access: :string,
           after: :string,
           before: :string,
-          show: :string
+          show: :string,
+          screen: :string,
+          no_screen: :boolean
         ]
       )
 
@@ -65,7 +74,8 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
     spec =
       Datumo.Gen.state_change(
         Mix.DatumoGen.title!(title),
-        Mix.DatumoGen.common(ctx, opts) ++
+        (Mix.DatumoGen.common(ctx, opts) ++
+           [screen: Mix.DatumoGen.screen(ctx, opts, Mix.DatumoGen.title!(title))]) ++
           [
             command: Mix.DatumoGen.element!(opts[:command], "command"),
             command_name: opts[:command_name],

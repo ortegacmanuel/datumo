@@ -167,6 +167,38 @@ defmodule Mix.DatumoGen do
     ]
   end
 
+  @doc """
+  The new step's screen (since 0.7.102): `--screen "…"`; none with
+  `--no-screen`; else the title, for a step a person sees (`--access`) in a
+  screen model (`Datumo.Gen.screen_model?/1`). In a model whose steps don't
+  name screens it says so and writes none.
+  """
+  def screen(ctx, opts, title) do
+    cond do
+      opts[:screen] && opts[:no_screen] ->
+        Mix.raise("give --screen or --no-screen, not both")
+
+      opts[:screen] ->
+        if String.trim(opts[:screen]) == "",
+          do: Mix.raise("--screen takes the screen's name: --screen \"My courses\""),
+          else: opts[:screen]
+
+      opts[:no_screen] || is_nil(opts[:access]) ->
+        nil
+
+      Gen.screen_model?(ctx.model) ->
+        title
+
+      true ->
+        Mix.shell().info(
+          "No screen line: this model's steps don't name their screens. " <>
+            "Pass --screen \"…\" to name one (a `screen` line switches datumo_live to screen pages)."
+        )
+
+        nil
+    end
+  end
+
   def element!(nil, flag), do: Mix.raise("--#{flag} is required")
 
   def element!(string, flag) do

@@ -179,6 +179,12 @@ going.
     never the form again. A page can say where instead (`landing/2`), as a
     place in the model, and `mix datumo.live.check` checks it.
 
+Each step a person sees names its **screen** (`screen "My courses"`): first
+in a state change, last in a view. Steps that name the same screen are one
+page. The generators write it: `--screen "…"`, or the step's title when the
+model already names its screens (a new app does). A model whose steps don't
+name screens keeps its pages per slice until all of them do, at once.
+
 ## Generators write; you write the leaves
 
 Everything that follows from the model is generated: the model's entry, the

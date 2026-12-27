@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.102 (2026-12-27)
+
+  * Screens from the generators (EM3 E3.5). `mix datumo.gen.state_change`
+    and `mix datumo.gen.state_view` take `--screen "…"`, written where the
+    convention puts it: first in a state change, last in a view. Without
+    it, a step with `--access` gets its title as its screen in a screen
+    model (`Datumo.Gen.screen_model?/1`: every step a person sees names
+    one; a new app is one); `--no-screen` leaves it out. A model whose
+    steps don't name screens gets none, and the generator says why: one
+    `screen` line would switch datumo_live to screen pages.
+  * `Datumo.Model.diff/2` (and `mix datumo.validate`) compares a step's
+    `screen` where the reference names one.
+
 ## 0.7.101 (2026-12-27)
 
   * A contract event written with its values (`event Slices.AddBook.BookAdded,

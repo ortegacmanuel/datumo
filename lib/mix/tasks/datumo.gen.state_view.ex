@@ -17,6 +17,12 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
   `--next-step next_step`, the field naming the slice a row leads to now
   («Its next step»).
 
+  Its screen (since 0.7.102): `--screen "My courses"`, written last in the
+  slice (events → read model → screen). Without it, a view with `--access`
+  gets its title in a screen model (see `mix datumo.gen.state_change`);
+  `--no-screen` leaves it out. A view without access (a to-do list) gets
+  none.
+
   Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
   `--before "Step"`. Placed, its step reads only the events told above it
   (a view uses only events to its left); the others are named, for a
@@ -44,7 +50,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
           args: :string,
           next_step: :string,
           after: :string,
-          before: :string
+          before: :string,
+          screen: :string,
+          no_screen: :boolean
         ]
       )
 
@@ -81,7 +89,8 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
     spec =
       Datumo.Gen.state_view(
         Mix.DatumoGen.title!(title),
-        Mix.DatumoGen.common(ctx, opts) ++
+        (Mix.DatumoGen.common(ctx, opts) ++
+           [screen: Mix.DatumoGen.screen(ctx, opts, Mix.DatumoGen.title!(title))]) ++
           [reads: reads, read_model_name: opts[:name], shape: shape]
       )
 
