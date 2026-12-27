@@ -11,13 +11,16 @@ defmodule Datumo.Model.Diagram do
   The **HTML** page needs no server and no JavaScript. Its first page is the
   index: every chapter with its slices and scenarios counted. Each chapter is
   a page of its own, laid out as an event model: one column per slice, in
-  the model's order, over three lanes,
+  the model's order, over Event Modeling's lanes,
 
-    * **who**: an automation's processor, or who may call the slice (its
-      `access`; *internal* when it has none);
+    * **the top lanes**: one per person a step is `by` (since 0.7.105,
+      `Bo (Student)`), one per role for steps that name no one, then
+      `System (Automation)`: a step's screen, an automation's processor, or
+      who may call it (its `access`); nothing for a step nobody sees;
     * **information flow**: a state change's or automation's command, a state
       view's read model;
-    * **events**: the events a slice produces;
+    * **the app's events** (the lane takes the model's name): the events a
+      slice produces;
 
   with arrows from a command to its events, from an event to the views in
   the chapter that read it, from a view to the automation whose to-do list it
@@ -475,7 +478,15 @@ defmodule Datumo.Model.Diagram do
           into: %{},
           do: {s.name, "c#{n}-s#{i}"}
 
-    %{ctx: Wireframe.context(model), cards: cards, events_lane: events_lane(model)}
+    originals = for {_, s} <- Model.all_slices(model), into: %{}, do: {s.name, s}
+
+    %{
+      ctx: Wireframe.context(model),
+      cards: cards,
+      events_lane: events_lane(model),
+      actors: model.actors || [],
+      originals: originals
+    }
   end
 
   @doc """
@@ -510,7 +521,12 @@ defmodule Datumo.Model.Diagram do
     columns =
       slices |> Enum.with_index() |> Enum.map(fn {s, i} -> column(s, i, chapter, env.ctx) end)
 
-    who_h = lane_height(columns, :who)
+    # the top lanes as the IDE draws them (`Datumo.IDE.Lanes`): a lane per
+    # person, per role, then the system's
+    lanes_of = fn c -> column_lanes(c, env.originals) end
+    keys = Datumo.IDE.Lanes.ordered(env.actors, Enum.flat_map(columns, lanes_of))
+    keys = if keys == [], do: [{nil, "who"}], else: keys
+
     flow_h = lane_height(columns, :flow)
     events_h = lane_height(columns, :events)
 
@@ -521,13 +537,25 @@ defmodule Datumo.Model.Diagram do
       end)
 
     top = if nav?, do: 30 + @nav_lift, else: 30
-    y_who = top
-    y_flow = y_who + who_h + 2 * @gap
+
+    {top_lanes, y_flow} =
+      Enum.map_reduce(keys, top, fn {key, name}, y ->
+        h = lane_height(Enum.filter(columns, &(key in lanes_of.(&1))), :who)
+        {%{key: key, name: name, y: y, h: h + 2 * @gap}, y + h + 2 * @gap}
+      end)
+
+    lane_y = Map.new(top_lanes, &{&1.key, &1.y + @gap})
+
     y_events = y_flow + flow_h + 2 * @gap
     height = y_events + events_h + 2 * @gap
     width = @lane_label + length(slices) * @col + @gap
 
-    placed = Enum.map(columns, &place(&1, y_who + @gap, y_flow + @gap, y_events + @gap))
+    placed =
+      Enum.map(columns, fn c ->
+        ys = for k <- lanes_of.(c), do: Map.get(lane_y, k, top + @gap)
+        place(c, if(ys == [], do: [top + @gap], else: ys), y_flow + @gap, y_events + @gap)
+      end)
+
     edges = edges(placed) ++ screen_arrows(placed, chapter, env.ctx)
 
     [
@@ -536,7 +564,7 @@ defmodule Datumo.Model.Diagram do
       "<defs><marker id=\"a#{n}\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" ",
       "markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" ",
       "class=\"head\"/></marker></defs>\n",
-      lane(0, y_who, width, who_h + 2 * @gap, "who"),
+      for(l <- top_lanes, do: lane(0, l.y, width, l.h, l.name)),
       lane(1, y_flow, width, flow_h + 2 * @gap, "flow"),
       lane(2, y_events, width, events_h + 2 * @gap, env.events_lane),
       Enum.map(placed, &slice_head(&1, v, env)),
@@ -574,7 +602,9 @@ defmodule Datumo.Model.Diagram do
       cond do
         s.type == :automation -> [{:processor, s.processor.name}]
         Map.get(s, :screen) -> [{:screen, s.screen, Wireframe.rows(s, chapter, ctx)}]
-        true -> [{:access, if(s.access, do: to_string(s.access), else: "internal")}]
+        # nobody sees it: nothing up top, as in Event Modeling
+        s.access == nil -> []
+        true -> [{:access, to_string(s.access)}]
       end
 
     flow =
@@ -595,6 +625,13 @@ defmodule Datumo.Model.Diagram do
 
     %{slice: s, i: i, who: wrap.(who), flow: wrap.(flow), events: wrap.(events)}
   end
+
+  defp column_lanes(%{who: []}, _originals), do: []
+
+  defp column_lanes(%{slice: %Slice{type: :repeat} = s}, originals),
+    do: Datumo.IDE.Lanes.of(s, originals[s.repeats] || s)
+
+  defp column_lanes(%{slice: s}, _originals), do: Datumo.IDE.Lanes.of(s, s)
 
   defp lane_height(columns, lane) do
     columns
@@ -617,7 +654,7 @@ defmodule Datumo.Model.Diagram do
   defp item_height(_kind, lines), do: box_height(length(lines))
 
   # Gives each box its rectangle: {kind, name, lines, x, y, h}
-  defp place(c, y_who, y_flow, y_events) do
+  defp place(c, who_ys, y_flow, y_events) do
     x = @lane_label + c.i * @col + div(@col - @box, 2)
 
     stack = fn items, y0 ->
@@ -632,7 +669,7 @@ defmodule Datumo.Model.Diagram do
 
     %{
       c
-      | who: stack.(c.who, y_who),
+      | who: Enum.flat_map(who_ys, &stack.(c.who, &1)),
         flow: stack.(c.flow, y_flow),
         events: stack.(c.events, y_events)
     }
@@ -786,7 +823,7 @@ defmodule Datumo.Model.Diagram do
           screen ++ for e <- c.events, do: {cmd, e, :down}
 
         :automation ->
-          [proc] = c.who
+          [proc | _] = c.who
           [cmd] = c.flow
           todo = if is_binary(s.todo), do: views[s.todo]
 

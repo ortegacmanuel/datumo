@@ -255,7 +255,7 @@ svg.far .ov-link path:not(.ov-hit){stroke-width:4}
 /* the lanes' names, pinned to the left edge (since 0.7.104) */
 .lane-labels{position:absolute;left:0;top:0;bottom:0;width:0;pointer-events:none;z-index:2}
 .lane-label{position:absolute;left:0;display:flex;align-items:center;white-space:nowrap;padding:0 14px 0 10px;
-  font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#aeb3bb;
+  font-size:12px;font-weight:600;letter-spacing:.02em;color:#aeb3bb;
   background:linear-gradient(90deg,rgba(18,19,21,.96) 70%,rgba(18,19,21,0));border-left:2px solid #2f3238}
 svg.chapter .lane-name{display:none}
 

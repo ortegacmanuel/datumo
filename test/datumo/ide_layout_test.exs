@@ -44,7 +44,12 @@ defmodule Datumo.IDE.LayoutTest do
 
     # the events lane is named after the app that tells them (since 0.7.104)
     # one lane per actor (since 0.7.104): only automations' here, the system's
-    assert Enum.map(chapter.lanes, & &1.name) == ["system", "information flow", "Jobs"]
+    assert Enum.map(chapter.lanes, & &1.name) == [
+             "System (Automation)",
+             "information flow",
+             "Jobs"
+           ]
+
     [who, flow, events] = chapter.lanes
 
     by_kind = Enum.group_by(chapter.nodes, & &1.kind)
@@ -86,7 +91,7 @@ defmodule Datumo.IDE.LayoutTest do
     [laid] = Layout.chapters(model)
 
     assert Enum.map(laid.lanes, & &1.name) ==
-             ["Boss", "clerk", "system", "information flow", "Jobs"]
+             ["Boss", "clerk", "System (Automation)", "information flow", "Jobs"]
 
     [boss, clerk, system | _] = laid.lanes
 
@@ -101,6 +106,47 @@ defmodule Datumo.IDE.LayoutTest do
     # without access nothing is drawn up there
     [plain] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
     refute Enum.any?(plain.nodes, &(&1.kind == :access))
+  end
+
+  test "a lane per person (since 0.7.105): Bo (Clerk), a view shared in each lane" do
+    model = Datumo.Jobs.Model.__datumo_model__()
+    [chapter] = model.chapters
+
+    slices =
+      Enum.map(chapter.slices, fn
+        %{name: "Request job"} = s -> %{s | access: :clerk, by: ["Bo"]}
+        %{name: "Jobs to do"} = s -> %{s | access: :clerk, by: ["Bo", "Cy"]}
+        %{name: "Do job"} = s -> %{s | by: ["Cy"]}
+        s -> s
+      end)
+
+    model = %{
+      model
+      | chapters: [%{chapter | slices: slices}],
+        actors: [%Datumo.Model.Actor{name: :clerk, label: "Clerk", people: ["Bo", "Cy"]}]
+    }
+
+    [laid] = Layout.chapters(model)
+
+    assert Enum.map(laid.lanes, & &1.name) ==
+             ["Bo (Clerk)", "Cy (Clerk)", "System (Automation)", "information flow", "Jobs"]
+
+    [bo, cy, system | _] = laid.lanes
+    in_lane = fn n, lane -> n.y >= lane.y and n.y < lane.y + lane.h end
+
+    [request] = Enum.filter(laid.nodes, &(&1.slice == "s1-1" and &1.kind == :access))
+    assert in_lane.(request, bo)
+
+    # the view Bo and Cy share: in each of their lanes, ids apart
+    shared = Enum.filter(laid.nodes, &(&1.slice == "s1-2" and &1.kind == :access))
+    assert length(shared) == 2 and Enum.uniq_by(shared, & &1.id) == shared
+    assert Enum.any?(shared, &in_lane.(&1, bo)) and Enum.any?(shared, &in_lane.(&1, cy))
+
+    # the automation serving Cy sits in Cy's lane; the other one, the system's
+    [serving] = Enum.filter(laid.nodes, &(&1.slice == "s1-3" and &1.kind == :processor))
+    assert in_lane.(serving, cy)
+    [background] = Enum.filter(laid.nodes, &(&1.slice == "s1-4" and &1.kind == :processor))
+    assert in_lane.(background, system)
   end
 
   test "a repeat: its own column, its own lines, lighter, pointing at the original's chapter" do

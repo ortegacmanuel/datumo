@@ -34,6 +34,7 @@ defmodule Datumo.Rules do
   | `:slice_titles` | `Datumo.Rules.SliceTitles` — every slice title the app's code calls (`Model.execute("…")`) is a live slice of the right kind |
   | `:refusal_messages` | `Datumo.Rules.RefusalMessages` — every refusal a scenario expects has its words, once the model has a vocabulary |
   | `:actors` | `Datumo.Rules.Actors` — every slice's `access` is a declared actor, and every actor some slice's, once the model declares actors |
+  | `:people` | `Datumo.Rules.People` — every person an actor names (`people:`) is at some step (`by`) (a warning, since 0.7.105) |
   | `:loop` | `Datumo.Rules.Loop` — every state change a person calls has a view they may read showing its result (a warning) |
   | `:screens` | `Datumo.Rules.Screens` — the steps on one screen are for one actor and one subject (a warning) |
   | `:example_types` | `Datumo.Rules.ExampleTypes` — a scenario's example values cast exactly to their declared types, and survive JSON (a warning) |
@@ -99,6 +100,7 @@ defmodule Datumo.Rules do
     Datumo.Rules.SliceTitles,
     Datumo.Rules.RefusalMessages,
     Datumo.Rules.Actors,
+    Datumo.Rules.People,
     Datumo.Rules.Loop,
     Datumo.Rules.Screens,
     Datumo.Rules.ExampleTypes,

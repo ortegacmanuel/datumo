@@ -7,13 +7,16 @@ defmodule Mix.Tasks.Datumo.Gen.Actor do
       mix datumo.gen.actor student --lane "Student"
       mix datumo.gen.actor admin "Administrator" --lane "Admin"
       mix datumo.gen.actor public "Visitor"
+      mix datumo.gen.actor student "Student" --person Ana --person Bo
 
   The name is the `access` its slices name; the words, when given, say it
   otherwise than the name made readable. `--lane` (repeatable) records the
-  board's lanes it stands for. The block goes before the first chapter
+  board's lanes it stands for. `--person` (repeatable, since 0.7.105) names
+  its people, Event Modeling's users, a lane each in the IDE (`Bo
+  (Student)`); a step says who with `by`. The block goes before the first chapter
   when the model has none; the order actors are declared in is the order a
   person is matched in. An actor already declared is replaced, keeping the
-  `home:` an older model gave it.
+  `home:` an older model gave it, and its people when no `--person` is given.
 
   `--home-view` and `--home-action` are retired (since 0.7.90): where an
   actor starts is derived (`Datumo.Menu`), and what a home page shows of
@@ -22,12 +25,14 @@ defmodule Mix.Tasks.Datumo.Gen.Actor do
   """
   use Mix.Task
 
-  @usage ~s(mix datumo.gen.actor NAME ["Words"] [--lane "Lane" ...])
+  @usage ~s(mix datumo.gen.actor NAME ["Words"] [--lane "Lane" ...] [--person "Name" ...])
 
   @impl true
   def run(args) do
     {opts, argv} =
-      OptionParser.parse!(args, strict: [lane: :keep, home_view: :keep, home_action: :keep])
+      OptionParser.parse!(args,
+        strict: [lane: :keep, person: :keep, home_view: :keep, home_action: :keep]
+      )
 
     {name, label} =
       case argv do
@@ -55,7 +60,10 @@ defmodule Mix.Tasks.Datumo.Gen.Actor do
     ctx = Mix.DatumoGen.setup()
 
     Mix.DatumoGen.apply_change(
-      Datumo.Gen.Change.put_actor(ctx, {name, label, Keyword.get_values(opts, :lane), home}),
+      Datumo.Gen.Change.put_actor(
+        ctx,
+        {name, label, Keyword.get_values(opts, :lane), Keyword.get_values(opts, :person), home}
+      ),
       "The model declares #{inspect(name)}."
     )
   end

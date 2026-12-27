@@ -10,18 +10,24 @@ defmodule Datumo.Model.Actor do
   from the first one's start (`Datumo.Menu`). Declaring an actor grants
   nothing: the app's identity says who the caller is (`allowed?/2`).
 
+  `people:` (since 0.7.105) names the actor's people, Event Modeling's
+  users (Adam's USR, an instance of a role: `Bo (Student)`), in the order
+  their lanes are drawn; a step says who with `by`. Notation only: the IDE
+  draws a lane per person, nothing grants by it.
+
   `:public` (nobody signed in) may be declared to name it; `:system` can't
   be. `home:` (before 0.7.90) is still read, but no longer by the model:
   where an actor starts is derived (`Datumo.Menu.start/2`), and what a home
   page shows of it is the page's (`datumo_live`'s config).
   """
 
-  defstruct name: nil, label: nil, lanes: [], home: nil
+  defstruct name: nil, label: nil, lanes: [], people: [], home: nil
 
   @type t :: %__MODULE__{
           name: atom(),
           label: String.t(),
           lanes: [String.t()],
+          people: [String.t()],
           home: %{views: [String.t()], actions: [String.t()]} | nil
         }
 
@@ -51,11 +57,18 @@ defmodule Datumo.Model.Actor do
           not is_binary(label) ->
             [say.("is named with words (a string), not #{inspect(label)}")]
 
-          not Keyword.keyword?(opts) or Keyword.keys(opts) -- [:lanes, :home] != [] ->
-            [say.("takes only `lanes:` and `home:`, not #{inspect(opts)}")]
+          not Keyword.keyword?(opts) or Keyword.keys(opts) -- [:lanes, :people, :home] != [] ->
+            [say.("takes only `lanes:`, `people:` and `home:`, not #{inspect(opts)}")]
 
           not strings?(opts[:lanes] || []) ->
             [say.("`lanes:` is a list of the board's lane names (strings)")]
+
+          not strings?(opts[:people] || []) or
+              Enum.any?(opts[:people] || [], &(String.trim(&1) == "")) ->
+            [say.("`people:` is a list of names (strings), as a person reads them")]
+
+          dup = duplicate(opts[:people] || [], Enum.flat_map(actors, & &1.people)) ->
+            [say.("names #{inspect(dup)} twice: one person, one name in the model")]
 
           true ->
             home_problems(opts[:home], served, say)
@@ -66,12 +79,64 @@ defmodule Datumo.Model.Actor do
           name: name,
           label: label,
           lanes: opts[:lanes] || [],
+          people: opts[:people] || [],
           home: home(opts[:home])
         }
 
         {actors ++ [actor], problems}
       else
         {actors, problems ++ found}
+      end
+    end)
+  end
+
+  defp duplicate(people, taken) do
+    Enum.find(people, &(&1 in taken)) || Enum.find(people -- Enum.uniq(people), & &1)
+  end
+
+  @doc false
+  # Each step's `by` against the actors' people (since 0.7.105): a declared
+  # person, of the step's role. A step open to everyone (`:public`,
+  # `:signed_in`) and an automation take anyone; a step nobody sees, no one.
+  def by_problems(%Datumo.Model{actors: actors} = model) do
+    role_of = for a <- actors, p <- a.people, into: %{}, do: {p, a.name}
+
+    originals =
+      for {_, s} <- Datumo.Model.all_slices(model), into: %{}, do: {s.name, s}
+
+    for {chapter, step} <- Datumo.Model.steps(model),
+        step.by != [],
+        original = if(step.type == :repeat, do: originals[step.repeats], else: step),
+        original != nil,
+        problem <- step_by(step, original, role_of),
+        do: "#{chapter} / #{step.name}: #{problem}"
+  end
+
+  defp step_by(step, original, role_of) do
+    Enum.flat_map(step.by, fn person ->
+      role = role_of[person]
+
+      cond do
+        role == nil ->
+          ["by #{inspect(person)}: no actor's `people:` names them"]
+
+        original.type == :automation ->
+          []
+
+        original.access == nil ->
+          ["by #{inspect(person)}: nobody sees this step (it has no `access`)"]
+
+        original.access in [:public, :signed_in] ->
+          []
+
+        role != original.access ->
+          [
+            "by #{inspect(person)}: #{person} is #{inspect(role)}, the step is #{inspect(original.access)}'s" <>
+              if(step.type == :repeat, do: " (its original's access)", else: "")
+          ]
+
+        true ->
+          []
       end
     end)
   end

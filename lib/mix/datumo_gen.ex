@@ -166,8 +166,22 @@ defmodule Mix.DatumoGen do
           ctx,
           opts[:chapter] || Mix.raise("--chapter is required: the chapter the slice goes in")
         ),
-      access: opts[:access] && String.to_atom(opts[:access])
+      access: opts[:access] && String.to_atom(opts[:access]),
+      by: by!(opts)
     ]
+  end
+
+  @doc """
+  The new step's people (since 0.7.105): `--by "Bo"`, repeatable, the
+  people of the actor `--access` names (`people:`); the model's compile
+  checks them.
+  """
+  def by!(opts) do
+    people = Keyword.get_values(opts, :by)
+
+    if Enum.any?(people, &(String.trim(&1) == "")),
+      do: Mix.raise(~s|--by takes a person's name: --by "Bo"|),
+      else: people
   end
 
   @doc """

@@ -341,6 +341,10 @@ defmodule Datumo.Model do
     `screen` (since 0.7.84) names the screen the person sees at this step,
     `nil` for a step with no UI (see `Datumo.Model.screen/1`).
 
+    `by` (since 0.7.105) names the people at this step (Event Modeling's
+    users, Adam's USR): who acts, who sees a view, whom an automation
+    serves. `[]` when the step doesn't say: its role's lane.
+
     A **repeat** (since 0.7.75, `Datumo.Model.repeats/2`) is a step that shows
     another slice again: `type` `:repeat`, its title in `name` and the
     original slice's title in `repeats`, and its own `screen`; nothing else.
@@ -370,6 +374,7 @@ defmodule Datumo.Model do
               scenarios_module: nil,
               access: nil,
               screen: nil,
+              by: [],
               status: nil,
               since: nil,
               sunset: nil,
@@ -453,6 +458,7 @@ defmodule Datumo.Model do
     scenarios: 1,
     access: 1,
     screen: 1,
+    by: 1,
     status: 1,
     status: 2,
     produced_elsewhere: 1,
@@ -730,6 +736,7 @@ defmodule Datumo.Model do
           scenarios: 1,
           access: 1,
           screen: 1,
+          by: 1,
           status: 1,
           status: 2,
           produced_elsewhere: 1,
@@ -911,16 +918,22 @@ defmodule Datumo.Model do
       do:
         raise(ArgumentError, "repeats takes the original slice's title, not #{inspect(original)}")
 
-    unless Keyword.keyword?(opts) and Keyword.keys(opts) -- [:as, :screen] == [] and
+    unless Keyword.keyword?(opts) and Keyword.keys(opts) -- [:as, :screen, :by] == [] and
              is_binary(opts[:as]) and screen_name?(Keyword.get(opts, :screen, "x")),
            do:
              raise(
                ArgumentError,
                "repeats #{inspect(original)}: give the step's title (as: \"…\") and, when it has a UI, " <>
-                 "its screen (screen: \"…\"), not #{inspect(opts)}"
+                 "its screen (screen: \"…\") and its people (by: \"…\"), not #{inspect(opts)}"
              )
 
-    %Slice{type: :repeat, name: opts[:as], repeats: original, screen: opts[:screen]}
+    %Slice{
+      type: :repeat,
+      name: opts[:as],
+      repeats: original,
+      screen: opts[:screen],
+      by: by!(Keyword.get(opts, :by, []), opts[:as])
+    }
   end
 
   @doc """
@@ -1448,6 +1461,51 @@ defmodule Datumo.Model do
   defmacro screen(name), do: put(:screen, name)
 
   @doc """
+  The people at this step (since 0.7.105): Event Modeling's users, each an
+  instance of an actor (Adam's USR, `Bo (Student)`), named in the actor's
+  `people:`. Who acts in a state change, who sees a view (several when
+  they share it), whom an automation serves. The IDE draws a lane per
+  person; a step without `by` sits in its role's lane. Notation only:
+  access is still the role.
+
+      actors do
+        actor :student, "Student", people: ["Ana", "Bo"]
+      end
+
+      state_change "Enroll student" do
+        by "Ana"
+        ...
+      end
+
+      repeats "Enroll student", as: "Bo enrolls", by: "Bo"
+  """
+  defmacro by(people) do
+    quote do
+      unless @datumo_slice,
+        do: raise(ArgumentError, "by outside a slice")
+
+      @datumo_slice Map.put(
+                      @datumo_slice,
+                      :by,
+                      Datumo.Model.by!(unquote(people), Map.get(@datumo_slice, :name))
+                    )
+    end
+  end
+
+  @doc false
+  def by!(people, step) do
+    people = List.wrap(people)
+
+    if people == [] or Enum.all?(people, &(is_binary(&1) and String.trim(&1) != "")),
+      do: Enum.uniq(people),
+      else:
+        raise(
+          ArgumentError,
+          "#{inspect(step)}: by names people (\"Bo\" or [\"Bo\", \"Dee\"]), not #{inspect(people)}"
+        )
+  end
+
+  @doc """
   Where the slice is in its life. A slice without `status` is live.
 
       status :deprecated, since: ~D[2026-12-10], sunset: ~D[2027-03-01]
@@ -1959,7 +2017,8 @@ defmodule Datumo.Model do
   # The model with its declared actors, and their problems.
   defp with_actors({model, problems}, entries) do
     {actors, found} = Datumo.Model.Actor.build(entries, slices(model))
-    {%{model | actors: actors}, problems ++ found}
+    model = %{model | actors: actors}
+    {model, problems ++ found ++ Datumo.Model.Actor.by_problems(model)}
   end
 
   def build(
@@ -3897,8 +3956,20 @@ defmodule Datumo.Model do
         invented ++
         differing ++
         contract_differing ++
-        repeat_differences(code, reference) ++ step_reads_differences(code, reference)
+        repeat_differences(code, reference) ++
+        step_reads_differences(code, reference) ++ repeat_by_differences(code, reference)
     )
+  end
+
+  # Who is at each repeat (since 0.7.105), where the reference says it.
+  defp repeat_by_differences(code, reference) do
+    code_by = for {_, %Slice{type: :repeat} = s} <- steps(code), into: %{}, do: {s.name, s.by}
+
+    for {_, %Slice{type: :repeat, by: [_ | _] = by} = r} <- steps(reference),
+        now = Map.get(code_by, r.name),
+        now != nil and now != by,
+        do:
+          {r.name, "#{r.name}: by #{inspect(now)} in the model, #{inspect(by)} in the reference"}
   end
 
   # What each view step reads (since 0.7.99), where the reference says it
@@ -3970,7 +4041,8 @@ defmodule Datumo.Model do
       same("processor", name(c.processor), name(r.processor)),
       same("todo", c.todo, r.todo),
       if(r.access, do: same("access", c.access, r.access)),
-      if(r.screen, do: same("screen", c.screen, r.screen))
+      if(r.screen, do: same("screen", c.screen, r.screen)),
+      if(r.by != [], do: same("by", c.by, r.by))
     ]
     |> Enum.reject(&is_nil/1)
     |> Kernel.++(tag_differences(c.produces, r.produces))
@@ -4125,6 +4197,7 @@ defmodule Datumo.Model do
   defp actor_to_map(a) do
     %{"name" => to_string(a.name), "label" => a.label}
     |> put_some("lanes", a.lanes)
+    |> put_some("people", a.people)
     |> put_some(
       "home",
       a.home && %{"views" => a.home.views, "actions" => a.home.actions}
@@ -4132,12 +4205,13 @@ defmodule Datumo.Model do
   end
 
   defp actor_from_map(a) do
-    known!(a, ~w(name label lanes home), "an actor")
+    known!(a, ~w(name label lanes people home), "an actor")
 
     %Datumo.Model.Actor{
       name: String.to_atom(a["name"]),
       label: a["label"],
       lanes: a["lanes"] || [],
+      people: a["people"] || [],
       home: a["home"] && %{views: a["home"]["views"] || [], actions: a["home"]["actions"] || []}
     }
   end
@@ -4207,6 +4281,7 @@ defmodule Datumo.Model do
     do:
       %{"name" => s.name, "type" => "repeat", "repeats" => s.repeats}
       |> put_some("screen", Map.get(s, :screen))
+      |> put_some("by", s.by)
       |> put_some("command", element_to_map(s.command))
       |> put_some("produces", Enum.map(List.wrap(s.produces), &element_to_map/1))
       |> put_some("read_model", element_to_map(s.read_model))
@@ -4231,6 +4306,7 @@ defmodule Datumo.Model do
     |> put_some("scenarios_module", module_name(s.scenarios_module))
     |> put_some("access", s.access && to_string(s.access))
     |> put_some("screen", Map.get(s, :screen))
+    |> put_some("by", s.by)
     |> put_some("reads_purposes", Enum.map(s.reads_purposes, &to_string/1))
     |> put_known("scenarios", s.scenarios && Enum.map(s.scenarios, &scenario_to_map/1))
     |> put_some("status", s.status && to_string(s.status))
@@ -4516,7 +4592,7 @@ defmodule Datumo.Model do
   defp slice_from_map(%{"type" => "repeat"} = map) do
     known!(
       map,
-      ~w(name type repeats screen command produces read_model step_reads todo_row),
+      ~w(name type repeats screen by command produces read_model step_reads todo_row),
       "a repeat"
     )
 
@@ -4529,6 +4605,7 @@ defmodule Datumo.Model do
       name: map["name"],
       repeats: map["repeats"],
       screen: map["screen"],
+      by: map["by"] || [],
       command: element_from_map(map["command"]),
       produces: Enum.map(map["produces"] || [], &element_from_map/1),
       read_model: element_from_map(map["read_model"]),
@@ -4539,7 +4616,7 @@ defmodule Datumo.Model do
   defp slice_from_map(map) do
     known!(
       map,
-      ~w(name label pack type command decider produces read_model reads step_reads todo_row reads_purposes processor todo scenarios_module scenarios access screen status since sunset refusals input),
+      ~w(name label pack type command decider produces read_model reads step_reads todo_row reads_purposes processor todo scenarios_module scenarios access screen by status since sunset refusals input),
       "a slice"
     )
 
@@ -4567,6 +4644,7 @@ defmodule Datumo.Model do
       scenarios: map["scenarios"] && Enum.map(map["scenarios"], &scenario_from_map/1),
       access: map["access"] && String.to_atom(map["access"]),
       screen: map["screen"],
+      by: map["by"] || [],
       status: status_from_map(map["status"]),
       since: map["since"] && Date.from_iso8601!(map["since"]),
       sunset: map["sunset"] && Date.from_iso8601!(map["sunset"]),

@@ -934,9 +934,18 @@ defmodule Datumo.Gen.Change do
   same name is replaced; without a `home` it keeps the one it had. Its
   home's slices must be served views and state changes of the model.
   """
-  def put_actor(ctx, {name, label, lanes, home}) do
-    # Re-declared without a home: the one the model gives it stays.
+  def put_actor(ctx, {name, label, lanes, home}),
+    do: put_actor(ctx, {name, label, lanes, [], home})
+
+  def put_actor(ctx, {name, label, lanes, people, home}) do
+    # Re-declared without a home or people: the ones the model gives it stay.
     home = home || Enum.find_value(ctx.model.actors, &(&1.name == name && &1.home))
+
+    people =
+      if people == [],
+        do: Enum.find_value(ctx.model.actors, [], &(&1.name == name && &1.people)) || [],
+        else: people
+
     served = Map.new(Model.slices(ctx.model), fn {_, s} -> {s.name, s} end)
 
     problems =
@@ -952,6 +961,7 @@ defmodule Datumo.Gen.Change do
     opts =
       [
         lanes != [] && "lanes: #{inspect(lanes)}",
+        people != [] && "people: #{inspect(people)}",
         home &&
           "home: [" <>
             Enum.join(
@@ -1217,7 +1227,7 @@ defmodule Datumo.Gen.Change do
   `as`, in the chapter `chapter`: at its end, before the step `before`, or
   where `{:before, step}` / `{:after, step}` puts it.
   """
-  def add_repeat(ctx, original, as, chapter, at \\ nil) do
+  def add_repeat(ctx, original, as, chapter, at \\ nil, by \\ []) do
     taken = for {_, s} <- Model.steps(ctx.model), into: MapSet.new(), do: s.name
 
     with {:ok, _} <- live(ctx, original),
@@ -1226,7 +1236,7 @@ defmodule Datumo.Gen.Change do
              do: {:error, "there's a step #{inspect(as)} already: a step's title is unique"},
              else: :ok
            ) do
-      statement = "repeats #{inspect(original)}, as: #{inspect(as)}"
+      statement = "repeats #{inspect(original)}, as: #{inspect(as)}" <> Gen.by_option(by)
       source = File.read!(ctx.model_file)
 
       at = if is_binary(at), do: {:before, at}, else: at

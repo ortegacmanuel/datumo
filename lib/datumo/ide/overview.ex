@@ -17,10 +17,12 @@ defmodule Datumo.IDE.Overview do
   # arrows: %{kind (:sends | :tells | :feeds | :shows | :works), from, to (step ids),
   #   x1, y1, x2, y2, event and foot (the y it runs along) for :feeds;
   #   :works is a to-do view to its processor}
-  # step: %{n, i, no ("3.2"), id ("s3-2"), name, kind, repeat, actor,
+  # step: %{n, i, no ("3.2"), id ("s3-2"), name, kind, repeat, lanes (its
+  #   top's lane keys, `Datumo.IDE.Lanes`), lane_ys (their y),
   #   top ({:screen | :no_screen | :automation, text} | nil: the actor's
   #   lane), flow ({:command | :view, name}: the central lane), sub, events,
-  #   x, w, event_xs (where each event starts, zoomed out), lane_y, flow_y}
+  #   x, w, event_xs (where each event starts, zoomed out), lane_y (the
+  #   first), flow_y}
   # link: %{from, to, count, back, reads: [%{step, no, id, event, told_by}]}
 
   alias Datumo.Model
@@ -73,7 +75,7 @@ defmodule Datumo.IDE.Overview do
               name: s.name,
               kind: kind,
               repeat: s.type == :repeat,
-              actor: actor(original),
+              lanes: lanes_of(s, original),
               top: top(s, original),
               flow: flow(s, original),
               sub: sub(s, original),
@@ -118,7 +120,8 @@ defmodule Datumo.IDE.Overview do
     steps =
       for s <- steps do
         s
-        |> Map.put(:lane_y, s.top && Map.fetch!(lane_y, s.actor))
+        |> Map.put(:lane_ys, if(s.top, do: Enum.map(s.lanes, &Map.fetch!(lane_y, &1)), else: []))
+        |> then(&Map.put(&1, :lane_y, List.first(&1.lane_ys)))
         |> Map.put(:flow_y, flow_y)
       end
 
@@ -201,9 +204,8 @@ defmodule Datumo.IDE.Overview do
   defp short(module), do: module |> Module.split() |> List.last()
 
   # Who a step is for: its slice's access; an automation is the system's.
-  defp actor(%Slice{type: :automation}), do: :system
-  defp actor(%Slice{access: access}) when access != nil, do: access
-  defp actor(_), do: nil
+  defp lanes_of(s, nil), do: Datumo.IDE.Lanes.of(s, s)
+  defp lanes_of(s, original), do: Datumo.IDE.Lanes.of(s, original)
 
   # What a step reads: its own reads when the model says them, else the
   # view's (a view written before reads per step).
@@ -241,36 +243,29 @@ defmodule Datumo.IDE.Overview do
       mid = x + div(@chip_w, 2)
       flow_top = flow_chip_y(st)
 
+      # one arrow per lane the step's top sits in (a view several people
+      # share is drawn in each of their lanes)
       top =
-        case st.top do
-          nil ->
-            []
-
-          _ when elem(st.flow, 0) == :view ->
-            [
-              %{
-                kind: :shows,
-                from: st.id,
-                to: st.id,
-                x1: mid,
-                y1: flow_top,
-                x2: mid,
-                y2: top_y(st) + @chip_h
-              }
-            ]
-
-          _ ->
-            [
-              %{
-                kind: :sends,
-                from: st.id,
-                to: st.id,
-                x1: mid,
-                y1: top_y(st) + @chip_h,
-                x2: mid,
-                y2: flow_top
-              }
-            ]
+        for y <- st.lane_ys, st.top != nil do
+          if elem(st.flow, 0) == :view,
+            do: %{
+              kind: :shows,
+              from: st.id,
+              to: st.id,
+              x1: mid,
+              y1: flow_top,
+              x2: mid,
+              y2: y + 8 + @chip_h
+            },
+            else: %{
+              kind: :sends,
+              from: st.id,
+              to: st.id,
+              x1: mid,
+              y1: y + 8 + @chip_h,
+              x2: mid,
+              y2: flow_top
+            }
         end
 
       tells =
@@ -370,19 +365,8 @@ defmodule Datumo.IDE.Overview do
   # model's order (others after), the system's for automations; the
   # central lane for commands and views; the events lane last.
   defp lanes(model, steps) do
-    used = for(s <- steps, s.top, into: MapSet.new(), do: s.actor)
-    declared = Enum.map(model.actors || [], &{&1.name, &1.label || to_string(&1.name)})
-
-    others =
-      for a <- used,
-          a != :system,
-          not Enum.any?(declared, fn {name, _} -> name == a end),
-          do: {a, to_string(a)}
-
-    keys =
-      Enum.filter(declared, fn {name, _} -> name in used end) ++
-        Enum.sort(others) ++
-        if(:system in used, do: [{:system, "System"}], else: [])
+    used = for s <- steps, s.top, k <- s.lanes, do: k
+    keys = Datumo.IDE.Lanes.ordered(model.actors, used)
 
     top = @links_h + @card_h + 16
 

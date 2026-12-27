@@ -7,8 +7,10 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
 
       mix datumo.gen.repeat "Lend a book" --as "Lend a book from an action" --chapter "16 · The focused action"
       mix datumo.gen.repeat "Loans" --as "Loans after the return" --chapter "3 · Returns" --before "Close the loan"
+      mix datumo.gen.repeat "Enroll student" --as "Bo enrolls" --chapter "Enrollment" --by Bo
 
   Without `--before` or `--after` (since 0.7.97), it goes at the chapter's end.
+  `--by` (repeatable, since 0.7.105) names the people at the step.
   """
   use Mix.Task
 
@@ -16,7 +18,7 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
   def run(args) do
     {opts, argv} =
       OptionParser.parse!(args,
-        strict: [as: :string, chapter: :string, before: :string, after: :string]
+        strict: [as: :string, chapter: :string, before: :string, after: :string, by: :keep]
       )
 
     original = Mix.DatumoGen.title!(argv)
@@ -33,7 +35,8 @@ defmodule Mix.Tasks.Datumo.Gen.Repeat do
         original,
         opts[:as],
         Mix.DatumoGen.chapter!(ctx, opts[:chapter]),
-        Mix.DatumoGen.placement(opts)
+        Mix.DatumoGen.placement(opts),
+        Mix.DatumoGen.by!(opts)
       ),
       "#{opts[:as]}: repeats #{original}."
     )

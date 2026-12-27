@@ -218,6 +218,7 @@ defmodule Datumo.Gen do
       folder: "lib/#{Keyword.fetch!(opts, :app)}/slices/#{Macro.underscore(slice)}",
       access: Keyword.get(opts, :access),
       screen: Keyword.get(opts, :screen),
+      by: Keyword.get(opts, :by, []),
       command: nil,
       events: [],
       decider: nil,
@@ -769,6 +770,7 @@ defmodule Datumo.Gen do
           do: [],
           else: ["scenarios #{name.(spec.scenarios)}"]
         ) ++
+        by_line(spec[:by] || []) ++
         if(spec.access, do: ["access #{inspect(spec.access)}"], else: [])
 
     # The screen (since 0.7.102) where the convention tells it: first in a
@@ -788,6 +790,16 @@ defmodule Datumo.Gen do
     end
     """
   end
+
+  # `by "Bo"`, or `by ["Bo", "Dee"]` for a view several people share.
+  defp by_line([]), do: []
+  defp by_line([person]), do: ["by #{inspect(person)}"]
+  defp by_line(people), do: ["by #{inspect(people)}"]
+
+  @doc false
+  def by_option([]), do: ""
+  def by_option([person]), do: ", by: #{inspect(person)}"
+  def by_option(people), do: ", by: #{inspect(people)}"
 
   @doc """
   Whether `model` is a screen model (since 0.7.102): every step a person

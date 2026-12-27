@@ -12,7 +12,8 @@ defmodule Mix.Tasks.Datumo.Gen.Automation do
   `--processor` is the processor's name on the board; `--todo` the to-do
   view it works (a state view of the model), or `none` for one that runs when
   the app starts. The rest is as `mix datumo.gen.state_change`, without
-  `--access` (an automation acts as `:system`).
+  `--access` (an automation acts as `:system`). `--by "Dee"` (since
+  0.7.105) names the person it serves: its lane in the IDE.
 
   Where it goes (since 0.7.97): at the chapter's end, or `--after "Step"` /
   `--before "Step"`; `--show "View"` adds a repeat of the view that shows
@@ -28,6 +29,7 @@ defmodule Mix.Tasks.Datumo.Gen.Automation do
     {opts, title} =
       OptionParser.parse!(args,
         strict: [
+          by: :keep,
           chapter: :string,
           processor: :string,
           todo: :string,

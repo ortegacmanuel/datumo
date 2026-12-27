@@ -17,6 +17,7 @@ defmodule Datumo.IDE.Layout do
   #   pointing at the original's chapter.
 
   alias Datumo.Model
+  alias Datumo.IDE.Lanes
   alias Datumo.Model.{Element, Slice, Wireframe}
 
   @col 250
@@ -70,10 +71,7 @@ defmodule Datumo.IDE.Layout do
       |> Map.merge(previous_frames(model, originals))
       |> Map.put(:lands, Keyword.get(opts, :lands, false) && result_frames(model))
       |> Map.put(:events_lane, events_lane(model))
-      |> Map.put(
-        :actors,
-        Enum.map(model.actors || [], &{&1.name, &1.label || to_string(&1.name)})
-      )
+      |> Map.put(:actors, model.actors || [])
 
     ctx = Wireframe.context(model)
 
@@ -146,16 +144,16 @@ defmodule Datumo.IDE.Layout do
         Enum.any?(Wireframe.arrows(c.slice, ctx), &(elem(&1, 2) == chapter.name))
       end)
 
-    # one lane per actor, as Event Modeling lays it out (since 0.7.104):
-    # the actors the model declares, in its order, then others, then the
-    # system's (automations)
+    # Event Modeling's top lanes, as the overview draws them
+    # (`Datumo.IDE.Lanes`): a lane per person (since 0.7.105), per role,
+    # then the system's
     keys = actor_lanes(columns, producers[:actors] || [])
 
     y_who = if nav?, do: @top + @nav_lift, else: @top
 
     {actor_lanes, y_flow} =
       Enum.map_reduce(keys, y_who, fn {key, name}, y ->
-        h = lane_height(Enum.filter(columns, &(column_actor(&1) == key)), :who)
+        h = lane_height(Enum.filter(columns, &(key in column_lanes(&1))), :who)
         {%{key: key, name: name, y: y, h: h + 2 * @lane_pad}, y + h + 2 * @lane_pad}
       end)
 
@@ -173,7 +171,7 @@ defmodule Datumo.IDE.Layout do
 
         c
         |> Map.put(:x, x)
-        |> Map.update!(:who, &stack(&1, x, Map.get(lane_y, column_actor(c), y_who) + @lane_pad))
+        |> Map.update!(:who, &in_lanes(&1, column_lanes(c), lane_y, x, y_who))
         |> Map.update!(:flow, &stack(&1, x, y_flow + @lane_pad))
         |> Map.update!(:events, &stack(&1, x, y_events + @lane_pad))
       end)
@@ -215,23 +213,29 @@ defmodule Datumo.IDE.Layout do
   # Whose lane a column's top nodes go in: its slice's access (a repeat's
   # original's); an automation's processor in the system's; nil when nobody
   # sees the step (it has nothing up there).
-  defp column_actor(%{who: []}), do: nil
-  defp column_actor(%{original: %Slice{type: :automation}}), do: :system
-  defp column_actor(%{original: %Slice{access: access}}) when access != nil, do: access
-  defp column_actor(_), do: nil
+  defp column_lanes(%{who: []}), do: []
+  defp column_lanes(%{slice: s, original: nil}), do: Lanes.of(s, s)
+  defp column_lanes(%{slice: s, original: original}), do: Lanes.of(s, original)
 
-  defp actor_lanes(columns, declared) do
-    used = columns |> Enum.map(&column_actor/1) |> Enum.reject(&is_nil/1) |> MapSet.new()
+  # A column's top nodes in each lane it sits in (a view people share, in
+  # each of theirs); a copy's id takes the lane's place.
+  defp in_lanes(nodes, lanes, lane_y, x, y_who) do
+    case lanes do
+      [] ->
+        stack(nodes, x, y_who + @lane_pad)
 
-    others =
-      for a <- used,
-          a != :system,
-          not Enum.any?(declared, fn {name, _} -> name == a end),
-          do: {a, to_string(a)}
+      _ ->
+        lanes
+        |> Enum.with_index()
+        |> Enum.flat_map(fn {key, k} ->
+          copies = if k == 0, do: nodes, else: Enum.map(nodes, &%{&1 | id: "#{&1.id}-#{k + 1}"})
+          stack(copies, x, Map.get(lane_y, key, y_who) + @lane_pad)
+        end)
+    end
+  end
 
-    keys =
-      Enum.filter(declared, fn {name, _} -> name in used end) ++
-        Enum.sort(others) ++ if(:system in used, do: [{:system, "system"}], else: [])
+  defp actor_lanes(columns, actors) do
+    keys = Lanes.ordered(actors, Enum.flat_map(columns, &column_lanes/1))
 
     # a chapter nobody sees still has its top lane
     if keys == [], do: [{nil, "who"}], else: keys
@@ -571,7 +575,7 @@ defmodule Datumo.IDE.Layout do
           produced = for e <- c.events, e.kind == :event, do: {cmd, e, :produces}
 
           case c.who do
-            [%{kind: :processor} = proc] ->
+            [%{kind: :processor} = proc | _] ->
               todo =
                 if is_binary(original.todo) do
                   match = &(&1.kind == :view and &1.name == todo_name(original))

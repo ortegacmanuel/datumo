@@ -35,6 +35,9 @@ mix datumo.gen.automation "Remind overdue loans" --chapter "Lending" \
 - `--access <role>` makes a state change or a view served by the transports.
   Without it, nothing serves the slice.
 - `--todo none` makes an automation that runs when the app starts.
+- `--by "Bo"` (repeatable, also on `gen.repeat`) says who is at the step:
+  one of the actor's people (`gen.actor … --person Bo`). An automation's
+  `--by` is the person it serves.
 - `--after "Step"` / `--before "Step"` place the slice in its chapter;
   without them it goes at the end. A placed view's step reads only events
   told above it; the rest are named, to read on a later repeat

@@ -1,10 +1,41 @@
 # Changelog
 
+## 0.7.105 (2026-12-27)
+
+  * People in the story: a lane per person, Event Modeling's users
+    (Adam Dymitruk's `Bo (Student)`).
+    * `actor :student, "Student", people: ["Ana", "Bo"]` names an actor's
+      people; `by "Bo"` in a slice, or `repeats "…", as: "…", by: "Bo"`,
+      says who is at a step (a list for a view several people share). On
+      an automation, the person it serves.
+    * The model refuses a `by` no actor's `people:` names, one on a step
+      with no `access`, and a person of another role than the step's
+      (a repeat's: its original's). An open step (`:public`,
+      `:signed_in`) and an automation take anyone. A new `:people` rule
+      warns about a person no step is `by`.
+    * The IDE (overview, chapter pages) and `mix datumo.model --format
+      html` draw a lane per person right after their role's, the step in
+      each of its people's lanes; a step with no `by` stays in its role's
+      lane. Lane labels keep their own casing. The system lane is "System
+      (Automation)". A step with no `access` no longer gets an access box
+      in the static diagram.
+    * Notation only: access, the transports and identity don't change.
+    * `mix datumo.gen.actor … --person Ana --person Bo` (re-declared
+      without `--person`, its people stay); `--by "Bo"` on
+      `gen.state_change`, `gen.state_view`, `gen.automation` and
+      `gen.repeat`. `by/1` is in the formatter's exports. The JSON model
+      (`mix datumo.model`) has an actor's `people` and a step's `by`;
+      `mix datumo.validate --reference` compares a step's `by` when the
+      reference gives one.
+    * Guide «People and sign-in»: People in the story.
+  * The 0.7.104 changelog no longer names a hidden module (an ex_doc
+    warning).
+
 ## 0.7.104 (2026-12-27)
 
   * The IDE's overview (EM2, item 14): the whole model on one page, where
     the IDE now opens (`#o`, key `o`, an "Overview" row in the tree, a
-    breadcrumb in a chapter). `Datumo.IDE.Overview`.
+    breadcrumb in a chapter).
     * Zoomed out, a card per chapter in the model's order with its verify
       dot and every event its steps tell, repeats' too, one after the
       other, each as a chip; a step is as wide as its events need.

@@ -25,8 +25,11 @@ defmodule Datumo.Model.DiagramTest do
       assert html =~ ~s(<g class="box event"><title>JobRequested</title>)
       assert html =~ ~s(<g class="box view"><title>Jobs to do</title>)
       assert html =~ ~s(<g class="box processor"><title>Worker</title>)
-      # who may call it: no access is internal
-      assert html =~ ~s(<g class="box access"><title>internal</title>)
+      # a step nobody sees has nothing up top (since 0.7.105, as in the IDE)
+      refute html =~ ~s(<g class="box access">)
+      # Event Modeling's lanes: the processors in the system's, the app's events
+      assert html =~ ">System (Automation)</text>"
+      assert html =~ ">Jobs</text>"
 
       # command → event (3), event → view (2), processor → command (2);
       # view → processor, dashed, one per automation (2)

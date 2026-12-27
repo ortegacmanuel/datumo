@@ -9,7 +9,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
 
   `--reads` names the events the view reads, by type; each must be one the
   model knows. Options: `--chapter` and `--reads` (required), `--name` (the
-  board's title for the read model, when it isn't the slice's), `--access`.
+  board's title for the read model, when it isn't the slice's), `--access`,
+  `--by "Ana"` (since 0.7.105, repeatable: who sees it, one of the actor's
+  `people:`; several when they share it).
 
   The view's shape (see «Its shape» in `Datumo.Model.read_model/2`):
   `--returns list|one`, `--fields "book_id:string title:string"` (a row's
@@ -41,6 +43,7 @@ defmodule Mix.Tasks.Datumo.Gen.StateView do
     {opts, title} =
       OptionParser.parse!(args,
         strict: [
+          by: :keep,
           chapter: :string,
           reads: :string,
           name: :string,

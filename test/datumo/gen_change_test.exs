@@ -705,6 +705,48 @@ defmodule Datumo.GenChangeTest do
              Change.deprecate(ctx, "Loans", ~D[2027-01-01], ~D[2026-01-01])
   end
 
+  test "people (since 0.7.105): an actor's --person, a slice's and a repeat's --by", ctx do
+    model = change!(ctx, Change.put_actor(ctx, {:member, "Member", [], ["Ana", "Bo"], nil}))
+    assert [%{name: :member, people: ["Ana", "Bo"]}] = model.actors
+    assert File.read!(ctx.model_file) =~ ~s(actor :member, "Member", people: ["Ana", "Bo"])
+
+    # re-declared without people: they stay
+    ctx = %{ctx | model: model}
+    model = change!(ctx, Change.put_actor(ctx, {:member, "Reader", [], nil}))
+    assert [%{label: "Reader", people: ["Ana", "Bo"]}] = model.actors
+
+    # a slice's by line, before its access
+    {:ok, command} = Gen.parse_element("ReturnBook loan_id:string")
+    {:ok, returned} = Gen.parse_element("BookReturned loan_id:string:tag")
+
+    spec =
+      Gen.state_change("Return book",
+        app: ctx.app,
+        namespace: ctx.namespace,
+        chapter: "Lending",
+        access: :member,
+        by: ["Ana"],
+        command: command,
+        events: [returned]
+      )
+
+    assert Gen.model_entry(spec, "") =~ ~s(by "Ana"\naccess :member)
+
+    # a repeat's by option, one person or several (the compile checks
+    # them: here Loans has no access, so the text alone)
+    ctx = %{ctx | model: model}
+
+    assert {:ok, [{:write, _, source}]} =
+             Change.add_repeat(ctx, "Loans", "Loans for two", "Lending", nil, ["Ana", "Bo"])
+
+    assert source =~ ~s(repeats "Loans", as: "Loans for two", by: ["Ana", "Bo"])
+
+    assert {:ok, [{:write, _, source}]} =
+             Change.add_repeat(ctx, "Loans", "Loans for Ana", "Lending", nil, ["Ana"])
+
+    assert source =~ ~s(repeats "Loans", as: "Loans for Ana", by: "Ana")
+  end
+
   test "add_repeat: a step at the chapter's end or before a step; retire refuses a repeated slice",
        ctx do
     model = change!(ctx, Change.add_repeat(ctx, "Lend book", "Lend from an action", "Lending"))

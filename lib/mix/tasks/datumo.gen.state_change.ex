@@ -20,7 +20,9 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
 
   Options: `--chapter` (required; created at the end of the model when it
   doesn't exist), `--command` and `--event` (required), `--command-name` (the
-  board's title for the command, when it isn't the module name), `--access`.
+  board's title for the command, when it isn't the module name), `--access`,
+  `--by "Ana"` (since 0.7.105, repeatable: who acts, one of the actor's
+  `people:`).
 
   Its screen (since 0.7.102): `--screen "Lend a book"` names the screen the
   person sees, written first in the slice (screen → command → events).
@@ -54,6 +56,7 @@ defmodule Mix.Tasks.Datumo.Gen.StateChange do
     {opts, title} =
       OptionParser.parse!(args,
         strict: [
+          by: :keep,
           chapter: :string,
           command: :string,
           command_name: :string,

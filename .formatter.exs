@@ -23,6 +23,7 @@ locals_without_parens = [
   produced_elsewhere: 1,
   access: 1,
   screen: 1,
+  by: 1,
   status: 1,
   status: 2,
   retired: 2,

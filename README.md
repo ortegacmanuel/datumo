@@ -323,8 +323,9 @@ datumo.validate`, which does only that).
 `mix datumo.ide` is the IDE that ships with Datumo (`Datumo.IDE`): a tool to
 view, verify and inspect the model, never to edit it. Each chapter is a
 canvas you pan and zoom, laid out from the model: a column per slice over
-Event Modeling's lanes (one per actor, the information flow, then the app's
-events), lane names pinned to the left edge, commands and events as cards with their fields (types from the
+Event Modeling's lanes (one per actor, a person's own after their role's
+when the model names people (`Bo (Student)`, since 0.7.105), the
+information flow, then the app's events), lane names pinned to the left edge, commands and events as cards with their fields (types from the
 command's schema, `#` for an event's tags, `◆` for fields the server fills),
 and portals to the chapters an event comes from. It opens on the
 **overview** (since 0.7.104, `#o`, key `o`): the whole model on one page,

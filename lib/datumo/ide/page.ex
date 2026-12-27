@@ -322,13 +322,16 @@ defmodule Datumo.IDE.Page do
               []
 
             {kind, text} ->
-              [
-                "<g class=\"ov-step ov-top k-#{kind}#{repeat}\" #{data}>",
-                "<rect x=\"#{x}\" y=\"#{st.lane_y + 8}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
-                "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{st.lane_y + 32}\">",
-                esc(truncate(top_text(kind, text), 22)),
-                "</text><title>#{esc(top_title(kind, text))}</title></g>"
-              ]
+              # in each lane it sits in: a view people share, in each of theirs
+              for y <- st.lane_ys do
+                [
+                  "<g class=\"ov-step ov-top k-#{kind}#{repeat}\" #{data}>",
+                  "<rect x=\"#{x}\" y=\"#{y + 8}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
+                  "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{y + 32}\">",
+                  esc(truncate(top_text(kind, text), 22)),
+                  "</text><title>#{esc(top_title(kind, text))}</title></g>"
+                ]
+              end
           end,
           # the central lane: the command or the view
           "<g class=\"ov-step k-#{flow_kind}#{repeat} st-#{step_status.(st.name)}\" #{data}>",

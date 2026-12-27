@@ -187,6 +187,49 @@ defmodule Datumo.IDE.OverviewTest do
     end
   end
 
+  test "a lane per person (since 0.7.105), then the role's for steps that name no one" do
+    m = model()
+
+    m = %{
+      m
+      | actors: [%Datumo.Model.Actor{name: :member, label: "Member", people: ["Ana", "Bo"]}],
+        chapters:
+          Enum.map(m.chapters, fn c ->
+            %{
+              c
+              | slices:
+                  Enum.map(c.slices, fn
+                    %{name: "Lend"} = s -> %{s | by: ["Ana"]}
+                    %{name: "Desk loans"} = s -> %{s | by: ["Ana", "Bo"]}
+                    s -> s
+                  end)
+            }
+          end)
+    }
+
+    ov = Overview.layout(m)
+
+    assert Enum.map(ov.lanes, & &1.name) == [
+             "Ana (Member)",
+             "Bo (Member)",
+             "Member",
+             "Commands, views",
+             "Overview"
+           ]
+
+    [ana, bo, member | _] = ov.lanes
+
+    lend = Enum.find(ov.steps, &(&1.name == "Lend"))
+    assert lend.lane_ys == [ana.y]
+    desk = Enum.find(ov.steps, &(&1.name == "Desk loans"))
+    assert desk.lane_ys == [ana.y, bo.y]
+    early = Enum.find(ov.steps, &(&1.name == "Early loans"))
+    assert early.lane_ys == [member.y]
+
+    # the shared view's screen shows in both lanes, an arrow to each
+    assert 2 == Enum.count(ov.arrows, &(&1.kind == :shows and &1.to == desk.id))
+  end
+
   test "one link per chapter pair, counted; a link back is a read of a later chapter" do
     ov = Overview.layout(model())
 

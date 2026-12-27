@@ -69,6 +69,40 @@ nothing: the identity says which ones an account is.
 Once a model declares actors, the `:actors` rule (`mix test`) holds every
 slice's `access` is one of them and every actor is some slice's access.
 
+### People in the story
+
+Event Modeling draws a lane per user as well as per role: `Bo (Student)`,
+the person's name and their role (Adam Dymitruk's users). Since 0.7.105 an
+actor names its people and a step says who is at it with `by`:
+
+```elixir
+actor :student, "Student", people: ["Ana", "Bo", "Cy", "Dee"]
+
+state_change "Enroll student" do
+  ...
+  by "Ana"
+  access :student
+end
+
+repeats "Enroll student", as: "Bo enrolls", by: "Bo"
+repeats "Course catalogue", as: "Both see it", by: ["Bo", "Dee"]
+```
+
+The IDE draws a lane per person, each after its role, and a step in each
+of its people's lanes; a step with no `by` stays in its role's lane. On an
+automation, `by` names the person it serves; its processor is drawn in
+their lane, else in "System (Automation)". It's the story's notation only:
+access, the transports and who signs in don't change.
+
+The model refuses a `by` no actor's `people:` names, and one on a step
+nobody may use (no `access`) or another role's (a person of `:member` at a
+`:librarian` step); an open step (`:public`, `:signed_in`) or an
+automation takes anyone. The `:people` rule warns about a person no step
+is `by`. `mix datumo.gen.actor student "Student" --person Ana --person Bo`
+declares them (declared again without `--person`, they stay);
+`--by "Bo"` (repeatable) on `gen.state_change`, `gen.state_view`,
+`gen.automation` and `gen.repeat` writes the step's.
+
 **Where each actor starts.** Each actor starts somewhere: the views it
 reads and the state changes it may start without choosing anything
 first. It's derived, not declared: the views that need nothing to read
