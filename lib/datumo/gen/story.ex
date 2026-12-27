@@ -158,7 +158,8 @@ defmodule Datumo.Gen.Story do
     else
       story = step.read_model && step.read_model.story
 
-      if story && Map.has_key?(story, :one) do
+      if is_map(story) and Map.has_key?(story, :one) and
+           not placeholder_rows?(story, step.read_model) do
         {source, report ++ view_report(step.name, story, given)}
       else
         opts = view_opts(step.read_model, given)
@@ -228,7 +229,13 @@ defmodule Datumo.Gen.Story do
   defp todo_row({source, report}, ctx, %Slice{type: :automation} = step, row) do
     case step.story && step.story[:todo_row] do
       nil ->
-        text = "row: " <> keyword(row)
+        # Typed and ordered as the to-do view's rows.
+        view =
+          Enum.find_value(Model.steps(ctx.model), fn {_, s} ->
+            (s.type == :state_view and s.name == step.todo) && s.read_model
+          end)
+
+        text = "row: " <> keyword(row, view_types(view))
 
         case Edit.edit(source, &put_todo_row(&1, step.name, text), ctx.lwp) do
           {:ok, source} -> {source, report}
@@ -434,6 +441,9 @@ defmodule Datumo.Gen.Story do
            extra = Edit.quoted("x(#{text})") |> elem(2) |> hd()
            old = List.first(rest) || []
            old = if is_list(old), do: old, else: []
+           # The generators' placeholder rows are replaced, not kept.
+           keys = for {k, _} <- extra, do: lit(k)
+           old = Enum.reject(old, fn {k, _} -> lit(k) in keys end)
            {:read_model, meta, [module, old ++ extra]}
 
          s ->
@@ -501,21 +511,51 @@ defmodule Datumo.Gen.Story do
     args ++ rows
   end
 
+  # `[{field, type}]` in the view's order: a row's fields, then its args.
   defp view_types(%Element{} = e) do
     fields = if is_list(e.fields), do: e.fields, else: []
     args = if is_list(e.args), do: e.args, else: []
-    Map.new(fields ++ args, fn {k, t} -> {to_string(k), t} end)
+    Enum.map(fields ++ args, fn {k, t} -> {to_string(k), t} end)
   end
 
-  defp view_types(_), do: %{}
+  defp view_types(_), do: []
 
-  defp keyword(map, types \\ %{}) do
+  # The rows `mix datumo.gen.state_view --returns` writes: each value its
+  # field's generator example.
+  defp placeholder_rows?(story, read_model) do
+    types = view_types(read_model)
+    rows = if story.one, do: List.wrap(story.row), else: story.rows || []
+
+    rows != [] and
+      Enum.all?(rows, fn row ->
+        Enum.all?(row, fn {k, v} ->
+          case List.keyfind(types, to_string(k), 0) do
+            {_, type} -> placeholder?(String.to_atom(to_string(k)), type, v)
+            nil -> false
+          end
+        end)
+      end)
+  end
+
+  # A keyword list's source, in the view's field order where it has one,
+  # each value cast to its field's type.
+  defp keyword(map, types) do
+    position = fn {k, _} ->
+      Enum.find_index(types, fn {name, _} -> name == to_string(k) end) || length(types)
+    end
+
     "[" <>
-      Enum.map_join(map, ", ", fn {k, v} ->
+      Enum.map_join(Enum.sort_by(map, position), ", ", fn {k, v} ->
         v =
-          case types[to_string(k)] && Line.cast(types[to_string(k)], v) do
-            {:ok, cast} -> cast
-            _ -> v
+          case List.keyfind(types, to_string(k), 0) do
+            {_, type} ->
+              case Line.cast(type, v) do
+                {:ok, cast} -> cast
+                _ -> v
+              end
+
+            nil ->
+              v
           end
 
         "#{k}: #{literal(v)}"

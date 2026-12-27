@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.100 (2026-12-27)
+
+  * `mix datumo.gen.story`: a view's rows that are the generators'
+    placeholders (`mix datumo.gen.state_view --returns`) are replaced, not
+    reported; a row's keys follow the view's field order, and an
+    automation's to-do row is typed and ordered as its to-do view's rows.
+
 ## 0.7.99 (2026-12-26)
 
   * `mix datumo.gen.story "<step>"` (`Datumo.Gen.Story`): writes a step's

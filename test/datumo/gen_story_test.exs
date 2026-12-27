@@ -178,6 +178,30 @@ defmodule Datumo.GenStoryTest do
     assert Model.diff(ctx.model, ctx.model |> Model.to_map() |> Model.from_map()) == []
   end
 
+  test "a view's placeholder rows are replaced, in the view's field order", ctx do
+    [lent] = slice!(ctx.model, "Lend book").produces
+    {:ok, shape} = Gen.parse_shape("list", "loan_id:string due_on:date", nil)
+
+    generate(
+      ctx,
+      Gen.state_view("Due loans",
+        app: ctx.app,
+        namespace: ctx.namespace,
+        chapter: "Lending",
+        reads: [%{type: "BookLent", module: inspect(lent.module), fields: lent.fields}],
+        shape: shape
+      )
+    )
+
+    ctx = %{ctx | model: compile(ctx)}
+    assert [_ | _] = slice!(ctx.model, "Due loans").read_model.story.rows
+
+    {ctx, []} = put(ctx, "Due loans", %{rows: [%{"due_on" => "2026-03-05", "loan_id" => "l1"}]})
+
+    assert squash(File.read!(ctx.model_file)) =~
+             ~s|rows: [[loan_id: "l1", due_on: ~D[2026-03-05]]]|
+  end
+
   test "an unknown step is refused", ctx do
     assert {:error, [message]} = Datumo.Gen.Story.put(ctx, "Nope", %{})
     assert message =~ "no step"
