@@ -5,7 +5,7 @@ defmodule Datumo.IDE.Page do
   # the verification — and `priv/ide/ide.js` making it a canvas (pan, zoom,
   # select and trace, the palette, the lenses). Nothing in it edits the model.
 
-  alias Datumo.IDE.Layout
+  alias Datumo.IDE.{Layout, Overview}
   alias Datumo.Model.Diagram
   alias Datumo.Verify
 
@@ -13,6 +13,8 @@ defmodule Datumo.IDE.Page do
     chapters = Layout.chapters(model, report, lands: Keyword.get(opts, :lands, false))
     producers = Diagram.producers(model)
     numbered = model.chapters |> Enum.with_index(1) |> Enum.map(fn {c, n} -> {n, c, c.slices} end)
+    overview = Overview.layout(model)
+    statuses = Map.new(chapters, &{&1.n, chapter_status(&1, report)})
     version = Application.spec(:datumo, :vsn) |> to_string()
 
     IO.iodata_to_binary([
@@ -25,7 +27,9 @@ defmodule Datumo.IDE.Page do
       topbar(model),
       sidebar(chapters, report),
       "<main id=\"canvas\" class=\"canvas\">\n",
+      overview_svg(overview, statuses, report),
       Enum.map(chapters, &chapter_svg(&1, report)),
+      "<div id=\"lane-labels\" class=\"lane-labels\" aria-hidden=\"true\"></div>",
       zoom_controls(),
       "</main>\n",
       rail(),
@@ -34,6 +38,7 @@ defmodule Datumo.IDE.Page do
       statusbar(model, report, version, opts),
       palette(),
       templates(numbered, producers, report),
+      link_templates(overview),
       "<script id=\"index\" type=\"application/json\">",
       index_json(chapters),
       "</script>\n<script src=\"/assets/ide.js?v=#{version}\"></script>\n</body>\n</html>\n"
@@ -47,6 +52,7 @@ defmodule Datumo.IDE.Page do
       "<header class=\"topbar\"><span class=\"brand\">",
       esc(model.name || "Datumo"),
       "</span><span class=\"tag\">view · verify · inspect</span><span class=\"spacer\"></span>",
+      "<nav id=\"crumb\" class=\"crumb\"></nav>",
       "<button id=\"palette-open\" class=\"btn\" title=\"Search the model\">⌘K</button>",
       "<button id=\"fit\" class=\"btn\" title=\"Fit the chapter (F)\">Fit</button>",
       "</header>\n"
@@ -56,12 +62,15 @@ defmodule Datumo.IDE.Page do
   defp sidebar(chapters, report) do
     [
       "<aside class=\"sidebar\"><div class=\"side-title\">Chapters</div><ul class=\"tree\">\n",
+      "<li class=\"ch ov-row\" data-chapter=\"o\"><a class=\"ch-row\" href=\"#o\">",
+      "<span class=\"ov-icon\">▦</span><span class=\"ch-name\">Overview</span></a></li>\n",
       for ch <- chapters do
         status = chapter_status(ch, report)
 
         [
           "<li class=\"ch\" data-chapter=\"#{ch.n}\"><a class=\"ch-row\" href=\"#c=#{ch.n}\">",
           "<span class=\"dot st-#{status}\"></span><span class=\"ch-name\">",
+          "<span class=\"no\">#{ch.n}</span>",
           esc(ch.name),
           "</span><span class=\"count\">#{length(ch.slices)}</span></a><ul class=\"slices\">",
           for s <- ch.slices do
@@ -69,6 +78,7 @@ defmodule Datumo.IDE.Page do
               "<li><a class=\"sl-row#{life(s)}\" href=\"#c=#{ch.n}&s=#{s.id}\" data-slice=\"#{s.id}\">",
               "<span class=\"kind k-#{s.type}\"></span>",
               "<span class=\"dot st-#{slice_status(report, s.name)}\"></span>",
+              "<span class=\"no\">#{number(s.id)}</span>",
               esc(s.name),
               life_tag(s),
               "</a></li>"
@@ -201,6 +211,223 @@ defmodule Datumo.IDE.Page do
     end
   end
 
+  # A step's number from its id ("s3-2" → "3.2"), never stored.
+  defp number("s" <> rest), do: String.replace(rest, "-", ".")
+
+  ## The overview (EM2, since 0.7.104)
+
+  defp overview_svg(ov, statuses, report) do
+    top = Overview.links_h()
+    card_h = Overview.card_h()
+    chip_w = Overview.chip_w()
+    chip_h = Overview.chip_h()
+    events = List.last(ov.lanes)
+    step_status = fn name -> slice_status(report, name) end
+
+    [
+      "<svg class=\"chapter ov\" data-chapter=\"o\" data-w=\"#{ov.width}\" data-h=\"#{ov.height}\" hidden>",
+      "<defs><marker id=\"arrowo\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" ",
+      "markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\"/></marker></defs>",
+      "<g class=\"viewport\">",
+      for l <- ov.lanes do
+        [
+          "<rect class=\"lane\" data-name=\"#{esc(l.name)}\" x=\"0\" y=\"#{l.y}\" width=\"#{ov.width}\" height=\"#{l.h}\"/>",
+          "<text class=\"lane-name\" transform=\"translate(16 #{l.y + div(l.h, 2)}) rotate(-90)\" text-anchor=\"middle\">",
+          esc(truncate(l.name, 14)),
+          "</text>"
+        ]
+      end,
+      # level 1, zoomed out: a card per chapter over its steps, with every
+      # event its steps tell, repeats' too, one after the other
+      for c <- ov.chapters do
+        steps = Enum.filter(ov.steps, &(&1.n == c.n))
+
+        [
+          "<g class=\"ov-big\" data-target=\"#{c.n}\"><rect x=\"#{c.x + 4}\" y=\"#{top}\" width=\"#{c.w - 8}\" ",
+          "height=\"#{events.y + events.h - top}\" rx=\"10\"/>",
+          "<circle class=\"dot st-#{statuses[c.n]}\" cx=\"#{c.x + 30}\" cy=\"#{top + 40}\" r=\"12\"/>",
+          "<text class=\"ov-big-name\" x=\"#{c.x + 54}\" y=\"#{top + 54}\">",
+          esc("#{c.n} · #{c.name}"),
+          "</text>",
+          if Enum.all?(steps, &(&1.events == [])) do
+            "<text class=\"ov-big-none\" x=\"#{c.x + 30}\" y=\"#{top + 130}\">no events</text>"
+          else
+            for st <- steps, {e, ex} <- Enum.zip(st.events, st.event_xs) do
+              [
+                "<g class=\"ov-big-event#{if st.repeat, do: " repeat", else: ""}\">",
+                "<rect x=\"#{ex - 12}\" y=\"#{top + 92}\" width=\"#{Overview.event_w(e)}\" height=\"64\" rx=\"8\"/>",
+                "<text x=\"#{ex}\" y=\"#{top + 137}\">",
+                esc(e),
+                "</text><title>#{esc(st.no)} #{esc(st.name)}: #{esc(e)}</title></g>"
+              ]
+            end
+          end,
+          "</g>"
+        ]
+      end,
+      # level 2, zoomed in: each step's names
+      "<g class=\"ov-names\">",
+      # the arrows first, under the chips
+      for a <- ov.arrows do
+        d =
+          cond do
+            a.kind == :works ->
+              r = 10
+
+              "M#{a.x1},#{a.y1} L#{a.x1},#{a.y2 + r} Q#{a.x1},#{a.y2} #{a.x1 + r},#{a.y2} L#{a.x2 - 2},#{a.y2}"
+
+            a.kind == :feeds ->
+              r = 10
+
+              "M#{a.x1},#{a.y1} L#{a.x1},#{a.foot - r} Q#{a.x1},#{a.foot} #{a.x1 + r},#{a.foot} " <>
+                "L#{a.x2 - r},#{a.foot} Q#{a.x2},#{a.foot} #{a.x2},#{a.foot - r} L#{a.x2},#{a.y2 + 2}"
+
+            true ->
+              "M#{a.x1},#{a.y1} L#{a.x2},#{if a.y2 > a.y1, do: a.y2 - 2, else: a.y2 + 2}"
+          end
+
+        title =
+          case a.kind do
+            :feeds -> "<title>#{esc(a.event)}</title>"
+            :works -> "<title>to-do list</title>"
+            _ -> ""
+          end
+
+        "<path class=\"ov-arrow k-#{a.kind}\" data-from=\"#{a.from}\" data-to=\"#{a.to}\" d=\"#{d}\" marker-end=\"url(#arrowo)\">#{title}</path>"
+      end,
+      for c <- ov.chapters do
+        [
+          "<g class=\"ov-card\" data-target=\"#{c.n}\"><rect x=\"#{c.x + 4}\" y=\"#{top}\" width=\"#{c.w - 8}\" height=\"#{card_h}\" rx=\"6\"/>",
+          "<circle class=\"dot st-#{statuses[c.n]}\" cx=\"#{c.x + 18}\" cy=\"#{top + 20}\" r=\"4\"/>",
+          "<text class=\"ov-card-name\" x=\"#{c.x + 30}\" y=\"#{top + 25}\">",
+          esc(truncate("#{c.n} · #{c.name}", max(8, div(c.w, 9)))),
+          "<title>",
+          esc(c.name),
+          "</title></text>",
+          "<text class=\"ov-card-count\" x=\"#{c.x + 18}\" y=\"#{top + 45}\">",
+          esc(Enum.join(count_lines(c.counts), " · ")),
+          "</text></g>"
+        ]
+      end,
+      for st <- ov.steps do
+        x = st.x + 8
+        data = "data-slice=\"#{st.id}\" data-target=\"#{st.n}\""
+        repeat = if st.repeat, do: " repeat", else: ""
+        {flow_kind, flow_name} = st.flow
+
+        [
+          # the actor's lane: the screen (or the automation)
+          case st.top do
+            nil ->
+              []
+
+            {kind, text} ->
+              [
+                "<g class=\"ov-step ov-top k-#{kind}#{repeat}\" #{data}>",
+                "<rect x=\"#{x}\" y=\"#{st.lane_y + 8}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
+                "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{st.lane_y + 32}\">",
+                esc(truncate(top_text(kind, text), 22)),
+                "</text><title>#{esc(top_title(kind, text))}</title></g>"
+              ]
+          end,
+          # the central lane: the command or the view
+          "<g class=\"ov-step k-#{flow_kind}#{repeat} st-#{step_status.(st.name)}\" #{data}>",
+          "<rect x=\"#{x}\" y=\"#{st.flow_y + 8}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
+          "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{st.flow_y + 24}\"><tspan class=\"no\">#{st.no}</tspan> ",
+          esc(truncate(if(st.repeat, do: "↺ " <> flow_name, else: flow_name), 20)),
+          "</text>",
+          if(st.sub,
+            do: [
+              "<text class=\"ov-step-sub\" x=\"#{x + 8}\" y=\"#{st.flow_y + 40}\">",
+              esc(truncate(st.sub, 24)),
+              "</text>"
+            ],
+            else: []
+          ),
+          "<title>#{esc(st.no)} #{esc(st.name)}</title></g>",
+          # the app's lane: each event the step tells, a chip of its own
+          for {e, k} <- Enum.with_index(st.events) do
+            y = events.y + 8 + k * (chip_h + Overview.event_gap())
+
+            [
+              "<g class=\"ov-step k-event#{repeat}\" #{data}>",
+              "<rect x=\"#{x}\" y=\"#{y}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
+              "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{y + 25}\">",
+              esc(truncate(e, 22)),
+              "</text><title>#{esc(e)}</title></g>"
+            ]
+          end
+        ]
+      end,
+      "</g>",
+      # one link per chapter pair, above the cards
+      for l <- ov.links do
+        from = Enum.find(ov.chapters, &(&1.n == l.from))
+        to = Enum.find(ov.chapters, &(&1.n == l.to))
+        x1 = from.x + div(from.w, 2) - 8
+        x2 = to.x + div(to.w, 2) + 8
+        h = min(top - 14, 24 + div(abs(x2 - x1), 40))
+        mid = div(x1 + x2, 2)
+
+        [
+          "<g class=\"ov-link#{if l.back, do: " back", else: ""}\" data-link=\"#{l.from}-#{l.to}\">",
+          "<path class=\"ov-hit\" d=\"M#{x1},#{top} Q#{mid},#{top - 2 * h} #{x2},#{top}\"/>",
+          "<path d=\"M#{x1},#{top} Q#{mid},#{top - 2 * h} #{x2},#{top}\" marker-end=\"url(#arrowo)\"/>",
+          "<rect x=\"#{mid - 14}\" y=\"#{top - h - 9}\" width=\"28\" height=\"18\" rx=\"9\"/>",
+          "<text x=\"#{mid}\" y=\"#{top - h + 4}\" text-anchor=\"middle\">#{l.count}</text>",
+          "<title>#{l.count} read(s) in #{esc(l.to_name)} of what #{esc(l.from_name)} tells</title></g>"
+        ]
+      end,
+      "</g></svg>\n"
+    ]
+  end
+
+  defp top_text(:screen, screen), do: "▭ " <> screen
+  defp top_text(:automation, name), do: "⚙ " <> name
+  defp top_text(:no_screen, title), do: title
+
+  defp top_title(:screen, screen), do: "screen: " <> screen
+  defp top_title(:automation, name), do: "automation: " <> name
+  defp top_title(:no_screen, title), do: title <> " (names no screen)"
+
+  defp count_lines(counts) do
+    for {key, word} <- [
+          state_change: "state change",
+          state_view: "view",
+          automation: "automation",
+          repeat: "repeat"
+        ],
+        (n = counts[key]) > 0,
+        do: "#{n} #{word}#{if n == 1, do: "", else: "s"}"
+  end
+
+  # A link's reads, for the panel.
+  defp link_templates(ov) do
+    for l <- ov.links do
+      [
+        "<template id=\"link-#{l.from}-#{l.to}\"><section class=\"card\">",
+        "<h1>#{esc(l.to_name)} ← #{esc(l.from_name)}</h1>",
+        "<p class=\"muted\">#{l.count} read(s) in chapter #{l.to} of what chapter #{l.from} tells",
+        if(l.back,
+          do:
+            ": a later chapter, so each is a read of what hasn't happened yet (pending left-only).",
+          else: "."
+        ),
+        "</p><ul class=\"link-reads\">",
+        for r <- l.reads do
+          [_, n, i] = Regex.run(~r/^s(\d+)-(\d+)$/, r.id)
+
+          [
+            "<li><a href=\"#c#{n}-s#{i}\">#{esc(r.no)} #{esc(r.step)}</a> reads <code>",
+            esc(r.event),
+            "</code>, told by #{esc(r.told_by)}</li>"
+          ]
+        end,
+        "</ul></section></template>\n"
+      ]
+    end
+  end
+
   ## A chapter's canvas
 
   defp chapter_svg(ch, report) do
@@ -217,7 +444,7 @@ defmodule Datumo.IDE.Page do
       end,
       for l <- ch.lanes do
         [
-          "<rect class=\"lane\" x=\"0\" y=\"#{l.y}\" width=\"#{ch.width}\" height=\"#{l.h}\"/>",
+          "<rect class=\"lane\" data-name=\"#{esc(l.name)}\" x=\"0\" y=\"#{l.y}\" width=\"#{ch.width}\" height=\"#{l.h}\"/>",
           "<text class=\"lane-name\" transform=\"translate(16 #{l.y + div(l.h, 2)}) rotate(-90)\" text-anchor=\"middle\">",
           esc(l.name),
           "</text>"
@@ -573,7 +800,7 @@ defmodule Datumo.IDE.Page do
   defp index_json(chapters) do
     entries =
       for ch <- chapters do
-        [%{"label" => ch.name, "kind" => "chapter", "c" => ch.n}] ++
+        [%{"label" => ch.name, "kind" => "chapter", "c" => ch.n, "no" => "#{ch.n}"}] ++
           for(
             s <- ch.slices,
             do: %{
@@ -581,6 +808,7 @@ defmodule Datumo.IDE.Page do
               "kind" => "slice",
               "c" => ch.n,
               "s" => s.id,
+              "no" => number(s.id),
               "sub" => kind(s.type)
             }
           ) ++

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.7.104 (2026-12-27)
+
+  * The IDE's overview (EM2, item 14): the whole model on one page, where
+    the IDE now opens (`#o`, key `o`, an "Overview" row in the tree, a
+    breadcrumb in a chapter). `Datumo.IDE.Overview`.
+    * Zoomed out, a card per chapter in the model's order with its verify
+      dot and every event its steps tell, repeats' too, one after the
+      other, each as a chip; a step is as wide as its events need.
+    * Zoomed in, Event Modeling's lanes: the screen a person sees (`▭`) in
+      a lane per actor, an automation's processor (`⚙`) in the system's;
+      commands and views in the central lane, a repeat as `↺` and its
+      original with its own title under it; each event a chip in the
+      app's lane. A step nobody sees has nothing in the actors' lanes.
+    * Arrows inside each chapter: screen → command → events, event → the
+      views and deciders that read it (from the nearest step before that
+      tells it, along the foot of the events lane, a track each), view →
+      its screen, to-do view → its processor.
+    * One link per chapter pair with the count of reads in one chapter of
+      what the other tells; click it for the reads, each linked to its
+      step. A link pointing back (a read of a later chapter: only while
+      `pending: [left_only: …]` allows it) is red; a pack's chapters are
+      outside that order. Click a card or a step to open its chapter there.
+  * Chapter pages: a lane per actor (the model's actors in order, then
+    others, then the system's) in place of the one `who` lane; a step
+    nobody sees no longer shows an "internal · no access" chip.
+  * The events lane is named after the app that tells them (the model's
+    name), in the overview, the chapter pages and `mix datumo.model
+    --format html`: `Datumo.Model.Diagram.events_lane/1`.
+  * Lane names, horizontal and whole, pinned to the canvas's left edge
+    while you pan and zoom; a page opens and fits clear of them.
+  * Step numbers, derived, never stored: `3.2` is chapter 3's second step,
+    in the tree, the overview and `⌘K` (search by number too).
+  * The order check EM2 asked for was already there: left-only, an error
+    since 0.7.97, over every app chapter in the model's order.
+
 ## 0.7.103 (2026-12-27)
 
   * Order (item 13, O4–O9). `mix datumo.validate` prints `order: …` for

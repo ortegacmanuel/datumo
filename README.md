@@ -323,9 +323,20 @@ datumo.validate`, which does only that).
 `mix datumo.ide` is the IDE that ships with Datumo (`Datumo.IDE`): a tool to
 view, verify and inspect the model, never to edit it. Each chapter is a
 canvas you pan and zoom, laid out from the model: a column per slice over
-three lanes, commands and events as cards with their fields (types from the
+Event Modeling's lanes (one per actor, the information flow, then the app's
+events), lane names pinned to the left edge, commands and events as cards with their fields (types from the
 command's schema, `#` for an event's tags, `◆` for fields the server fills),
-and portals to the chapters an event comes from. Select a node or a slice and
+and portals to the chapters an event comes from. It opens on the
+**overview** (since 0.7.104, `#o`, key `o`): the whole model on one page,
+chapters in the model's order. Zoomed out, a card per chapter with every
+event its steps tell, one after the other; zoomed in, each step (numbered
+`3.2`, the chapter then the step) as Event Modeling draws it: screens in a
+lane per actor, processors in the system's, commands and views in the
+middle, events below, with the arrows between them. One link per chapter
+pair counts the reads in one chapter of what the other tells; click it for
+the list. A link pointing back (a read of a later chapter, only while
+`pending: [left_only: …]` allows it) is red. Click a card or a step to open
+its chapter. Select a node or a slice and
 everything but it and its neighbours dims, and its card opens: modules, where
 its events come from, its scenarios. The **Verify** lens colours each slice by
 its scenarios and lists what fails and why; `⌘K` finds any chapter, slice,

@@ -1,7 +1,7 @@
 defmodule Datumo.IDE.Layout do
   @moduledoc false
   # The model laid out as an event model, computed, never stored: one page per
-  # chapter, one column per slice in the model's order, three lanes (who, the
+  # chapter, one column per slice in the model's order, the lanes (one per actor, the
   # information flow, the events). Plain data — the page renders it.
   #
   # Node: %{id, kind, name, module, fields, x, y, w, h, slice, column}
@@ -69,6 +69,11 @@ defmodule Datumo.IDE.Layout do
       |> Map.merge(chapters)
       |> Map.merge(previous_frames(model, originals))
       |> Map.put(:lands, Keyword.get(opts, :lands, false) && result_frames(model))
+      |> Map.put(:events_lane, events_lane(model))
+      |> Map.put(
+        :actors,
+        Enum.map(model.actors || [], &{&1.name, &1.label || to_string(&1.name)})
+      )
 
     ctx = Wireframe.context(model)
 
@@ -76,6 +81,9 @@ defmodule Datumo.IDE.Layout do
     |> Enum.with_index(1)
     |> Enum.map(fn {chapter, n} -> chapter(n, chapter, producers, ctx, report) end)
   end
+
+  @doc "The events lane's name: `Datumo.Model.Diagram.events_lane/1`."
+  defdelegate events_lane(model), to: Datumo.Model.Diagram
 
   # state change → the names of its told result frames (Datumo.Loop).
   defp result_frames(model) do
@@ -138,12 +146,23 @@ defmodule Datumo.IDE.Layout do
         Enum.any?(Wireframe.arrows(c.slice, ctx), &(elem(&1, 2) == chapter.name))
       end)
 
-    who_h = lane_height(columns, :who)
-    flow_h = lane_height(columns, :flow)
-    events_h = lane_height(columns, :events)
+    # one lane per actor, as Event Modeling lays it out (since 0.7.104):
+    # the actors the model declares, in its order, then others, then the
+    # system's (automations)
+    keys = actor_lanes(columns, producers[:actors] || [])
 
     y_who = if nav?, do: @top + @nav_lift, else: @top
-    y_flow = y_who + who_h + 2 * @lane_pad
+
+    {actor_lanes, y_flow} =
+      Enum.map_reduce(keys, y_who, fn {key, name}, y ->
+        h = lane_height(Enum.filter(columns, &(column_actor(&1) == key)), :who)
+        {%{key: key, name: name, y: y, h: h + 2 * @lane_pad}, y + h + 2 * @lane_pad}
+      end)
+
+    lane_y = Map.new(actor_lanes, &{&1.key, &1.y})
+
+    flow_h = lane_height(columns, :flow)
+    events_h = lane_height(columns, :events)
     y_events = y_flow + flow_h + 2 * @lane_pad
     height = y_events + events_h + 2 * @lane_pad + 40
     width = @left + max(length(columns), 1) * @col + 60
@@ -154,7 +173,7 @@ defmodule Datumo.IDE.Layout do
 
         c
         |> Map.put(:x, x)
-        |> Map.update!(:who, &stack(&1, x, y_who + @lane_pad))
+        |> Map.update!(:who, &stack(&1, x, Map.get(lane_y, column_actor(c), y_who) + @lane_pad))
         |> Map.update!(:flow, &stack(&1, x, y_flow + @lane_pad))
         |> Map.update!(:events, &stack(&1, x, y_events + @lane_pad))
       end)
@@ -166,11 +185,12 @@ defmodule Datumo.IDE.Layout do
       name: chapter.name,
       width: width,
       height: height,
-      lanes: [
-        %{name: "who", y: y_who, h: who_h + 2 * @lane_pad},
-        %{name: "information flow", y: y_flow, h: flow_h + 2 * @lane_pad},
-        %{name: "events", y: y_events, h: events_h + 2 * @lane_pad}
-      ],
+      lanes:
+        Enum.map(actor_lanes, &Map.delete(&1, :key)) ++
+          [
+            %{name: "information flow", y: y_flow, h: flow_h + 2 * @lane_pad},
+            %{name: producers.events_lane, y: y_events, h: events_h + 2 * @lane_pad}
+          ],
       slices:
         for c <- placed do
           %{
@@ -191,6 +211,31 @@ defmodule Datumo.IDE.Layout do
   end
 
   def slice_id(n, i), do: "s#{n}-#{i + 1}"
+
+  # Whose lane a column's top nodes go in: its slice's access (a repeat's
+  # original's); an automation's processor in the system's; nil when nobody
+  # sees the step (it has nothing up there).
+  defp column_actor(%{who: []}), do: nil
+  defp column_actor(%{original: %Slice{type: :automation}}), do: :system
+  defp column_actor(%{original: %Slice{access: access}}) when access != nil, do: access
+  defp column_actor(_), do: nil
+
+  defp actor_lanes(columns, declared) do
+    used = columns |> Enum.map(&column_actor/1) |> Enum.reject(&is_nil/1) |> MapSet.new()
+
+    others =
+      for a <- used,
+          a != :system,
+          not Enum.any?(declared, fn {name, _} -> name == a end),
+          do: {a, to_string(a)}
+
+    keys =
+      Enum.filter(declared, fn {name, _} -> name in used end) ++
+        Enum.sort(others) ++ if(:system in used, do: [{:system, "system"}], else: [])
+
+    # a chapter nobody sees still has its top lane
+    if keys == [], do: [{nil, "who"}], else: keys
+  end
 
   # A retired slice (a tombstone) keeps only its events: no actor, no
   # command or view, no portals.
@@ -267,14 +312,16 @@ defmodule Datumo.IDE.Layout do
             })
           ]
 
-        true ->
-          name = if original.access, do: to_string(original.access), else: "internal"
+        # nobody sees it: nothing in an actor's lane, as in Event Modeling
+        original.access == nil ->
+          []
 
+        true ->
           [
             Map.merge(base, %{
               id: id.("a", ""),
               kind: :access,
-              name: name,
+              name: to_string(original.access),
               module: nil,
               fields: []
             })

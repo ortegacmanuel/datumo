@@ -475,8 +475,17 @@ defmodule Datumo.Model.Diagram do
           into: %{},
           do: {s.name, "c#{n}-s#{i}"}
 
-    %{ctx: Wireframe.context(model), cards: cards}
+    %{ctx: Wireframe.context(model), cards: cards, events_lane: events_lane(model)}
   end
+
+  @doc """
+  The events lane's name (since 0.7.104): the app that tells them, the
+  model's name, as Event Modeling names a lane after the system it stands
+  for. One app per model today; with several apps in one project, each
+  app's events get a lane of their own, named after it.
+  """
+  def events_lane(%Model{name: name}) when is_binary(name) and name != "", do: name
+  def events_lane(_model), do: "events"
 
   defp chapter_page({n, chapter, slices}, producers, v, env) do
     # the timeline: the chapter's slices, and the repeats that name a screen
@@ -529,7 +538,7 @@ defmodule Datumo.Model.Diagram do
       "class=\"head\"/></marker></defs>\n",
       lane(0, y_who, width, who_h + 2 * @gap, "who"),
       lane(1, y_flow, width, flow_h + 2 * @gap, "flow"),
-      lane(2, y_events, width, events_h + 2 * @gap, "events"),
+      lane(2, y_events, width, events_h + 2 * @gap, env.events_lane),
       Enum.map(placed, &slice_head(&1, v, env)),
       Enum.map(edges, &edge(&1, n)),
       Enum.map(placed, &boxes/1),

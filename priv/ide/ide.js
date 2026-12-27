@@ -34,15 +34,58 @@
     if (!svg || !v) return;
     $(".viewport", svg).setAttribute("transform", "translate(" + v.x + " " + v.y + ") scale(" + v.k + ")");
     svg.classList.toggle("far", v.k < FAR);
+    laneLabels(svg, v);
     saveViews();
+  }
+
+  // The lanes' names, horizontal and whole, pinned to the canvas's left
+  // edge while you pan (since 0.7.104): they follow each lane's height.
+  // Hidden on the overview's cards, where the lanes don't show.
+  var labels = $("#lane-labels");
+  // Where the content starts when a page opens or fits: right of the
+  // labels, so they cover nothing until you pan under them.
+  function labelsWidth(svg) {
+    if (!labels) return 0;
+    buildLabels(svg);
+    var was = labels.hidden, w = 0;
+    labels.hidden = false;
+    $$(".lane-label", labels).forEach(function (d) { d.hidden = false; w = Math.max(w, d.offsetWidth); });
+    labels.hidden = was;
+    return w;
+  }
+  function buildLabels(svg) {
+    if (labels.dataset.for !== state.c) {
+      labels.innerHTML = "";
+      $$("rect.lane", svg).forEach(function (r) {
+        var d = el("div", "lane-label", r.dataset.name || "");
+        d.dataset.y = r.getAttribute("y");
+        d.dataset.h = r.getAttribute("height");
+        labels.appendChild(d);
+      });
+      labels.dataset.for = state.c;
+    }
+  }
+  function laneLabels(svg, v) {
+    if (!labels) return;
+    buildLabels(svg);
+    var hide = svg.classList.contains("ov") && svg.classList.contains("far");
+    labels.hidden = hide;
+    if (hide) return;
+    $$(".lane-label", labels).forEach(function (d) {
+      var top = v.y + (+d.dataset.y) * v.k, h = (+d.dataset.h) * v.k;
+      d.style.top = top + "px";
+      d.style.height = h + "px";
+      d.hidden = h < 14;
+    });
   }
 
   function fit() {
     var svg = svgOf(state.c);
     if (!svg) return;
     var w = +svg.dataset.w, h = +svg.dataset.h, cw = canvas.clientWidth, ch = canvas.clientHeight;
-    var k = Math.max(MIN, Math.min(1, (cw - 40) / w, (ch - 40) / h));
-    state.views[state.c] = { k: k, x: Math.max(20, (cw - w * k) / 2), y: Math.max(20, (ch - h * k) / 2) };
+    var inset = labelsWidth(svg);
+    var k = Math.max(MIN, Math.min(1, (cw - 40 - inset) / w, (ch - 40) / h));
+    state.views[state.c] = { k: k, x: Math.max(20 + inset, (cw - w * k) / 2), y: Math.max(20, (ch - h * k) / 2) };
     apply();
   }
 
@@ -53,7 +96,8 @@
     if (!svg) return;
     var w = +svg.dataset.w, h = +svg.dataset.h, cw = canvas.clientWidth, ch = canvas.clientHeight;
     var k = Math.max(0.7, Math.min(1, (ch - 30) / h));
-    var x = w * k < cw ? (cw - w * k) / 2 : 10;
+    var inset = labelsWidth(svg);
+    var x = w * k < cw - inset ? Math.max(inset, (cw - w * k) / 2) : inset;
     state.views[state.c] = { k: k, x: x, y: 10 };
     apply();
   }
@@ -80,14 +124,33 @@
   }
 
   // ---- chapters
+  // "o" is the overview (since 0.7.104): the whole model, names only;
+  // zoomed out, a card per chapter.
   function showChapter(c) {
     c = String(c);
-    if (!svgOf(c)) c = $("svg.chapter").dataset.chapter;
+    if (!svgOf(c)) c = svgOf("o") ? "o" : $("svg.chapter").dataset.chapter;
     if (state.c !== c) clearSelection();
     state.c = c;
     $$("svg.chapter").forEach(function (s) { s.toggleAttribute("hidden", s.dataset.chapter !== c); });
     $$(".ch").forEach(function (li) { li.classList.toggle("on", li.dataset.chapter === c); });
-    if (!state.views[c]) readable(); else apply();
+    crumb(c);
+    if (c === "o" && state.lens === "model") closePanel();
+    if (!state.views[c]) (c === "o" ? fit() : readable()); else apply();
+  }
+
+  // Where you are: the overview, or the overview and a chapter.
+  function crumb(c) {
+    var nav = $("#crumb");
+    if (!nav) return;
+    nav.innerHTML = "";
+    var home = el("a", "crumb-home" + (c === "o" ? " on" : ""), "Overview");
+    home.href = "#o";
+    home.addEventListener("click", function (ev) { ev.preventDefault(); showChapter("o"); setHash(); });
+    nav.appendChild(home);
+    if (c === "o") return;
+    var li = $('.ch[data-chapter="' + c + '"] .ch-name');
+    nav.appendChild(el("span", "crumb-sep", "›"));
+    nav.appendChild(el("span", "crumb-here", li ? li.textContent.replace(/^(\d+)/, "$1 · ") : ""));
   }
 
   // ---- selection and trace
@@ -397,6 +460,10 @@
 
   // ---- the URL: #c=3&s=s3-2&n=n3-2-c&lens=verify
   function setHash() {
+    if (state.c === "o") {
+      history.replaceState(null, "", "#o" + (state.lens !== "model" ? "&lens=" + state.lens : ""));
+      return;
+    }
     var parts = ["c=" + state.c];
     if (state.sel && state.sel.n) parts.push("n=" + state.sel.n);
     else if (state.sel && state.sel.s) parts.push("s=" + state.sel.s);
@@ -406,6 +473,7 @@
   function readHash() {
     var h = {};
     location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
+      if (kv === "o") { h.c = "o"; return; }
       var i = kv.indexOf("=");
       if (i > 0) h[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
     });
@@ -413,7 +481,7 @@
   }
   function route() {
     var h = readHash();
-    showChapter(h.c || (state.c || $("svg.chapter").dataset.chapter));
+    showChapter(h.c || state.c || "o");
     if (h.lens) setLens(h.lens);
     if (h.n) selectNode(h.n, false);
     else if (h.s) selectSlice(h.s, false);
@@ -442,6 +510,8 @@
     drag = null;
     canvas.classList.remove("panning");
     if (moved) return;
+    var ov = ev.target.closest && ev.target.closest(".ov-step, .ov-card, .ov-big, .ov-link");
+    if (ov) { overviewClick(ov); return; }
     var node = ev.target.closest && ev.target.closest(".node");
     var head = ev.target.closest && ev.target.closest(".slice-head");
     if (node && node.dataset.target) { goToEvent(node); return; }
@@ -469,6 +539,14 @@
     });
   });
   $("#fit").addEventListener("click", fit);
+
+  // The overview: a step or a card opens its chapter; a link lists its reads.
+  function overviewClick(el) {
+    if (el.classList.contains("ov-link")) { clearSelection(); openTemplate("link-" + el.dataset.link); return; }
+    showChapter(el.dataset.target);
+    if (el.dataset.slice) selectSlice(el.dataset.slice, true);
+    else { clearSelection(); setHash(); }
+  }
 
   // A portal: the event in the chapter that produces it. A repeat: the
   // slice it shows again.
@@ -500,7 +578,7 @@
   // ---- the palette: search and go, nothing else
   var pal = $("#palette"), input = $("#palette-input"), list = $("#palette-list"), hits = [], on = 0;
   function norm(s) { return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
-  index.forEach(function (e) { e.name = norm(e.label); e.key = norm(e.label + " " + (e.sub || "")); });
+  index.forEach(function (e) { e.name = norm((e.no ? e.no + " " : "") + e.label); e.key = norm((e.no ? e.no + " " : "") + e.label + " " + (e.sub || "")); });
   function openPalette() { pal.hidden = false; input.value = ""; search(); input.focus(); }
   function closePalette() { pal.hidden = true; }
   function search() {
@@ -518,7 +596,7 @@
       var li = document.createElement("li");
       li.innerHTML = '<span class="pk"></span><span class="pl"></span><span class="ps"></span>';
       li.children[0].textContent = e.kind;
-      li.children[1].textContent = e.label;
+      li.children[1].textContent = (e.no ? e.no + " " : "") + e.label;
       li.children[2].textContent = e.sub || "";
       li.addEventListener("mousedown", function (ev) { ev.preventDefault(); go(e); });
       list.appendChild(li);
@@ -549,6 +627,7 @@
     if (!pal.hidden || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
     if (ev.key === "Escape") { clearSelection(); closePanel(); setHash(); }
     else if (ev.key === "f" || ev.key === "F") fit();
+    else if (ev.key === "o" || ev.key === "O") { showChapter("o"); setHash(); }
     else if (ev.key === "+" || ev.key === "=") zoomAt(1.25, canvas.clientWidth / 2, canvas.clientHeight / 2);
     else if (ev.key === "-") zoomAt(0.8, canvas.clientWidth / 2, canvas.clientHeight / 2);
     else if (ev.key === "/") { ev.preventDefault(); openPalette(); }

@@ -30,7 +30,7 @@ defmodule Datumo.IDE.LayoutTest do
 
   alias Datumo.IDE.Layout
 
-  test "a page per chapter: a column per slice, three lanes, nodes in theirs" do
+  test "a page per chapter: a column per slice, a lane per actor, nodes in theirs" do
     [chapter] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
 
     assert chapter.n == 1
@@ -42,20 +42,65 @@ defmodule Datumo.IDE.LayoutTest do
              "Do job by hand"
            ]
 
-    assert Enum.map(chapter.lanes, & &1.name) == ["who", "information flow", "events"]
+    # the events lane is named after the app that tells them (since 0.7.104)
+    # one lane per actor (since 0.7.104): only automations' here, the system's
+    assert Enum.map(chapter.lanes, & &1.name) == ["system", "information flow", "Jobs"]
     [who, flow, events] = chapter.lanes
 
     by_kind = Enum.group_by(chapter.nodes, & &1.kind)
     assert length(by_kind.command) == 3
     assert length(by_kind.processor) == 2
     assert [%{name: "Jobs to do"}] = by_kind.view
-    for n <- by_kind.processor ++ by_kind.access, do: assert(n.y >= who.y and n.y < flow.y)
+
+    for n <- by_kind.processor ++ Map.get(by_kind, :access, []),
+        do: assert(n.y >= who.y and n.y < flow.y)
+
     for n <- by_kind.command ++ by_kind.view, do: assert(n.y >= flow.y and n.y < events.y)
     for n <- by_kind.event, do: assert(n.y >= events.y)
 
     # the columns are in the model's order, left to right
     xs = chapter.slices |> Enum.map(& &1.x)
     assert xs == Enum.sort(xs)
+  end
+
+  test "a lane per actor, in the model's order, then the system's; nobody's steps have none" do
+    model = Datumo.Jobs.Model.__datumo_model__()
+    [chapter] = model.chapters
+
+    slices =
+      Enum.map(chapter.slices, fn
+        %{name: "Request job"} = s -> %{s | access: :clerk}
+        %{name: "Jobs to do"} = s -> %{s | access: :boss}
+        s -> s
+      end)
+
+    model = %{
+      model
+      | chapters: [%{chapter | slices: slices}],
+        actors: [
+          %Datumo.Model.Actor{name: :boss, label: "Boss"},
+          %Datumo.Model.Actor{name: :clerk}
+        ]
+    }
+
+    [laid] = Layout.chapters(model)
+
+    assert Enum.map(laid.lanes, & &1.name) ==
+             ["Boss", "clerk", "system", "information flow", "Jobs"]
+
+    [boss, clerk, system | _] = laid.lanes
+
+    lane_of = fn kind, slice ->
+      Enum.find(laid.nodes, &(&1.kind == kind and &1.slice == slice))
+    end
+
+    assert lane_of.(:access, "s1-1").y in clerk.y..(clerk.y + clerk.h)
+    assert lane_of.(:access, "s1-2").y in boss.y..(boss.y + boss.h)
+    assert lane_of.(:processor, "s1-3").y in system.y..(system.y + system.h)
+
+    # without access nothing is drawn up there
+    [plain] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
+    refute Enum.any?(plain.nodes, &(&1.kind == :access))
   end
 
   test "a repeat: its own column, its own lines, lighter, pointing at the original's chapter" do
