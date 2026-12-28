@@ -139,8 +139,9 @@ defmodule Datumo.Model do
   `values:` on a `datumo_live` page), else the field's name made readable
   (`due_on` → "Due on"); the screens' own words ("done", "yes", "nothing
   here") are the app's `datumo_live` config; the entry point's errors
-  (`:store_unavailable`, `:forbidden`, …) have Datumo's
-  (`Datumo.Vocabulary.defaults/0`).
+  (`:store_unavailable`, `:forbidden`, `:unknown_slice`, `:retired_slice`)
+  are the app's `config :datumo, words: [...]` (since 0.7.109), else
+  Datumo's (`Datumo.Vocabulary.defaults/0`).
 
   ### The old vocabulary
 

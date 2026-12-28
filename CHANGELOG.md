@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.109 (2026-12-28)
+
+  * The entry point's errors in the app's language, outside the model:
+    `config :datumo, words: [forbidden: "…", store_unavailable: "…",
+    unknown_slice: "…", retired_slice: "…"]`. Every transport reads them
+    (pages, JSON API, MCP), after a slice's words and the old vocabulary,
+    before Datumo's English (`Datumo.Vocabulary.defaults/0`). Only those
+    four: a refusal's words are its scenario's `says:`. For apps leaving
+    the old `vocabulary` before 0.8.0 removes it.
+
 ## 0.7.108 (2026-12-28)
 
   * A refusal can say why: `because:` next to `says:` on a refusal

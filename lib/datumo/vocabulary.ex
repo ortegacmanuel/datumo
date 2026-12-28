@@ -22,8 +22,19 @@ defmodule Datumo.Vocabulary do
     3. the field's name, made readable (`due_on` → `"Due on"`).
 
   A refusal's message: the slice's `refusals`, the vocabulary's `message`,
-  Datumo's own for the entry point's errors (`defaults/0`), then the reason
-  made readable. For a pack's slice the app's vocabulary comes first: the
+  the app's words for the entry point's errors (`config :datumo, words:`,
+  since 0.7.109), Datumo's own for them (`defaults/0`), then the reason
+  made readable.
+
+  The entry point's errors are Datumo's, not a slice's: `:forbidden`,
+  `:store_unavailable`, `:unknown_slice`, `:retired_slice`. An app says
+  them in its language in its config, outside the model; every transport
+  (pages, JSON API, MCP) reads them:
+
+      config :datumo, words: [forbidden: "No tienes permiso para esto."]
+
+  Only those four are read there: a refusal's words are its scenario's
+  `says:`. For a pack's slice the app's vocabulary comes first: the
   pack's words are its defaults, in its own language, and the app's model
   says them in the app's.
 
@@ -44,6 +55,19 @@ defmodule Datumo.Vocabulary do
 
   @doc "Datumo's words for the entry point's own errors, in English."
   def defaults, do: @defaults
+
+  @doc """
+  The app's words for the entry point's own errors (`config :datumo,
+  words:`, since 0.7.109), over `defaults/0`: only `defaults/0`'s reasons.
+  """
+  def configured do
+    words = Application.get_env(:datumo, :words, [])
+
+    for {reason, _} <- @defaults,
+        text = Keyword.get(words, reason),
+        is_binary(text),
+        do: {reason, text}
+  end
 
   @doc "A field's label. See the moduledoc for the order."
   def label(model, slice, field) do
@@ -96,7 +120,8 @@ defmodule Datumo.Vocabulary do
     own = slice && kw(slice.refusals, reason)
     app = kw(model.vocabulary.messages, reason)
 
-    first([own, app], slice) || kw(@defaults, reason) || humanize(reason)
+    first([own, app], slice) || kw(configured(), reason) || kw(@defaults, reason) ||
+      humanize(reason)
   end
 
   @doc """
