@@ -46,7 +46,11 @@ defmodule Datumo.Live do
       with nothing for the actor; `:open`, the link from a home's section
       to its page.
 
-  Say them with `message :done, "Hecho."` in the model's `vocabulary`.
+  Say them in the app's config: `config :datumo_live, words: [done:
+  "Hecho."]` (the model's old `vocabulary` still comes first while it
+  has one). The entry point's errors (`:forbidden`, `:store_unavailable`,
+  …) are Datumo's: `config :datumo, words: [...]` says them for every
+  transport, pages included.
   """
 
   alias Datumo.Model
@@ -95,11 +99,11 @@ defmodule Datumo.Live do
   The words for `reason` on a page: the slice's own (a scenario's `says:`,
   or the model's old `vocabulary`), else the app's screen words
   (`config :datumo_live, words: [done: "Saved.", empty: "Nothing yet."]`,
-  since 0.1.27), else Datumo's (`Datumo.Vocabulary.message/3`).
+  since 0.1.27), else Datumo's (`Datumo.Vocabulary.message/3`, which
+  reads `config :datumo, words:` for the entry point's errors).
 
   The screen's own words go in that config: `:done`, `:empty`, `:yes`,
-  `:no`, `:submit`, `:forbidden`, `:store_unavailable`, an upload's
-  `:too_large`, `:not_accepted`, `:too_many_files`, and the home's and
+  `:no`, `:submit`, an upload's `:too_large`, `:not_accepted`, `:too_many_files`, and the home's and
   areas' `:home_empty`, `:open`, `:refused`, `:error`, `:area_sign_in`,
   `:area_elsewhere`.
   """
@@ -266,8 +270,8 @@ defmodule Datumo.Live do
   (the component decides how nothing looks; never a made-up `"-"`).
   """
   def cell(_model, _title, _name, nil), do: nil
-  def cell(model, title, _name, true), do: Vocabulary.message(model, title, :yes)
-  def cell(model, title, _name, false), do: Vocabulary.message(model, title, :no)
+  def cell(model, title, _name, true), do: message(model, title, :yes)
+  def cell(model, title, _name, false), do: message(model, title, :no)
 
   def cell(model, title, name, value) when is_atom(value),
     do: Vocabulary.value(model, title, name, value)

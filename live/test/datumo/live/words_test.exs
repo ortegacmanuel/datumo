@@ -99,4 +99,23 @@ defmodule Datumo.Live.WordsTest do
     assert Live.message(Model, "Place order", :yes) == "Sí"
     refute Live.message?(Model, "Place order", :nothing_said)
   end
+
+  test "a boolean cell says the app's screen words when the model says none" do
+    Application.put_env(:datumo_live, :words, yes: "Sí", no: "No")
+    on_exit(fn -> Application.delete_env(:datumo_live, :words) end)
+
+    assert Live.cell(%Datumo.Model{}, nil, :in_stock, true) == "Sí"
+    assert Live.cell(%Datumo.Model{}, nil, :in_stock, false) == "No"
+  end
+
+  test "a view's columns named by its rows' string keys take the page's words" do
+    words =
+      Words.from_options(labels: [estado: "Estado"], values: [estado: [invitada: "Invitada"]])
+
+    datumo = %{columns: [%{name: "estado", label: "Estado raw", type: nil}]}
+
+    [column] = Words.apply(datumo, words).columns
+    assert column.label == "Estado"
+    assert column.values == %{"invitada" => "Invitada"}
+  end
 end

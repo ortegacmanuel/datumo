@@ -129,7 +129,7 @@ defmodule Datumo.Live.Words do
   defp field(%{name: name} = f, words) do
     f = label(f, words)
 
-    case Keyword.get(words.values, name) do
+    case word_for(words.values, name) do
       nil ->
         f
 
@@ -146,7 +146,7 @@ defmodule Datumo.Live.Words do
   defp column(%{name: name} = c, words) do
     c = label(c, words)
 
-    case Keyword.get(words.values, name) do
+    case word_for(words.values, name) do
       nil -> c
       values -> Map.put(c, :values, Map.new(values, fn {v, text} -> {to_string(v), text} end))
     end
@@ -155,9 +155,18 @@ defmodule Datumo.Live.Words do
   defp column(c, _words), do: c
 
   defp label(%{name: name} = f, words) do
-    case Keyword.get(words.labels, name) do
+    case word_for(words.labels, name) do
       nil -> f
       text -> %{f | label: text}
     end
   end
+
+  # A view read from the store names its columns with strings (its rows'
+  # keys); the page's words name them with atoms.
+  defp word_for(words, name) when is_atom(name), do: Keyword.get(words, name)
+
+  defp word_for(words, name) when is_binary(name),
+    do: Enum.find_value(words, fn {key, text} -> if Atom.to_string(key) == name, do: text end)
+
+  defp word_for(_words, _name), do: nil
 end

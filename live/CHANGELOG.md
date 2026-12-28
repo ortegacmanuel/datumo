@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.29 (2026-12-28)
+
+  * A boolean cell says `:yes`/`:no` from the app's screen words
+    (`config :datumo_live, words: [yes: "Sí", no: "No"]`) when the model
+    says none; it read only the model's old vocabulary before.
+  * A page's `labels:`/`values:` reach a view's columns named by its
+    rows' keys (strings, for a view read from the store); they raised
+    `FunctionClauseError` before.
+  * The docs send the entry point's errors (`:forbidden`,
+    `:store_unavailable`, …) to `config :datumo, words:` (Datumo 0.7.109),
+    which every transport reads; pages keep finding them.
+
 ## 0.1.28 (2026-12-23)
 
   * A home shows where its actor starts, as the model derives it
