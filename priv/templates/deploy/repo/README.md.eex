@@ -55,7 +55,6 @@ binaries with curl before `mix assets.deploy`: the packages' own download
 (Erlang's :httpc) fails on GitHub's runners for github.com's certificate
 chain.
 <% end %>
-
 ## By hand
 
     ssh root@SERVER <%= @base %>/bin/activate --list           # releases kept
