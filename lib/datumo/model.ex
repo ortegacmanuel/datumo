@@ -494,7 +494,8 @@ defmodule Datumo.Model do
     given: 1,
     decide: 1,
     read: 1,
-    expect: 1
+    expect: 1,
+    expect: 2
   ]
 
   @doc """

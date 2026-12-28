@@ -45,7 +45,8 @@ locals_without_parens = [
   given: 1,
   decide: 1,
   read: 1,
-  expect: 1
+  expect: 1,
+  expect: 2
 ]
 
 [

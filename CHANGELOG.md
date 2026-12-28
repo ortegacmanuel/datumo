@@ -18,6 +18,10 @@
     events lane, under the step's events, on the chapter pages and the
     zoomed-in overview; its `says:` and `because:` on hover. On the step,
     not its repeats.
+  * The formatter knows `expect` with options (`expect: 2` in
+    `Datumo.Model.locals_without_parens/0` and the exported formatter
+    config): `mix format` writes `expect {:error, :reason}, says: "…"`
+    without parentheses. Scenarios already written with them keep them.
   * `docs/decisions/`: Datumo's design decisions as records, in the
     repository (not the package). 0001 What goes in model.ex, 0002 A
     refusal: reason, words, because.
