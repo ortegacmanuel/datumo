@@ -1280,16 +1280,26 @@ defmodule Datumo.Model.Diagram do
     ]
   end
 
-  defp outcome(%Scenario{error: error, says: says}) when is_binary(error),
+  defp outcome(%Scenario{error: error, says: says} = sc) when is_binary(error),
     do: [
       "<span class=\"error\">",
       esc(error),
       "</span>",
-      if(says, do: [" <q class=\"says\">", esc(says), "</q>"], else: "")
+      if(says, do: [" <q class=\"says\">", esc(says), "</q>"], else: ""),
+      because(sc)
     ]
 
   defp outcome(%Scenario{then: then, when: nil}) when then in [nil, []], do: "the view"
   defp outcome(%Scenario{then: then}), do: names(then, "no events")
+
+  # Why it refuses (since 0.7.108), under its words: for whoever reads the
+  # model, never a screen.
+  defp because(%Scenario{} = sc) do
+    case Map.get(sc, :because) do
+      why when is_binary(why) -> ["<span class=\"because\">because ", esc(why), "</span>"]
+      _ -> ""
+    end
+  end
 
   # Each scenario's data, from its compiled module (since 0.7.87): `%{name =>
   # %{given:, input:, expect:}}`, empty when the module isn't loaded (a
@@ -1361,6 +1371,7 @@ defmodule Datumo.Model.Diagram do
             esc(expect),
             "</pre>",
             if(sc.says, do: ["<q class=\"says\">", esc(sc.says), "</q>"], else: ""),
+            because(sc),
             "</dd></dl>"
           ]
       end
@@ -1498,7 +1509,7 @@ defmodule Datumo.Model.Diagram do
     .scenarios dl.data{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:4px 0}
     .scenarios dl.data pre{margin:2px 0;white-space:pre-wrap;font-size:12px}
     .scenarios details.folded>summary{font-size:12px}.scenarios .muted{color:var(--muted)}
-    .scenarios q.says{display:block;font-style:italic;color:var(--ink)}.scenarios code.where{font-size:11px;color:var(--muted)}
+    .scenarios q.says{display:block;font-style:italic;color:var(--ink)}.scenarios .because{display:block;font-size:12px;color:var(--muted)}.scenarios code.where{font-size:11px;color:var(--muted)}
     .none{color:#b3261e;margin:0}
     .chip{margin-left:auto;padding:2px 10px;border-radius:12px;text-decoration:none;font-size:13px}
     .chip.ok{background:#d6f3df;color:#14532d}.chip.bad{background:#fde2e1;color:#8c1d18}

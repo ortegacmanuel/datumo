@@ -252,4 +252,90 @@ defmodule Datumo.IDE.OverviewTest do
     assert html =~ ~s(<span class="no">2.3</span>Loans again)
     assert html =~ ~s("no":"2.1")
   end
+
+  # How a step can refuse (since 0.7.108): Adam Dymitruk's error cards.
+  defp refusing_model do
+    name = "Datumo.IDE.OverviewTest.R#{System.unique_integer([:positive])}"
+
+    modules =
+      Code.compile_string("""
+      defmodule #{name} do
+        use Datumo.Model, name: "Refusals"
+        alias Datumo.Lending
+
+        actors do
+          actor :member, "Member"
+        end
+
+        chapter "Lending" do
+          state_change "Lend" do
+            command Lending.LendBook
+            decider Lending.Decider
+            produces Lending.BookLent
+            access :member
+
+            scenarios do
+              scenario "Lent already" do
+                given [%Lending.BookLent{loan_id: "l0", book_id: "b1", member_id: "m0"}]
+                decide %Lending.LendBook{loan_id: "l1", book_id: "b1", member_id: "m1"}
+
+                expect {:error, :book_already_lent},
+                  says: "Someone has this book already.",
+                  because: "a BookLent for it, not returned"
+              end
+
+              scenario "Lent already, to another" do
+                given [%Lending.BookLent{loan_id: "l0", book_id: "b1", member_id: "m0"}]
+                decide %Lending.LendBook{loan_id: "l2", book_id: "b1", member_id: "m2"}
+                expect {:error, :book_already_lent}, says: "Someone has this book already."
+              end
+
+              scenario "Lends" do
+                decide %Lending.LendBook{loan_id: "l1", book_id: "b1", member_id: "m1"}
+                expect {:ok, [%Lending.BookLent{}]}
+              end
+            end
+          end
+
+          repeats "Lend", as: "Lend again"
+        end
+      end
+      """)
+
+    {module, _} = List.keyfind(modules, Module.concat([name]), 0)
+    module.__datumo_model__()
+  end
+
+  test "a step's refusals: a red chip per reason under its events, words and why on hover" do
+    model = refusing_model()
+    ov = Overview.layout(model)
+    [lend, again] = ov.steps
+
+    assert lend.refusals == [
+             {"book_already_lent", "Someone has this book already.",
+              "a BookLent for it, not returned"}
+           ]
+
+    # on the step, not its repeat
+    assert again.refusals == []
+
+    html = Page.render(model, nil, "stamp")
+    assert html =~ ~s(<g class="ov-step k-refusal" data-slice="s1-1")
+    assert html =~ "✕ book_already_lent"
+
+    assert html =~
+             ":book_already_lent\nsays: Someone has this book already.\nbecause: a BookLent for it, not returned"
+
+    # the chapter page: a node beside its events
+    [chapter] = Datumo.IDE.Layout.chapters(model)
+    [refusal] = Enum.filter(chapter.nodes, &(&1.kind == :refusal))
+    [event | _] = Enum.filter(chapter.nodes, &(&1.kind == :event and &1.slice == refusal.slice))
+    assert refusal.name == "book_already_lent"
+    assert refusal.x == event.x and refusal.y > event.y
+
+    assert refusal.hint ==
+             "says: Someone has this book already.\nbecause: a BookLent for it, not returned"
+
+    assert html =~ "✕ book_already_lent</text>"
+  end
 end

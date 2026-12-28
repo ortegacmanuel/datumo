@@ -88,6 +88,7 @@ circle.dot.st-pass{fill:var(--pass)}circle.dot.st-fail{fill:var(--fail)}circle.d
 .k-processor .head{fill:var(--proc)}.k-processor .body{stroke:var(--proc-b)}
 .k-portal .head{fill:#3a2a1c}.k-portal .body{fill:transparent;stroke:var(--ev);stroke-dasharray:4 3}
 .k-portal .title{fill:#ffb27a}.k-portal .field{fill:var(--muted)}
+.k-refusal .head{fill:#5a1d22}.k-refusal .body{fill:#2a1416;stroke:#e5484d}.k-refusal .title{fill:#ffb3b5}
 .k-repeat .head{fill:#1f2a33}.k-repeat .body{fill:transparent;stroke:var(--cmd);stroke-dasharray:4 3}
 .k-repeat .title{fill:var(--cmd)}.k-repeat .field{fill:var(--muted)}
 .k-access rect{fill:#1b1c20;stroke:#3a3d44;stroke-dasharray:3 3}
@@ -223,6 +224,7 @@ svg.tracing .edge.hl{stroke:#e6e7ea;stroke-dasharray:6 4;animation:dash 1s linea
 svg.chapter:not([hidden]){animation:enter .18s ease-out}
 @keyframes enter{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
 svg.ov .ov-big{display:none}
+.ov-step.k-refusal rect{fill:#2a1416;stroke:#e5484d}.ov-step.k-refusal text{fill:#ffb3b5}
 svg.ov.far .ov-big{display:inline}svg.ov.far .ov-names{display:none}
 .ov-big rect{fill:#1b1d22;stroke:var(--line2);cursor:pointer}.ov-big:hover rect{fill:#222630}
 .ov-big-name{fill:var(--ink);font-size:44px;font-weight:600}

@@ -21,6 +21,7 @@ defmodule Datumo.IDE.Overview do
   #   top's lane keys, `Datumo.IDE.Lanes`), lane_ys (their y),
   #   top ({:screen | :no_screen | :automation, text} | nil: the actor's
   #   lane), flow ({:command | :view, name}: the central lane), sub, events,
+  #   refusals ([{reason, says, because}], zoomed in under the events),
   #   x, w, event_xs (where each event starts, zoomed out), lane_y (the
   #   first), flow_y}
   # link: %{from, to, count, back, reads: [%{step, no, id, event, told_by}]}
@@ -81,6 +82,7 @@ defmodule Datumo.IDE.Overview do
               sub: sub(s, original),
               pack: original != nil and original.pack != nil,
               events: Enum.map(List.wrap(s.produces), & &1.name),
+              refusals: Datumo.IDE.Layout.refusal_reasons(s),
               reads: reads(s, original),
               todo: todo(original),
               x: 0
@@ -378,7 +380,12 @@ defmodule Datumo.IDE.Overview do
       end)
 
     flow_y = top + length(actor_lanes) * @lane_h
-    most = steps |> Enum.map(&length(&1.events)) |> Enum.max(fn -> 0 end)
+    # zoomed in, a step's refusals sit under its events (since 0.7.108)
+    most =
+      steps
+      |> Enum.map(&(length(&1.events) + length(Map.get(&1, :refusals, []))))
+      |> Enum.max(fn -> 0 end)
+
     events_y = flow_y + @lane_h
 
     actor_lanes ++

@@ -249,4 +249,89 @@ defmodule Datumo.ModelDerivedTest do
     assert scenario.says == "There's no such book."
     assert is_integer(scenario.line)
   end
+
+  # Why a step refuses (since 0.7.108): `because:`, beside `says:`.
+  test "`because:` says why a step refuses, one wording per reason, through JSON and the diagram" do
+    ns = ns()
+
+    Code.compile_string(
+      decider(ns) <>
+        model(ns, """
+        scenarios do
+          scenario "Never added" do
+            decide %LendBook{loan_id: "l1", book_id: "b9", member_id: "m1"}
+
+            expect {:error, :book_not_found},
+              says: "There's no such book.",
+              because: "no BookAdded with that book_id"
+          end
+
+          scenario "Never added, another member" do
+            decide %LendBook{loan_id: "l2", book_id: "b9", member_id: "m2"}
+            expect {:error, :book_not_found}, says: "There's no such book."
+          end
+        end
+        """)
+    )
+
+    slice = lend_book(ns)
+
+    assert Enum.map(slice.scenarios, & &1.because) == ["no BookAdded with that book_id", nil]
+    assert slice.refusals == [book_not_found: "There's no such book."]
+
+    model = built(ns)
+
+    assert model |> Model.to_map() |> Jason.encode!() |> Jason.decode!() |> Model.from_map() ==
+             model
+
+    html = model |> Datumo.Model.Diagram.html() |> IO.iodata_to_binary()
+    assert html =~ ~s(<span class="because">because no BookAdded with that book_id</span>)
+
+    ns = ns()
+
+    error =
+      assert_raise CompileError, fn ->
+        Code.compile_string(
+          decider(ns) <>
+            model(ns, """
+            scenarios do
+              scenario "One" do
+                decide %LendBook{loan_id: "l1", book_id: "b9", member_id: "m1"}
+                expect {:error, :book_not_found}, says: "No such book.", because: "never added"
+              end
+
+              scenario "Two" do
+                decide %LendBook{loan_id: "l2", book_id: "b9", member_id: "m2"}
+                expect {:error, :book_not_found}, says: "No such book.", because: "removed"
+              end
+            end
+            """)
+        )
+      end
+
+    assert error.description =~ "scenarios give :book_not_found different `because:`"
+  end
+
+  test "`because:` comes with `says:`, and nothing else is an option" do
+    for opts <- [
+          ~s(because: "never added"),
+          ~s(says: "No.", why: "x"),
+          ~s(says: "No.", because: "")
+        ] do
+      assert_raise CompileError,
+                   ~r/the options are `says: "…"` and an optional `because: "…"`/,
+                   fn ->
+                     Code.compile_string("""
+                     defmodule Datumo.ModelDerivedTest.Because#{System.unique_integer([:positive])} do
+                       use Datumo.Model.Scenarios, slice: "Lend book"
+
+                       scenario "x" do
+                         decide %Datumo.Lending.LendBook{}
+                         expect {:error, :book_not_found}, #{opts}
+                       end
+                     end
+                     """)
+                   end
+    end
+  end
 end

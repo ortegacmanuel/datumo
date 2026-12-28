@@ -120,7 +120,16 @@ defmodule Datumo.Model do
 
       expect {:error, :book_already_lent}, says: "Someone has this book already."
 
-  Every screen, transport and tool reads it (`Datumo.Vocabulary`): the
+  Why it refuses can sit beside it, as `because:` (since 0.7.108; optional):
+  the facts the command was checked against, in the model's words, as Adam
+  Dymitruk's error cards give their reason. The IDE and the diagram show it;
+  no screen does:
+
+      expect {:error, :course_full},
+        says: "The course is full: join its waitlist.",
+        because: "no seat left: as many StudentEnrolled as the course's capacity"
+
+  Every screen, transport and tool reads `says:` (`Datumo.Vocabulary`): the
   API's 409, MCP, `datumo_live`. Once the model says words for any refusal,
   the `:refusal_messages` rule (`Datumo.Rules`) holds that every reason a
   scenario expects has them.
@@ -393,7 +402,8 @@ defmodule Datumo.Model do
     `given` (their names; `nil` when not known), the command it decides
     (`when`, `nil` for a view), the events it expects (`then`, `nil` when it
     expects no `{:ok, events}`), the error it expects (`error`, the reason
-    of `{:error, reason}`), and whether it's still a `draft`. See
+    of `{:error, reason}`) with its words (`says`) and why the step refuses
+    (`because`, since 0.7.108), and whether it's still a `draft`. See
     `Datumo.Model.Scenarios`.
     """
     defstruct name: nil,
@@ -402,6 +412,7 @@ defmodule Datumo.Model do
               then: nil,
               error: nil,
               says: nil,
+              because: nil,
               line: nil,
               draft: false
 
@@ -412,6 +423,7 @@ defmodule Datumo.Model do
             then: [String.t()] | nil,
             error: String.t() | nil,
             says: String.t() | nil,
+            because: String.t() | nil,
             line: pos_integer() | nil,
             draft: boolean()
           }
@@ -2844,6 +2856,19 @@ defmodule Datumo.Model do
           do:
             "scenarios say :#{reason} in different words: #{Enum.map_join(Enum.uniq(texts), " / ", &inspect/1)}"
 
+    # Why a step refuses (`because:`, since 0.7.108): one wording per reason
+    # too, when scenarios give it.
+    reasons_why =
+      for %Scenario{error: error, because: why} <- scenarios,
+          is_binary(error) and is_binary(why),
+          do: {error, why}
+
+    because_conflicts =
+      for {reason, whys} <- Enum.group_by(reasons_why, &elem(&1, 0), &elem(&1, 1)),
+          length(Enum.uniq(whys)) > 1,
+          do:
+            "scenarios give :#{reason} different `because:`: #{Enum.map_join(Enum.uniq(whys), " / ", &inspect/1)}"
+
     said = Enum.uniq_by(said, &elem(&1, 0))
 
     disagree =
@@ -2853,7 +2878,7 @@ defmodule Datumo.Model do
           do: "`refusals` and a scenario's `says:` give :#{reason} different words"
 
     refusals = said ++ Enum.reject(slice.refusals, fn {r, _} -> Keyword.has_key?(said, r) end)
-    {%{slice | refusals: refusals}, conflicts ++ disagree}
+    {%{slice | refusals: refusals}, conflicts ++ because_conflicts ++ disagree}
   end
 
   defp resolve_says(slice), do: {slice, []}
@@ -3045,6 +3070,7 @@ defmodule Datumo.Model do
       then: then,
       error: meta.error,
       says: Map.get(meta, :says),
+      because: Map.get(meta, :because),
       line: Map.get(meta, :line),
       draft: Map.get(meta, :draft, false)
     }
@@ -4323,6 +4349,7 @@ defmodule Datumo.Model do
     |> put_known("then", s.then)
     |> put_some("error", s.error)
     |> put_some("says", s.says)
+    |> put_some("because", s.because)
     |> put_some("line", s.line)
     |> put_some("draft", if(s.draft, do: true))
   end
@@ -4659,7 +4686,7 @@ defmodule Datumo.Model do
   defp status_from_map(other), do: raise(ArgumentError, "unknown slice status #{inspect(other)}")
 
   defp scenario_from_map(map) do
-    known!(map, ~w(name given when then error says line draft), "a scenario")
+    known!(map, ~w(name given when then error says because line draft), "a scenario")
 
     %Scenario{
       name: map["name"],
@@ -4668,6 +4695,7 @@ defmodule Datumo.Model do
       then: map["then"],
       error: map["error"],
       says: map["says"],
+      because: map["because"],
       line: map["line"],
       draft: map["draft"] == true
     }

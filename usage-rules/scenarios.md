@@ -19,7 +19,10 @@ defmodule Library.Slices.LendBook.Scenarios do
     ]
 
     decide %LendBook{loan_id: "l2", book_id: "b1", member_id: "m2"}
-    expect {:error, :book_already_lent}
+
+    expect {:error, :book_already_lent},
+      says: "Someone has this book already.",
+      because: "a BookLent for it with no BookReturned after"
   end
 end
 ```
@@ -30,6 +33,11 @@ end
   for a state view (`read nil` when it takes no arguments).
 - `expect`: a pattern the result matches. For a decision,
   `{:ok, [%Event{...}]}` or `{:error, reason}`; for a view, what it returns.
+- A refusal (`{:error, reason}`) says what the person reads with `says:`, and
+  may say why the step refuses with `because:`: the facts it was checked
+  against, for people reading the model (no screen shows it). One sentence
+  and one because per reason in a slice. From the board, the error's
+  description is `reason — words`, a blank line, then the because.
 
 Write `given` and `expect` literally: the model reads them, when it compiles,
 to check that a given event is produced by some slice and an expected event by

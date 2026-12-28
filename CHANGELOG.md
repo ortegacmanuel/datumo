@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.108 (2026-12-28)
+
+  * A refusal can say why: `because:` next to `says:` on a refusal
+    scenario (optional), as Adam Dymitruk's error cards give their
+    reason:
+
+        expect {:error, :course_full},
+          says: "The course is full: join its waitlist.",
+          because: "no seat left: as many StudentEnrolled as the course's capacity"
+
+    `says:` is what the person reads; `because:` is for whoever reads the
+    model. The JSON model, the static diagram and the IDE's step card
+    show it; no screen or transport does. A reason has one `because:` in
+    a slice: two different ones fail to compile, as for `says:`.
+  * The IDE draws how a step can refuse: a red chip per reason in the
+    events lane, under the step's events, on the chapter pages and the
+    zoomed-in overview; its `says:` and `because:` on hover. On the step,
+    not its repeats.
+  * `docs/decisions/`: Datumo's design decisions as records, in the
+    repository (not the package). 0001 What goes in model.ex, 0002 A
+    refusal: reason, words, because.
+
 ## 0.7.107 (2026-12-28)
 
   * The deploy recipe fetches the asset binaries with curl. For an app with

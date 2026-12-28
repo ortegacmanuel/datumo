@@ -42,6 +42,11 @@ defmodule Datumo.Model.Scenarios do
   {:error, :book_already_lent}, says: "Someone has this book already."`.
   They're the slice's words for that reason, on every screen and transport
   (`Datumo.Vocabulary.message/3`); a reason has one sentence in a slice.
+  `because:` (since 0.7.108, optional) says why the step refuses, for the
+  people reading the model (the IDE, the diagram), never for a screen:
+  `expect {:error, :course_full}, says: "The course is full: join its
+  waitlist.", because: "no seat left"`. A reason has one `because:` in a
+  slice too.
 
   Without a `scenarios` line the model takes the module by the slice's title
   (`Library.Slices.LendBook.Scenarios`), and `scenarios do … end` writes them
@@ -113,6 +118,7 @@ defmodule Datumo.Model.Scenarios do
       then: then_types(action, parts.expect, __CALLER__),
       error: error_reason(action, parts.expect),
       says: parts[:says],
+      because: parts[:because],
       line: __CALLER__.line,
       draft: Keyword.get(opts, :draft, false),
       emails: emails(block)
@@ -182,6 +188,30 @@ defmodule Datumo.Model.Scenarios do
   @doc false
   def email?(text), do: Regex.match?(~r/^[^@\s]+@[^@\s]+\.[^@\s]+$/, text)
 
+  # `expect …, says: "…"` and, optionally, `because: "…"` (since 0.7.108):
+  # the words a person reads, and why the step refuses (Adam's reason clause).
+  defp expect_options(opts, name, caller) do
+    text? = &(is_binary(&1) and String.trim(&1) != "")
+
+    with true <- Keyword.keyword?(opts),
+         [] <- Keyword.keys(opts) -- [:says, :because],
+         true <- Keyword.keys(opts) == Enum.uniq(Keyword.keys(opts)),
+         says when says != nil <- opts[:says],
+         true <- text?.(says),
+         because = opts[:because],
+         true <- because == nil or text?.(because) do
+      {says, because}
+    else
+      _ ->
+        fail(
+          caller,
+          name,
+          "has `expect …, #{Macro.to_string(opts)}`; the options are `says: \"…\"` " <>
+            "and an optional `because: \"…\"`"
+        )
+    end
+  end
+
   # given / decide | read / expect, in any order, each once.
   defp parts(block, name, caller) do
     exprs =
@@ -195,20 +225,12 @@ defmodule Datumo.Model.Scenarios do
         {:expect, _, [arg, opts]}, acc ->
           if Map.has_key?(acc, :expect), do: fail(caller, name, "says `expect` twice")
 
-          says =
-            case opts do
-              [says: text] when is_binary(text) and text != "" ->
-                text
+          {says, because} = expect_options(opts, name, caller)
 
-              _ ->
-                fail(
-                  caller,
-                  name,
-                  "has `expect …, #{Macro.to_string(opts)}`; the only option is `says: \"…\"`"
-                )
-            end
-
-          acc |> Map.put(:expect, arg) |> Map.put(:says, says)
+          acc
+          |> Map.put(:expect, arg)
+          |> Map.put(:says, says)
+          |> Map.put(:because, because)
 
         {word, _, [arg]}, acc when word in [:given, :decide, :read, :expect] ->
           key = if word in [:decide, :read], do: :action, else: word

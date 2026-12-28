@@ -359,6 +359,21 @@ defmodule Datumo.IDE.Page do
               esc(truncate(e, 22)),
               "</text><title>#{esc(e)}</title></g>"
             ]
+          end,
+          # how it can refuse (since 0.7.108): a red chip per reason, under
+          # its events, its words and why on hover
+          for {{reason, says, because}, k} <- Enum.with_index(Map.get(st, :refusals, [])) do
+            y = events.y + 8 + (length(st.events) + k) * (chip_h + Overview.event_gap())
+
+            [
+              "<g class=\"ov-step k-refusal\" #{data}>",
+              "<rect x=\"#{x}\" y=\"#{y}\" width=\"#{chip_w}\" height=\"#{chip_h}\" rx=\"4\"/>",
+              "<text class=\"ov-step-name\" x=\"#{x + 8}\" y=\"#{y + 25}\">",
+              esc(truncate("✕ " <> reason, 22)),
+              "</text><title>",
+              esc(refusal_title(reason, says, because)),
+              "</title></g>"
+            ]
           end
         ]
       end,
@@ -388,6 +403,14 @@ defmodule Datumo.IDE.Page do
   defp top_text(:screen, screen), do: "▭ " <> screen
   defp top_text(:automation, name), do: "⚙ " <> name
   defp top_text(:no_screen, title), do: title
+
+  defp refusal_title(reason, says, because),
+    do:
+      Enum.join(
+        [":" <> reason, "says: " <> (says || "(no words)")] ++
+          if(because, do: ["because: " <> because], else: []),
+        "\n"
+      )
 
   defp top_title(:screen, screen), do: "screen: " <> screen
   defp top_title(:automation, name), do: "automation: " <> name
@@ -548,6 +571,7 @@ defmodule Datumo.IDE.Page do
       case n.kind do
         :portal -> "↗ "
         :repeat -> "↻ "
+        :refusal -> "✕ "
         _ -> if n[:repeat], do: "↻ ", else: ""
       end,
       esc(truncate(n.name, 28)),

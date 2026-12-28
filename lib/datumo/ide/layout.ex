@@ -6,6 +6,7 @@ defmodule Datumo.IDE.Layout do
   #
   # Node: %{id, kind, name, module, fields, x, y, w, h, slice, column}
   #   kind: :command | :event | :view | :processor | :access | :portal | :repeat
+  #     | :refusal (a reason the step can refuse with, since 0.7.108)
   #     | :screen (a step's wireframe, `rows` from `Datumo.Model.Wireframe`)
   #   fields: [{name, type, flag}] with flag :tag | :generated | nil
   # Edge: %{id, from, to, kind} with kind :produces | :reads | :todo | :issues
@@ -366,7 +367,9 @@ defmodule Datumo.IDE.Layout do
           module: e.module,
           fields: line_fields(:event, e, e)
         })
-      end ++ if(original.type == :state_view, do: [], else: computed(base, id, outcome, :decide))
+      end ++
+        if(original.type == :state_view, do: [], else: computed(base, id, outcome, :decide)) ++
+        refusals(s, base, id)
 
     # What the step reads from outside its chapter: produced in a chapter
     # before (the story runs chapter after chapter), or nowhere in it.
@@ -411,6 +414,42 @@ defmodule Datumo.IDE.Layout do
       end
 
     %{i: i, slice: s, original: original, who: who, flow: flow, events: events ++ portals}
+  end
+
+  # How the step can refuse (since 0.7.108), as Adam Dymitruk draws errors:
+  # one red chip per reason its scenarios expect, beside its events, its
+  # `says:` and `because:` on hover. On the step itself, not its repeats.
+  def refusal_reasons(%Slice{type: :state_change, scenarios: scenarios})
+      when is_list(scenarios) do
+    scenarios
+    |> Enum.filter(&is_binary(&1.error))
+    |> Enum.group_by(& &1.error)
+    |> Enum.map(fn {reason, [first | _] = all} ->
+      {first.line || 0, reason, Enum.find_value(all, & &1.says),
+       Enum.find_value(all, &Map.get(&1, :because))}
+    end)
+    |> Enum.sort()
+    |> Enum.map(fn {_line, reason, says, because} -> {reason, says, because} end)
+  end
+
+  def refusal_reasons(_slice), do: []
+
+  defp refusals(s, base, id) do
+    for {{reason, says, because}, k} <- Enum.with_index(refusal_reasons(s)) do
+      Map.merge(base, %{
+        id: id.("x", k),
+        kind: :refusal,
+        name: reason,
+        module: nil,
+        fields: [],
+        hint:
+          Enum.join(
+            [if(says, do: "says: " <> says, else: "says: (no words)")] ++
+              if(because, do: ["because: " <> because], else: []),
+            "\n"
+          )
+      })
+    end
   end
 
   # What a view step reads: its own `reads` (since 0.7.94), or, on a line of
