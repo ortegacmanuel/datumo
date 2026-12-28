@@ -295,16 +295,14 @@ defmodule Datumo.IDE.Layout do
   end
 
   defp step(i, s, original, base, id, chapter, producers, report) do
-    repeat? = s.type == :repeat
     outcome = report && Map.get(report.stories, s.name)
     # a step whose story fails is drawn red, its computed result beside it
     base = if match?({:fail, _, _}, outcome), do: Map.put(base, :failed, true), else: base
 
+    # A repeat's top is its original's (since 0.7.106), as in the overview:
+    # the same step shown again, the same screen, in its people's lanes.
     who =
       cond do
-        repeat? ->
-          []
-
         original.type == :automation ->
           [
             Map.merge(base, %{
@@ -465,9 +463,10 @@ defmodule Datumo.IDE.Layout do
   defp view_names(_), do: []
 
   # A step with a screen: its wireframe in the top lane, in place of who may
-  # call it (the wireframe's title says who).
+  # call it (the wireframe's title says who). A repeat without a screen of
+  # its own shows its original's (since 0.7.106).
   defp with_screen(c, n, chapter, ctx) do
-    case Map.get(c.slice, :screen) do
+    case Map.get(c.slice, :screen) || (c.original && Map.get(c.original, :screen)) do
       nil ->
         c
 
@@ -480,7 +479,7 @@ defmodule Datumo.IDE.Layout do
           name: screen,
           module: nil,
           fields: [],
-          rows: Wireframe.rows(c.slice, chapter, ctx),
+          rows: Wireframe.rows(Map.put(c.slice, :screen, screen), chapter, ctx),
           repeat: c.slice.type == :repeat
         }
 
@@ -647,6 +646,8 @@ defmodule Datumo.IDE.Layout do
           {command, to, ^chapter} <- Wireframe.arrows(c.slice, ctx),
           {t, target} <- screens,
           target.name == to,
+          # to the step, not each repeat showing its original's screen again
+          t.slice.type != :repeat or Map.get(t.slice, :screen) != nil,
           %Slice{name: ^command} <- [Wireframe.original(t.slice, ctx.by_name)],
           do: {from, target, :navigates}
 

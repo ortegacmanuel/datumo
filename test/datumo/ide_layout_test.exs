@@ -186,6 +186,39 @@ defmodule Datumo.IDE.LayoutTest do
     assert html =~ "<span class=\"kind\">repeat</span> Lend again"
   end
 
+  test "a repeat's top is its original's (0.7.106): its screen, in its own people's lane" do
+    model =
+      Datumo.Model.from_map(%{
+        "datumo_model" => 1,
+        "name" => "R",
+        "actors" => [%{"name" => "member", "label" => "Member", "people" => ["Ana", "Bo"]}],
+        "chapters" => [
+          %{
+            "name" => "Lending",
+            "slices" => [
+              %{
+                "name" => "Lend",
+                "type" => "state_change",
+                "command" => %{"name" => "Lend Book"},
+                "access" => "member",
+                "screen" => "Desk",
+                "by" => ["Ana"]
+              },
+              %{"name" => "Bo lends", "type" => "repeat", "repeats" => "Lend", "by" => ["Bo"]}
+            ]
+          }
+        ]
+      })
+
+    [laid] = Layout.chapters(model)
+    assert Enum.map(laid.lanes, & &1.name) |> Enum.take(2) == ["Ana (Member)", "Bo (Member)"]
+    [_ana, bo | _] = laid.lanes
+
+    assert [screen] = Enum.filter(laid.nodes, &(&1.slice == "s1-2" and &1.kind == :screen))
+    assert %{name: "Desk", repeat: true} = screen
+    assert screen.y >= bo.y and screen.y < bo.y + bo.h
+  end
+
   test "edges: command → event, event → view, view → processor, processor → command" do
     [chapter] = Layout.chapters(Datumo.Jobs.Model.__datumo_model__())
     kinds = chapter.edges |> Enum.map(& &1.kind) |> Enum.frequencies()

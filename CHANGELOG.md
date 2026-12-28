@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.106 (2026-12-28)
+
+  * Chapter pages: a repeat's top is its original's, as in the overview.
+    A repeat without a screen of its own shows its original's (lighter,
+    with its wireframe), in its own people's lanes; a repeat of an
+    automation shows its processor. Before, a repeat's top was empty, so
+    a person at repeats only (Bo, Cy in Courses' Enrollment) got no lane.
+  * A screen's "→" arrows point at the step, not at each repeat showing
+    its original's screen again (a repeat with a screen of its own still
+    gets them).
+
 ## 0.7.105 (2026-12-27)
 
   * People in the story: a lane per person, Event Modeling's users
