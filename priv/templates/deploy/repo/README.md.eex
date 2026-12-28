@@ -49,6 +49,12 @@ server (`Datumo.Ledger.Mirror`, `LEDGER_*` in `config/runtime.exs`).
 `deploy/before_build.sh`, if the repo has one, runs before the release is
 built, in the deploy and in the drill (after `mix compile`): fetch binaries,
 put files in `rel/overlays/` (they land in the release), and so on.
+<%= if @assets do %>
+`deploy/fetch_assets.sh` (generated) fetches the Tailwind and esbuild
+binaries with curl before `mix assets.deploy`: the packages' own download
+(Erlang's :httpc) fails on GitHub's runners for github.com's certificate
+chain.
+<% end %>
 
 ## By hand
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.107 (2026-12-28)
+
+  * The deploy recipe fetches the asset binaries with curl. For an app with
+    `mix assets.deploy`, `mix datumo.gen.deploy` writes
+    `deploy/fetch_assets.sh`, and the generated `deploy.yml` runs it right
+    before `mix assets.deploy`. It fetches the Tailwind and esbuild binaries
+    where the packages look for them, so they don't download them
+    themselves. Their download (Erlang's `:httpc`, the tailwind package's
+    certificate chain depth of 2) fails on GitHub's runners since
+    github.com's chain changed: `{bad_cert, max_path_length_reached}`.
+    Versions, targets and paths are the packages', read from
+    `config/config.exs` (not `runtime.exs`: no secrets); a binary already
+    there stays. An app's own `deploy/before_build.sh` still runs before it.
+  * Existing apps: `mix datumo.gen.deploy --check` lists the files that
+    differ; `--force` rewrites them.
+
 ## 0.7.106 (2026-12-28)
 
   * Chapter pages: a repeat's top is its original's, as in the overview.

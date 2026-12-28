@@ -153,7 +153,11 @@ defmodule Datumo.Deploy do
       {".github/workflows/deploy.yml", render("repo/deploy.yml.eex", a)},
       {".github/workflows/drill.yml", render("repo/drill.yml.eex", a)},
       {"deploy/README.md", render("repo/README.md.eex", a)}
-    ]
+    ] ++
+      if(a.assets,
+        do: [{"deploy/fetch_assets.sh", render("repo/fetch_assets.sh.eex", a)}],
+        else: []
+      )
   end
 
   @doc "The script `mix datumo.deploy.setup` runs on the server, as root."

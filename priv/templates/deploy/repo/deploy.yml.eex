@@ -55,7 +55,9 @@ jobs:
           mix compile
           # The app's own build steps (binaries to fetch, files for rel/overlays).
           if [ -f deploy/before_build.sh ]; then bash deploy/before_build.sh; fi
-<%= if @assets do %>          mix assets.deploy
+<%= if @assets do %>          # The asset binaries with curl, not the packages' own download.
+          bash deploy/fetch_assets.sh
+          mix assets.deploy
 <% end %>          mix release --overwrite
           sha=$(git rev-parse --short HEAD)
           tar -czf "<%= @app %>-$sha.tar.gz" -C _build/prod/rel/<%= @app %> .
