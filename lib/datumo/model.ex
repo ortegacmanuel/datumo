@@ -307,6 +307,9 @@ defmodule Datumo.Model do
     [value]}]`), `nil` when none. `origin` (since 0.7.95) is `:derived`
     when the model derives the module from the line, `:own` when the line
     says `own(…)`, `nil` for the form of before (`Datumo.Model.Derive`).
+    `outcome_of` (since 0.7.111) is the title of the repeat whose line tells
+    this event: another outcome of the slice's decider, on the timeline
+    where it happens, not on the original's step; `nil` otherwise.
     """
     defstruct name: nil,
               label: nil,
@@ -323,7 +326,8 @@ defmodule Datumo.Model do
               next_step: nil,
               story: nil,
               one_of: nil,
-              origin: nil
+              origin: nil,
+              outcome_of: nil
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -864,6 +868,21 @@ defmodule Datumo.Model do
       repeats "Enroll student", as: "Bo enrolls" do
         command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "bo"
         event Slices.EnrollStudent.StudentEnrolled, course_id: "c1", student_id: "bo"
+      end
+
+  A repeat may tell **another outcome** of its slice (since 0.7.111): when
+  the decider chooses between events (one command, one decision, one of
+  several facts), each step shows one of them, as Adam Dymitruk's timeline
+  has no "or". The original's lines show one outcome; a repeat, where the
+  other happens in the story, writes the other event's line in full
+  (markers and all: it is that event's line). The event is the slice's like
+  the original's (`Element.outcome_of` names the repeat that tells it); the
+  story replays each step against its own lines. A repeat of an automation
+  may carry lines too.
+
+      repeats "Enroll student", as: "Enroll student · course full" do
+        command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "cy"
+        event Slices.EnrollStudent.StudentWaitlisted, course_id: tag("c1"), student_id: "cy"
       end
   """
   defmacro repeats(original, opts, do: block), do: repeat(original, opts, block)
@@ -2046,6 +2065,7 @@ defmodule Datumo.Model do
         vocabulary \\ []
       ) do
     declared = Enum.map(declared, &with_events/1)
+    {declared, outcomes} = repeat_outcomes(declared)
     {vocabulary, vocabulary_problems} = Datumo.Model.Vocabulary.build(vocabulary)
 
     {pack_chapters, pack_uses, pack_problems} =
@@ -2107,6 +2127,7 @@ defmodule Datumo.Model do
       vocabulary: vocabulary
     }
 
+    model = mark_outcomes(model, outcomes)
     {adopted, adopted_problems} = Enum.map_reduce(adopted, [], &adoption/2)
     model = %{model | personal_adopted: adopted}
     {model, repeat_line_problems} = repeat_lines(model)
@@ -2126,6 +2147,80 @@ defmodule Datumo.Model do
        model_problems(model) ++
        retirement_problems(model) ++
        personal_problems(model) ++ repeat_problems(model) ++ repeat_line_problems}
+  end
+
+  # Another outcome on the timeline (since 0.7.111): a repeat of a state
+  # change or an automation whose event line names an event its original's
+  # lines don't. The event is the slice's (its decider decides between the
+  # outcomes): it joins the original's events, resolved as they are, and is
+  # marked as told by that repeat (`Element.outcome_of`), so the original's
+  # step doesn't show it and the story tells it where the repeat stands. The
+  # first repeat that names it tells it.
+  defp repeat_outcomes(declared) do
+    originals =
+      for {_, slices, _} <- declared,
+          %Slice{type: type} = s <- slices,
+          type in [:state_change, :automation],
+          into: %{},
+          do: {s.name, s}
+
+    found =
+      for {_, slices, _} <- declared,
+          %Slice{type: :repeat} = r <- slices,
+          original = Map.get(originals, r.repeats),
+          original != nil,
+          {:element, module, _} = line <- List.wrap(r.produces),
+          module not in line_modules(original),
+          do: {original.name, module, r.name, line}
+
+    found = Enum.uniq_by(found, fn {name, module, _, _} -> {name, module} end)
+
+    declared =
+      Enum.map(declared, fn {chapter, slices, events} ->
+        slices =
+          Enum.map(slices, fn s ->
+            case for {name, _, _, line} <- found, name == s.name, do: line do
+              [] -> s
+              lines -> %{s | produces: List.wrap(s.produces) ++ lines}
+            end
+          end)
+
+        {chapter, slices, events}
+      end)
+
+    {declared, Map.new(found, fn {name, module, repeat, _} -> {{name, module}, repeat} end)}
+  end
+
+  defp line_modules(%Slice{produces: produces}),
+    do: for({:element, module, _} <- List.wrap(produces), do: module)
+
+  defp mark_outcomes(model, outcomes) when outcomes == %{}, do: model
+
+  defp mark_outcomes(%__MODULE__{} = model, outcomes) do
+    chapters =
+      Enum.map(model.chapters, fn chapter ->
+        slices =
+          Enum.map(chapter.slices, fn
+            # A repeat's lines are read later (`repeat_lines/1`).
+            %Slice{type: :repeat} = s ->
+              s
+
+            s ->
+              produces =
+                Enum.map(List.wrap(s.produces), fn e ->
+                  case Map.get(outcomes, {s.name, e.module}) do
+                    nil -> e
+                    repeat -> %{e | outcome_of: repeat}
+                  end
+                end)
+
+              %{s | produces: produces}
+          end)
+
+        %{chapter | slices: slices}
+      end)
+
+    %{model | chapters: chapters}
   end
 
   # A repeat's lines (`repeats "…", as: "…" do … end`): the original's
@@ -2219,9 +2314,9 @@ defmodule Datumo.Model do
 
   defp repeat_lines_of(%Slice{} = r, %Slice{} = original) do
     cond do
-      original.type != :state_change ->
+      original.type not in [:state_change, :automation] ->
         {%{r | command: nil, produces: []},
-         ["a repeat with lines repeats a state change or a view (automations: not yet)"]}
+         ["a repeat with lines repeats a state change, an automation or a view"]}
 
       true ->
         {command, p1} =
@@ -2237,8 +2332,16 @@ defmodule Datumo.Model do
 
         {produces, p2} =
           Enum.map_reduce(List.wrap(r.produces), [], fn {:element, module, opts}, acc ->
-            {e, found} = repeat_element(module, opts, Map.get(by_module, module), "an event")
-            {e, acc ++ found}
+            case Map.get(by_module, module) do
+              # The outcome this repeat tells: its line is the event's, read
+              # with the original's (markers and all).
+              %Element{outcome_of: told} = e when told == r.name ->
+                {e, acc}
+
+              original ->
+                {e, found} = repeat_element(module, opts, original, "an event")
+                {e, acc ++ found}
+            end
           end)
 
         {%{r | command: command, produces: Enum.reject(produces, &is_nil/1)}, p1 ++ p2}
@@ -4394,6 +4497,7 @@ defmodule Datumo.Model do
           Enum.map(e.one_of, fn {f, vs} -> %{"field" => to_string(f), "values" => vs} end)
       )
       |> put_some("origin", e.origin && to_string(e.origin))
+      |> put_some("outcome_of", Map.get(e, :outcome_of))
       |> put_some("story", story_to_map(e.story))
 
   # A line's story (since 0.7.96): its values as JSON has them (a date an
@@ -4708,7 +4812,7 @@ defmodule Datumo.Model do
   defp element_from_map(map) do
     known!(
       map,
-      ~w(name label module tags fields generated optional personal labels values returns args next_step one_of origin story),
+      ~w(name label module tags fields generated optional personal labels values returns args next_step one_of origin outcome_of story),
       "an element"
     )
 
@@ -4733,6 +4837,7 @@ defmodule Datumo.Model do
         map["one_of"] &&
           Enum.map(map["one_of"], &{String.to_atom(&1["field"]), &1["values"]}),
       origin: map["origin"] && String.to_existing_atom(map["origin"]),
+      outcome_of: map["outcome_of"],
       story: story_element_from_map(map["story"], fields || [])
     }
   end

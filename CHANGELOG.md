@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.111 (2026-12-29)
+
+  * Another outcome on the timeline: a repeat of a state change or an
+    automation may write the line of an event its original's lines don't
+    show. When a decider chooses between outcomes, each step then shows
+    one: the original's line one outcome, a repeat the other, where it
+    happens in the story (Adam Dymitruk: no "or" in a slice). The event is
+    the slice's like any other (its fields, tags and personal data come
+    from that line, markers and all); `Element.outcome_of` names the repeat
+    that tells it (in the JSON model too). The story replays the original
+    without it and the repeat with it; the left-only rule places it at the
+    repeat; the IDE draws it there and the original's command says "can
+    also decide: …".
+  * A repeat of an automation may carry its command and event lines (until
+    now only a state change's or a view's).
+  * `Datumo.Rules.ExampleTypes` no longer asks a repeat's line for
+    `typed(…)` on a string that looks like a date: a repeat's line has no
+    markers, its types are the original's.
+
 ## 0.7.110 (2026-12-29)
 
   * A command line with values keeps its display name: `name: "Open a

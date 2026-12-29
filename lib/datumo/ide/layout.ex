@@ -355,11 +355,12 @@ defmodule Datumo.IDE.Layout do
               module: original.command.module,
               fields: line_fields(:command, s.command, original.command)
             })
+            |> also_decides(s)
           ]
       end
 
     events =
-      for {e, k} <- Enum.with_index(List.wrap(s.produces)) do
+      for {e, k} <- Enum.with_index(step_events(s)) do
         Map.merge(base, %{
           id: id.("e", k),
           kind: :event,
@@ -376,7 +377,7 @@ defmodule Datumo.IDE.Layout do
     {n, slices} = producers[{:chapter, chapter}]
 
     above =
-      slices |> Enum.take(i) |> Enum.flat_map(&List.wrap(&1.produces)) |> MapSet.new(& &1.name)
+      slices |> Enum.take(i) |> Enum.flat_map(&step_events/1) |> MapSet.new(& &1.name)
 
     portals =
       if original.type == :state_view do
@@ -962,4 +963,21 @@ defmodule Datumo.IDE.Layout do
   defp type_name(_), do: "?"
 
   defp short(mod), do: mod |> Module.split() |> List.last()
+  # A step's events: on an original, not the outcomes its repeats tell
+  # (`Element.outcome_of`, since 0.7.111): those stand where the repeat does.
+  defp step_events(%Slice{type: :repeat, produces: produces}), do: List.wrap(produces)
+
+  defp step_events(%Slice{produces: produces}),
+    do: Enum.reject(List.wrap(produces), &Map.get(&1, :outcome_of))
+
+  # The original's command says the other outcomes its decider chooses, and
+  # where the timeline tells them.
+  defp also_decides(command, %Slice{type: :repeat}), do: command
+
+  defp also_decides(command, %Slice{produces: produces}) do
+    case for(e <- List.wrap(produces), Map.get(e, :outcome_of), do: "#{e.name} (#{e.outcome_of})") do
+      [] -> command
+      others -> Map.put(command, :hint, "can also decide: " <> Enum.join(others, ", "))
+    end
+  end
 end

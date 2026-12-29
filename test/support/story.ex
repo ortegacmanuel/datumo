@@ -74,3 +74,48 @@ defmodule Datumo.StoryTest.Lender do
   def work(%{book_id: book}),
     do: {:ok, %Datumo.Lending.LendBook{loan_id: "l-#{book}", book_id: book, member_id: "m1"}}
 end
+
+# A slice whose decider chooses between two outcomes (since 0.7.111): a book
+# in good shape is shelved, a damaged one is set aside.
+defmodule Datumo.StoryTest.BookShelved do
+  @derive {Datumo.Event, type: "BookShelved", tags: [:book_id]}
+  defstruct [:book_id]
+end
+
+defmodule Datumo.StoryTest.BookSetAside do
+  @derive {Datumo.Event, type: "BookSetAside", tags: [:book_id]}
+  defstruct [:book_id, :why]
+end
+
+defmodule Datumo.StoryTest.InspectBook do
+  use Datumo.Command
+
+  embedded_schema do
+    field(:book_id, :string)
+    field(:damage, :string)
+  end
+end
+
+defmodule Datumo.StoryTest.InspectBookDecider do
+  use Datumo.StateChange
+
+  alias Datumo.StoryTest.{BookSetAside, BookShelved, InspectBook}
+
+  @impl true
+  def query(%InspectBook{book_id: id}),
+    do: Datumo.Query.types(["BookAdded"]) |> Datumo.Query.tags(["book:#{id}"])
+
+  @impl true
+  def initial_state, do: false
+  @impl true
+  def apply_event(_state, _event), do: true
+
+  @impl true
+  def execute(%InspectBook{}, false), do: {:error, :book_not_found}
+
+  def execute(%InspectBook{book_id: id, damage: nil}, true),
+    do: {:ok, [%BookShelved{book_id: id}]}
+
+  def execute(%InspectBook{book_id: id, damage: why}, true),
+    do: {:ok, [%BookSetAside{book_id: id, why: why}]}
+end

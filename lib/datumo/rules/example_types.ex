@@ -60,7 +60,8 @@ defmodule Datumo.Rules.ExampleTypes do
   end
 
   # The story's lines (since 0.7.92): their types are their values', so
-  # what's left is JSON, and a string that looks like a date.
+  # what's left is JSON, and a string that looks like a date (not on a
+  # repeat's line: its types are the original's, since 0.7.111).
   defp line_offences(model, types) do
     for step <- Datumo.Model.Story.steps(model),
         %Datumo.Model.Element{story: %{values: values} = story} = element <-
@@ -70,6 +71,9 @@ defmodule Datumo.Rules.ExampleTypes do
           problems(value, types) ++
             for(
               {field, text} <- values,
+              # A repeat's line can't say `typed`: its types are the
+              # original's (except the outcome it tells, since 0.7.111).
+              not step.repeat or Map.get(element, :outcome_of) == step.title,
               is_binary(text),
               field not in story.typed,
               Regex.match?(~r/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/, text),

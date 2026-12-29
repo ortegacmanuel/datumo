@@ -186,6 +186,53 @@ defmodule Datumo.StoryTest do
       assert message =~ "{:error, :book_already_lent}"
     end
 
+    test "a repeat tells another outcome of the slice, where it happens" do
+      module =
+        compile("""
+        chapter "Lending" do
+          #{@add}
+          state_change "Add another book" do
+            command T.AddBook, book_id: generated("b2", :id), title: "Dune"
+            decider T.AddBookDecider
+            event L.BookAdded, book_id: tag("b2"), title: "Dune"
+          end
+          state_change "Inspect book" do
+            command T.InspectBook, book_id: "b1", damage: typed(nil, :string)
+            decider T.InspectBookDecider
+            event T.BookShelved, book_id: tag("b1")
+          end
+          repeats "Inspect book", as: "Inspect book · damaged" do
+            command T.InspectBook, book_id: "b2", damage: "torn cover"
+            event T.BookSetAside, book_id: tag("b2"), why: "torn cover"
+          end
+        end
+        """)
+
+      model = module.__datumo_model__()
+      {_, inspect} = Enum.find(Model.slices(model), fn {_, s} -> s.name == "Inspect book" end)
+
+      # Both outcomes are the slice's; the second is told by the repeat.
+      assert [%{name: "BookShelved", outcome_of: nil}, set_aside] = inspect.produces
+      assert set_aside.name == "BookSetAside"
+      assert set_aside.outcome_of == "Inspect book · damaged"
+      assert set_aside.tags == ["book"]
+
+      steps = Map.new(Story.steps(model), &{&1.title, &1})
+      assert Enum.map(steps["Inspect book"].events, & &1.name) == ["BookShelved"]
+      assert Enum.map(steps["Inspect book · damaged"].events, & &1.name) == ["BookSetAside"]
+
+      assert {:ok, [%Datumo.StoryTest.BookShelved{book_id: "b1"}]} =
+               Story.check(module, "Inspect book")
+
+      assert {:ok, [%Datumo.StoryTest.BookSetAside{why: "torn cover"}]} =
+               Story.check(module, "Inspect book · damaged")
+
+      # The JSON model keeps who tells it.
+      back = model |> Model.to_map() |> Jason.encode!() |> Jason.decode!() |> Model.from_map()
+      {_, again} = Enum.find(Model.slices(back), fn {_, s} -> s.name == "Inspect book" end)
+      assert Enum.map(again.produces, & &1.outcome_of) == [nil, "Inspect book · damaged"]
+    end
+
     test "a repeat's line says values only, every field, of the original's types" do
       message =
         problems("""

@@ -68,13 +68,20 @@ defmodule Datumo.Model.Story do
           title: step.name,
           slice: slice,
           command: step.command,
-          events: List.wrap(step.produces),
+          events: step_events(step),
           read_model: if(slice.type == :state_view, do: step.read_model),
           reads: (step.story && step.story[:reads]) || [],
           todo_row: step.story && step.story[:todo_row],
           repeat: step.type == :repeat
         }
   end
+
+  # The step's event lines: on the original, not the outcomes a repeat tells
+  # (`Element.outcome_of`, since 0.7.111); they are the repeat's.
+  defp step_events(%Slice{type: :repeat, produces: produces}), do: List.wrap(produces)
+
+  defp step_events(%Slice{produces: produces}),
+    do: Enum.reject(List.wrap(produces), &Map.get(&1, :outcome_of))
 
   defp original(%Slice{type: :repeat, repeats: title}, originals), do: Map.get(originals, title)
   defp original(%Slice{} = slice, _originals), do: slice
