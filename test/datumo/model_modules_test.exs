@@ -134,6 +134,44 @@ defmodule Datumo.ModelModulesTest do
     assert [%{origin: :derived}] = again.produces
   end
 
+  test "a command line keeps its display name among its values", %{tmp_dir: dir} do
+    ns = ns()
+
+    named =
+      String.replace(
+        @open_course,
+        "command OpenCourse,\n",
+        "command OpenCourse,\n    name: \"Open a course\",\n"
+      )
+
+    assert {:ok, _, _} =
+             compile(dir, [{"model.ex", model(ns, named)}, {"decider.ex", decider(ns)}])
+
+    slice = slice(ns, "Open course")
+    assert slice.command.name == "Open a course"
+    refute Keyword.has_key?(slice.command.fields, :name)
+    assert slice.command.story.values[:title] == "Elixir 101"
+  end
+
+  test "a command field called name says it with a marker", %{tmp_dir: dir} do
+    ns = ns()
+
+    named =
+      String.replace(
+        @open_course,
+        "title: \"Elixir 101\",\n",
+        "title: \"Elixir 101\",\n      name: typed(\"Ana\", :string),\n"
+      )
+
+    assert {:ok, _, _} =
+             compile(dir, [{"model.ex", model(ns, named)}, {"decider.ex", decider(ns)}])
+
+    slice = slice(ns, "Open course")
+    assert slice.command.name == "OpenCourse"
+    assert slice.command.fields[:name] == :string
+    assert slice.command.story.values[:name] == "Ana"
+  end
+
   test "own(…): the module is the app's, checked against the line", %{tmp_dir: dir} do
     ns = ns()
 

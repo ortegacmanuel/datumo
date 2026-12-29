@@ -27,6 +27,11 @@ defmodule Datumo.Model.Line do
     * on either: `typed(v, type)` (the type the value can't say: `typed(nil,
       :string)`, `typed([], {:array, :string})`; `v` must cast exactly to it).
 
+  A command line keeps its display name among its values (since 0.7.110):
+  `name: "Open a course"`, a plain string, is the words on its sticky note;
+  a field called `name` says it with a marker (`typed("Ana", :string)`,
+  `personal(…)`, `optional(…)`).
+
   A line with values becomes today's `fields:`, `generated:`, `optional:`,
   `tags:` and `personal:`, so the module the line names is checked against
   it as before. A line without values (`command Mod` or the options of
@@ -112,6 +117,7 @@ defmodule Datumo.Model.Line do
   """
   def read(kind, module, opts) do
     say = &"#{inspect(module)}: #{&1}"
+    {display, opts} = display_name(kind, opts)
 
     old =
       for key <- @replaced[kind],
@@ -177,8 +183,20 @@ defmodule Datumo.Model.Line do
       typed: acc.typed
     }
 
-    {opts, story, old ++ twice ++ acc.problems}
+    {display ++ opts, story, old ++ twice ++ acc.problems}
   end
+
+  # A command line's `name:` with a plain string is its display name (the
+  # words on its sticky note), as before the values; with a marker
+  # (`personal(…)`, `typed(…)`, …) it is a field called name.
+  defp display_name(:command, opts) do
+    case Keyword.fetch(opts, :name) do
+      {:ok, name} when is_binary(name) -> {[name: name], Keyword.delete(opts, :name)}
+      _ -> {[], opts}
+    end
+  end
+
+  defp display_name(_kind, opts), do: {[], opts}
 
   defp replacement(:fields), do: "the values say the fields and their types"
   defp replacement(:generated), do: "`generated(v)`"

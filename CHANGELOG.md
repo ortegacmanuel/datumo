@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.110 (2026-12-29)
+
+  * A command line with values keeps its display name: `name: "Open a
+    course"`, a plain string among the values, is the words on its sticky
+    note (the IDE, the diagrams), as `name:` was before the values. A
+    field called `name` says it with a marker (`typed("Ana", :string)`,
+    `personal(…)`, `optional(…)`). Until now `name:` on such a line was
+    read as a field, and the model refused it against the module.
+
 ## 0.7.109 (2026-12-28)
 
   * The entry point's errors in the app's language, outside the model:
