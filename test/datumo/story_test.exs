@@ -353,6 +353,59 @@ defmodule Datumo.StoryTest do
           ~s|chapter "Lending" do\n#{body || @add <> @shelf <> @to_lend <> @lend_auto <> @after_lend}\nend|
         )
 
+    test "an automation's repeat says its to-do row, and is checked like the original" do
+      body =
+        @add <>
+          """
+          state_change "Add another book" do
+            command T.AddBook, book_id: generated("b2", :id), title: "Dune"
+            decider T.AddBookDecider
+            event L.BookAdded, book_id: tag("b2"), title: "Dune"
+          end
+          state_view "To lend" do
+            reads L.BookAdded
+            read_model T.ToLend
+          end
+          """ <>
+          @lend_auto <>
+          """
+          repeats "Lend book", as: "Lend the second" do
+            todo "To lend", row: [book_id: "b2"]
+            command L.LendBook, loan_id: "l-b2", book_id: "b2", member_id: "m1"
+            event L.BookLent, loan_id: "l-b2", book_id: "b2", member_id: "m1"
+          end
+          """
+
+      module = library(body)
+      model = module.__datumo_model__()
+      second = Enum.find(Story.steps(model), &(&1.title == "Lend the second"))
+      assert second.todo_row == %{book_id: "b2"}
+
+      assert "Lend the second" in Enum.map(Story.checked(model), & &1.title)
+
+      assert {:ok, [%Datumo.Lending.BookLent{loan_id: "l-b2"}]} =
+               Story.check(module, "Lend the second")
+
+      # A row the view doesn't show at that step fails the story.
+      wrong = library(String.replace(body, ~s|row: [book_id: "b2"]|, ~s|row: [book_id: "b9"]|))
+      assert {:error, message} = Story.check(wrong, "Lend the second")
+      assert message =~ "doesn't show the row it works"
+
+      # Another view's name is not the original's to-do: refused.
+      message =
+        problems(
+          ~s|chapter "Lending" do\n| <>
+            String.replace(
+              body,
+              ~s|todo "To lend", row: [book_id: "b2"]|,
+              ~s|todo "Shelf", row: [book_id: "b2"]|
+            ) <>
+            "\nend"
+        )
+
+      assert message =~ "`todo` in a repeat"
+    end
+
     test "the rows are the shape; the view's reads are the union of its steps'" do
       model = library().__datumo_model__()
 

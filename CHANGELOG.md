@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.112 (2026-12-29)
+
+  * An automation's repeat says its to-do row: `todo "View", row: [...]`
+    in the repeat's block, the original's to-do view by name. The story
+    checks it like the original's: the view shows the row just before the
+    step, the processor's `work/1` turns it into the command line, the
+    decider into the event lines. Until now a repeat refused `todo`, so an
+    automation's repeat was never checked. Another view's name is still
+    refused.
+
 ## 0.7.111 (2026-12-29)
 
   * Another outcome on the timeline: a repeat of a state change or an

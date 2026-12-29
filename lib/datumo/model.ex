@@ -878,7 +878,9 @@ defmodule Datumo.Model do
   (markers and all: it is that event's line). The event is the slice's like
   the original's (`Element.outcome_of` names the repeat that tells it); the
   story replays each step against its own lines. A repeat of an automation
-  may carry lines too.
+  may carry lines too, and its to-do row (since 0.7.112): `todo "View",
+  row: [...]`, the original's to-do view by name, with the row this step
+  works.
 
       repeats "Enroll student", as: "Enroll student · course full" do
         command Slices.EnrollStudent.EnrollStudent, course_id: "c1", student_id: "cy"
@@ -2253,6 +2255,14 @@ defmodule Datumo.Model do
         _ -> []
       end
 
+    # An automation's repeat says its to-do row (since 0.7.112): the
+    # original's view, by name, with the row this step works.
+    lines =
+      case original do
+        %Slice{type: :automation, todo: todo} when r.todo == todo -> [:todo | lines]
+        _ -> lines
+      end
+
     extra =
       for key <- [:decider, :read_model, :reads, :processor, :todo, :access, :scenarios_module],
           key not in lines,
@@ -2262,8 +2272,17 @@ defmodule Datumo.Model do
               "a view's reads and read model) only; the rest is the original's"
 
     {r, problems} = repeat_lines_of(r, original)
-    {r, extra ++ problems}
+    {r, row_problems} = repeat_todo_row(r)
+    {r, extra ++ problems ++ row_problems}
   end
+
+  defp repeat_todo_row(%Slice{todo: todo, story: %{todo_row: row} = story} = r)
+       when todo != nil and row != nil do
+    {row, problems} = Datumo.Model.Line.read_todo_row(row)
+    {%{r | todo: nil, story: %{story | todo_row: row}}, problems}
+  end
+
+  defp repeat_todo_row(%Slice{} = r), do: {%{r | todo: nil}, []}
 
   defp repeat_lines_of(%Slice{} = r, %Slice{type: :state_view} = original) do
     {reads, p1} = r.reads |> List.wrap() |> Enum.map_reduce([], &event_name/2)
