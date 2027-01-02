@@ -98,6 +98,7 @@ defmodule Datumo.Inspector do
     with %Slice{} <- slice || {:error, "the model has no view #{name}"},
          read_model = slice.read_model.module,
          {:ok, args} <- view_args(read_model, String.trim(raw)) do
+      args = Datumo.StateView.with_generated(read_model, args, :system)
       store = Datumo.Store.Personal.for_purposes(store(module), slice.reads_purposes)
       {us, view} = :timer.tc(fn -> Datumo.StateView.read(store, read_model, args) end)
 

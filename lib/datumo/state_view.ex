@@ -25,6 +25,19 @@ defmodule Datumo.StateView do
       (`Datumo.Entry`). Ownership of a view's rows is `scope/1`'s.
     * `args/1` (optional) — a web request's query params (string keys) as
       this read model's arguments (`Datumo.Web`).
+    * `generated/1` (optional, since 0.7.113) — the arguments the server
+      fills, as a command's `generated/1` does: today's date, above all. A
+      map with atom keys, from the actor; merged over the caller's, who
+      can't send them, on every way in (`Datumo.Entry`). The fold and
+      `project/2` then never read the clock, and a scenario gives the date
+      in its `read`:
+
+          def generated(_actor), do: %{today: Date.utc_today()}
+
+          def project(loans, %{today: today}), do: …
+
+      A to-do view worked by a processor gets its arguments from
+      `todo_args/0` instead (`Datumo.Processor`).
   """
 
   @doc """
@@ -94,9 +107,46 @@ defmodule Datumo.StateView do
 
   @callback scope(actor :: term()) :: term()
   @callback args(params :: map()) :: term()
+  @callback generated(actor :: term()) :: map()
   @callback visible?(view :: term(), actor :: term()) :: boolean()
 
-  @optional_callbacks next_query: 1, project: 2, scope: 1, args: 1, visible?: 2
+  @optional_callbacks next_query: 1, project: 2, scope: 1, args: 1, generated: 1, visible?: 2
+
+  @doc """
+  `args` with what the server fills (`generated/1`) over them, for `actor`.
+  The caller's own value for a generated argument is dropped, by its atom or
+  its string key. Without `generated/1`, `args` as they are.
+  """
+  def with_generated(read_model, args, actor) do
+    if Datumo.Exported.exported?(read_model, :generated, 1),
+      do: generate(read_model, args, read_model.generated(actor)),
+      else: args
+  end
+
+  defp generate(_read_model, nil, generated), do: generated
+
+  defp generate(_read_model, args, generated) when is_map(args) and not is_struct(args),
+    do: args |> Map.drop(names(generated)) |> Map.merge(generated)
+
+  defp generate(read_model, args, _generated) do
+    raise ArgumentError,
+          "#{inspect(read_model)} has generated/1, so its arguments are a map, " <>
+            "not #{inspect(args)}: name them, and read them by name in query/1 and project/2"
+  end
+
+  @doc """
+  The arguments the server fills, as atoms and strings: what a caller isn't
+  asked for. `[]` without `generated/1`, or when it needs a particular actor.
+  """
+  def generated_names(read_model) do
+    if Datumo.Exported.exported?(read_model, :generated, 1),
+      do: names(read_model.generated(:system)),
+      else: []
+  rescue
+    _ -> []
+  end
+
+  defp names(generated), do: Enum.flat_map(Map.keys(generated), &[&1, to_string(&1)])
 
   def read(db, read_model, args) do
     {view, _items} = view(read_model, args, &Datumo.Store.read(db, &1))

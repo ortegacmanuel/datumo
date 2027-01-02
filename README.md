@@ -7,7 +7,8 @@ You describe the system as slices: commands that record events, and views
 that read them. Datumo runs that model on [FACT](https://github.com/evntd/fact),
 a file-based event store, so there's no database server.
 
-New to it? [The Datumo Way](guides/the-datumo-way.md) is the doctrine,
+New to it? [Two operations](guides/two-operations.md) says what Datumo is for
+and why it has each layer, [The Datumo Way](guides/the-datumo-way.md) is the doctrine,
 [Building Courses](guides/building-courses.md) builds a small domain from an
 empty app, and [Fifteen minutes](guides/fifteen-minutes.md) is the short tour.
 

@@ -312,11 +312,12 @@ defmodule Datumo.Gen.Status do
   def served_args(_slice), do: []
 
   # The scenarios module's reads, as written (the model keeps no inputs).
-  defp unreachable_reads(%Slice{scenarios_module: m}) when is_atom(m) and m != nil do
+  defp unreachable_reads(%Slice{scenarios_module: m, read_model: %{module: rm}})
+       when is_atom(m) and m != nil do
     if Code.ensure_loaded?(m) and function_exported?(m, :__datumo_scenarios__, 0) do
       for %{name: name, action: :read} <- m.__datumo_scenarios__().scenarios,
           input = m.__datumo_scenario__(name).input,
-          not reachable?(input),
+          not reachable?(asked(input, rm)),
           do: {name, input}
     else
       []
@@ -324,6 +325,12 @@ defmodule Datumo.Gen.Status do
   end
 
   defp unreachable_reads(_slice), do: []
+
+  # The caller isn't asked for what the server fills (`generated/1`).
+  defp asked(%{} = input, read_model) when not is_struct(input),
+    do: Map.drop(input, Datumo.StateView.generated_names(read_model))
+
+  defp asked(input, _read_model), do: input
 
   defp reachable?(nil), do: true
 

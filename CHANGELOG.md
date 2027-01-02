@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.113 (2027-01-02)
+
+  * `:pure_slices`, a new rule (a warning; `strict: [:pure_slices]` makes it
+    an error): a decider or a view calls nothing impure, itself or through
+    the app's modules. No clock, random value, file, network, process,
+    configuration or store, and not an event's metadata. It reads the
+    compiled code (`Datumo.Purity`), says the way to the call and what to do
+    instead. A library it doesn't know is reported as "can't tell": list it
+    under `pure: [{Module, "why"}]` when it's pure. Until now only a
+    capability called directly was caught.
+  * A read model's `generated/1` (optional): the arguments the server fills,
+    as a command's: today's date, above all. Merged over the caller's, who
+    can't send them, in `Model.read`, every transport and the IDE's
+    inspector; the OpenAPI document and the MCP tools don't ask for them. A
+    view with it takes its arguments as a map. Scenarios give the value in
+    their `read`, as before.
+  * New guide, "Two operations": what Datumo is for and why it has each
+    layer.
+
 ## 0.7.112 (2026-12-29)
 
   * An automation's repeat says its to-do row: `todo "View", row: [...]`

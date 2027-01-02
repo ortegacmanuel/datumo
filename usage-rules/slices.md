@@ -172,8 +172,16 @@ An argument the events' tags can't narrow by (a date, as in "overdue on
 `today`") isn't in `query/1`: fold every row, then filter in `project/2`.
 
 ```elixir
-def project(state, today), do: Enum.filter(state, &(Date.from_iso8601!(&1.due_on) < today))
+def generated(_actor), do: %{today: Date.utc_today()}
+
+def project(state, %{today: today}),
+  do: Enum.filter(state, &(Date.compare(Date.from_iso8601!(&1.due_on), today) == :lt))
 ```
+
+The view never reads the clock itself. `generated(actor)` (optional) is what
+the server fills, as a command's: merged over the caller's arguments, which
+are then a map, and the caller can't send it. A scenario gives it:
+`read %{today: ~D[2026-12-12]}`.
 
 A **served** view (one with `access`) is read over HTTP and MCP with the
 request's params: a map of strings (`%{"member_id" => "m1"}`), or `nil`

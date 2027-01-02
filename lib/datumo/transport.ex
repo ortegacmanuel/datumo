@@ -129,12 +129,16 @@ defmodule Datumo.Transport do
 
   @doc """
   A view's arguments as JSON Schema (an object of the read model's `args:`,
-  as the model declares them), or `nil` when the model doesn't say.
+  as the model declares them, without those the server fills: its
+  `generated/1`), or `nil` when the model doesn't say.
   """
   def args_schema(%Slice{read_model: %{args: nil}}), do: nil
 
-  def args_schema(%Slice{read_model: %{args: args}}),
-    do: %{"type" => "object", "properties" => properties(args)}
+  def args_schema(%Slice{read_model: %{args: args} = read_model}) do
+    filled = read_model |> Map.get(:module) |> Datumo.StateView.generated_names()
+    asked = Enum.reject(args, fn {name, _type} -> name in filled end)
+    %{"type" => "object", "properties" => properties(asked)}
+  end
 
   defp properties(fields),
     do: Map.new(fields, fn {name, type} -> {to_string(name), type(nil, name, type)} end)

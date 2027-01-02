@@ -112,10 +112,16 @@ defmodule Datumo.Menu do
     Code.ensure_loaded(module)
 
     function_exported?(module, :scope, 1) or
-      (args in [nil, []] and not function_exported?(module, :args, 1))
+      (asked(args, module) == [] and not function_exported?(module, :args, 1))
   end
 
   def needs_nothing?(_slice), do: false
+
+  # What the server fills (`generated/1`) nobody is asked for.
+  defp asked(args, module) do
+    filled = Datumo.StateView.generated_names(module)
+    Enum.reject(args || [], fn {name, _type} -> name in filled end)
+  end
 
   @doc """
   Whether a state change is about one thing: its command has an id field

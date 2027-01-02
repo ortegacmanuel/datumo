@@ -68,11 +68,12 @@ them pass, and they don't change to make the code pass.
 A decision reads events and returns events. It doesn't read a clock, make an
 id, call a service or touch the store. What the server fills (an id, an
 instant, who's calling) is declared in the model (`generated:`) and made in
-the command's `generated/1`, before the decision. Effects live at the edge:
+the command's `generated/1`, before the decision. A view follows the same
+rule: today's date comes from its own `generated/1`. Effects live at the edge:
 in a processor, before the command it returns.
 
 That's what makes a scenario a plain function call, and a decision
-replayable.
+replayable. The `:pure_slices` rule checks it (`Datumo.Rules.PureSlices`).
 
 ## Who's calling: an account, from the first day
 

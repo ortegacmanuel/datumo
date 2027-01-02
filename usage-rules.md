@@ -62,7 +62,10 @@ when anything outside the slice's leaves changed.
   other process.
 - **Deciders and read models are pure.** No clock, no random ids, no HTTP, no
   store calls. An id or an instant comes in the command, filled by the
-  server (`generated:` in the command, see `slices.md`).
+  server (`generated:` in the command, see `slices.md`); a view's today
+  comes from its `generated/1`. The `:pure_slices` rule checks it, through
+  the app's modules. Never list a module under `pure:` to silence it: only
+  one that is pure, with why.
 - **There's no database.** No Repo, no persisted schema, no migration
   (`no_persistence`). Views are folds of events, computed when read.
 - **A deployed event never changes**: not its fields, not its tags, not its

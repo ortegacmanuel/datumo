@@ -45,6 +45,7 @@ defmodule Datumo.Rules do
   | `:reads_once` | `Datumo.Rules.ReadsOnce` — a view's step reads only what's new since its previous step (a warning) |
   | `:derived_modules` | `Datumo.Rules.DerivedModules` — command and event modules derived from their lines, or `own(…)` (a warning, since 0.7.95) |
   | `:view_reads` | `Datumo.Rules.ViewReads` — a view's steps read what its code reads, both ways (a warning) |
+  | `:pure_slices` | `Datumo.Rules.PureSlices` — a decider or a view calls nothing impure: no clock, no ids, no effects (a warning, since 0.7.113) |
 
   ## Warnings
 
@@ -71,6 +72,8 @@ defmodule Datumo.Rules do
       list only shrinks: take it out when it's fixed.
     * `:off` — rules this app doesn't hold.
     * `:strict` — warning rules this app holds as errors.
+    * `:pure` — what `:pure_slices` takes as pure, each with why:
+      `{Module, "why"}` or `{{Module, :function}, "why"}`.
     * `:queue_function` — what a TODO queue's `Context` exposes. Default
       `:pending`.
     * `:freeze_lock` — the events lock, for `:frozen_events` and
@@ -110,7 +113,8 @@ defmodule Datumo.Rules do
     Datumo.Rules.LeftOnly,
     Datumo.Rules.ReadsOnce,
     Datumo.Rules.DerivedModules,
-    Datumo.Rules.ViewReads
+    Datumo.Rules.ViewReads,
+    Datumo.Rules.PureSlices
   ]
 
   # A rule no app can set aside: a deployed event never changes.
@@ -137,6 +141,7 @@ defmodule Datumo.Rules do
     pending: [],
     off: [],
     strict: [],
+    pure: [],
     queue_function: :pending,
     queue_alias: :Queue,
     model: nil,

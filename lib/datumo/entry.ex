@@ -170,6 +170,7 @@ defmodule Datumo.Entry do
           do: scoped(args, read_model.scope(actor)),
           else: args
 
+      args = Datumo.StateView.with_generated(read_model, args, actor)
       store = Datumo.Store.Personal.for_purposes(store, slice.reads_purposes)
 
       name
