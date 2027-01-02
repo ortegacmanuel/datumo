@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (2027-01-02)
+
+  * "Erasures to do" and "Personal data held" don't read the clock any more:
+    the server fills today's date (and, for the second, the app's rules) in
+    `generated/1`, so a scenario that gives them fixes the answer. Every
+    decider and view of the pack is checked to be pure in its own tests.
+  * One declared exception: a `retain:` rule without `from:` counts from
+    when the event was written, its `recorded_at`. What's kept, and until
+    when, is as before.
+
+**To move:** read "Personal data held" with a map,
+`%{subject_id: id}` instead of `id`. "Erasures to do" takes `%{today: …}`
+instead of the bare date, filled by the server.
+
+Needs Datumo 0.7.113 (a view's `generated/1`). The lock is unchanged.
+
 ## 0.2.1 (2026-12-13)
 
 Model version 3, what an app needs for a self-service erasure screen.

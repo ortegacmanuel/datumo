@@ -23,7 +23,7 @@ defmodule Datumo.Erasure.PersonalDataHeld.Scenarios do
   scenario "Before any request, what asking would do to each purpose" do
     given []
 
-    read {"u1", [@account]}
+    read %{subject_id: "u1", today: ~D[2026-12-14], rules: [@account]}
 
     expect %{
       subject_id: "u1",
@@ -58,7 +58,7 @@ defmodule Datumo.Erasure.PersonalDataHeld.Scenarios do
       }
     ]
 
-    read {"u1", [@account]}
+    read %{subject_id: "u1", today: ~D[2026-12-14], rules: [@account]}
 
     expect %{
       subject_id: "u1",
@@ -87,7 +87,7 @@ defmodule Datumo.Erasure.PersonalDataHeld.Scenarios do
       %ErasureCompleted{subject_id: "u1", purpose: "account", completed_on: ~D[2026-12-13]}
     ]
 
-    read {"u1", [@account]}
+    read %{subject_id: "u1", today: ~D[2026-12-14], rules: [@account]}
 
     expect %{
       subject_id: "u1",
@@ -108,7 +108,7 @@ defmodule Datumo.Erasure.PersonalDataHeld.Scenarios do
   scenario "A purpose kept by law whose events don't tag the person: unknown, kept from today" do
     given []
 
-    read {"u1", [@contracts]}
+    read %{subject_id: "u1", today: ~D[2026-12-14], rules: [@contracts]}
 
     expect %{
       subject_id: "u1",
@@ -117,7 +117,7 @@ defmodule Datumo.Erasure.PersonalDataHeld.Scenarios do
           purpose: "contracts",
           holds: :unknown,
           on_request: :keep,
-          until: %Date{},
+          until: ~D[2031-12-14],
           ground: "Commercial code: 5 years",
           status: nil,
           due_on: nil

@@ -65,7 +65,7 @@ defmodule Datumo.Erasure.EndToEndTest do
 
     # Before asking, the person sees what asking would do: the account
     # erased, the contracts kept five years from signing, and why.
-    held = read(store, "datumo.erasure/Personal data held", "m1", @member)
+    held = read(store, "datumo.erasure/Personal data held", %{subject_id: "m1"}, @member)
     kept_until = Datumo.Erasure.Rules.plus(signed_on, [5, "years"])
 
     assert %{
@@ -83,7 +83,7 @@ defmodule Datumo.Erasure.EndToEndTest do
            } = held
 
     # Nobody else sees it.
-    assert read(store, "datumo.erasure/Personal data held", "m1", @other) == nil
+    assert read(store, "datumo.erasure/Personal data held", %{subject_id: "m1"}, @other) == nil
 
     # Another member may not ask for m1.
     assert {:error, %Ecto.Changeset{errors: [subject_id: _]}} =
@@ -138,7 +138,7 @@ defmodule Datumo.Erasure.EndToEndTest do
              [{"erase", "account"}, {"restrict", "contracts"}]
 
     assert %{purposes: [%{purpose: "account", status: :erased}, %{status: :deferred}]} =
-             read(store, "datumo.erasure/Personal data held", "m1", @member)
+             read(store, "datumo.erasure/Personal data held", %{subject_id: "m1"}, @member)
 
     # The record is an admin's to read here (`access:`).
     assert {:error, :forbidden} = read(store, "datumo.erasure/Erasure record", "m1", @member)

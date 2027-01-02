@@ -39,7 +39,7 @@ defmodule Datumo.Erasure.ErasuresToDo.Scenarios do
       }
     ]
 
-    read ~D[2026-12-12]
+    read %{today: ~D[2026-12-12]}
 
     expect [
       %{subject_id: "u1", purpose: "account", due_on: ~D[2026-12-01], late: true},
@@ -66,7 +66,7 @@ defmodule Datumo.Erasure.ErasuresToDo.Scenarios do
       %ErasureCompleted{subject_id: "u2", purpose: "account", completed_on: ~D[2026-11-02]}
     ]
 
-    read ~D[2026-12-12]
+    read %{today: ~D[2026-12-12]}
     expect [%{subject_id: "u1", due_on: ~D[2027-01-31], late: false}]
   end
 end

@@ -1,8 +1,8 @@
 defmodule Datumo.Erasure.PersonalDataHeld do
   @moduledoc """
   What the app holds of a person, purpose by purpose, and what asking to be
-  forgotten would do to each (`args`: their id): what a screen shows before
-  the person asks, and where each purpose stands after.
+  forgotten would do to each (args: `%{subject_id: id}`): what a screen
+  shows before the person asks, and where each purpose stands after.
 
       %{subject_id: "u1",
         purposes: [
@@ -22,6 +22,9 @@ defmodule Datumo.Erasure.PersonalDataHeld do
 
   Whoever may ask for the person's erasure (the app's `may_request?/2`)
   may read it; anyone else reads `nil` (`visible?/2`).
+
+  Today's date and the app's rules (`Datumo.Erasure.Rules`) are the server's
+  (`generated/1`).
   """
   @behaviour Datumo.StateView
 
@@ -34,13 +37,13 @@ defmodule Datumo.Erasure.PersonalDataHeld do
            datumo.erasure.ErasureCompleted)
 
   @impl true
-  def args(%{"subject_id" => id}), do: id
-  def args(_params), do: nil
+  def args(params), do: %{subject_id: params["subject_id"]}
 
   @impl true
-  def query(args) do
-    {id, rules} = split(args)
+  def generated(_actor), do: %{today: Date.utc_today(), rules: Rules.current()}
 
+  @impl true
+  def query(%{subject_id: id, rules: rules}) do
     holders =
       for rule <- rules,
           %{"type" => type, "tag" => tag} <- rule["holders"],
@@ -72,10 +75,7 @@ defmodule Datumo.Erasure.PersonalDataHeld do
   def apply_event(state, record), do: %{state | held: [record | state.held]}
 
   @impl true
-  def project(state, args) do
-    {id, rules} = split(args)
-    today = Date.utc_today()
-
+  def project(state, %{subject_id: id, rules: rules, today: today}) do
     purposes =
       for rule <- rules do
         types = for h <- rule["holders"], do: h["type"]
@@ -106,8 +106,4 @@ defmodule Datumo.Erasure.PersonalDataHeld do
         Datumo.Pack.audit(Datumo.Erasure, actor),
         id
       ]) == true
-
-  # The person's id; and the app's rules, or the ones a scenario gives.
-  defp split({id, rules}), do: {id, rules}
-  defp split(id), do: {id, Rules.current()}
 end

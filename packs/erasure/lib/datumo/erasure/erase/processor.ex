@@ -11,7 +11,7 @@ defmodule Datumo.Erasure.Erase.Processor do
   alias Datumo.Erasure.CompleteErasure
 
   @impl true
-  def todo_args, do: Date.utc_today()
+  def todo_args, do: %{today: Date.utc_today()}
 
   @impl true
   def key(row), do: {row.subject_id, row.purpose}

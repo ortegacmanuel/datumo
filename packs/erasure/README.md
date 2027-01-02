@@ -10,7 +10,7 @@ events, and erasing forgets them there.
 
 ```elixir
 # mix.exs
-{:datumo_erasure, "~> 0.1"}
+{:datumo_erasure, "~> 0.3"}
 ```
 
 ```sh
