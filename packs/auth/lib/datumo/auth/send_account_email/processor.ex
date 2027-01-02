@@ -22,7 +22,7 @@ defmodule Datumo.Auth.SendAccountEmail.Processor do
   alias Datumo.Auth.{AccountEvents, Link, RecordAccountEmail}
 
   @impl true
-  def todo_args, do: AccountEvents.now()
+  def todo_args, do: %{now: AccountEvents.now()}
 
   @impl true
   def key(row), do: {row.request_id, row.kind}

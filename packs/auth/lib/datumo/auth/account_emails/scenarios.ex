@@ -62,7 +62,7 @@ defmodule Datumo.Auth.AccountEmails.Scenarios do
       }
     ]
 
-    read "2026-12-14T10:30:00Z"
+    read %{now: "2026-12-14T10:30:00Z"}
 
     expect [
       %{request_id: "i1", account_id: "a1", kind: "invitation", locale: "es"},
@@ -130,7 +130,7 @@ defmodule Datumo.Auth.AccountEmails.Scenarios do
       }
     ]
 
-    read "2026-12-14T12:00:00Z"
+    read %{now: "2026-12-14T12:00:00Z"}
 
     expect [%{request_id: "i3", account_id: "a2", kind: "invitation"}]
   end
@@ -161,7 +161,7 @@ defmodule Datumo.Auth.AccountEmails.Scenarios do
       }
     ]
 
-    read "2026-12-14T10:30:00Z"
+    read %{now: "2026-12-14T10:30:00Z"}
 
     expect [%{request_id: "r1", kind: "password_reset_done", locale: "es"}]
   end

@@ -1,7 +1,7 @@
 defmodule DatumoAuth.MixProject do
   use Mix.Project
 
-  @version "0.1.7"
+  @version "0.1.8"
   @source_url "https://github.com/ortegacmanuel/datumo"
 
   def project do
@@ -31,7 +31,7 @@ defmodule DatumoAuth.MixProject do
   defp deps do
     [
       if(System.get_env("DATUMO_HEX"),
-        do: {:datumo, "~> 0.7.58"},
+        do: {:datumo, "~> 0.7.113"},
         else: {:datumo, path: "../..", override: true}
       ),
       # Model version 2 mails (invitations, resets, notices) through the

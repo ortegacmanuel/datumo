@@ -2,8 +2,9 @@ defmodule Datumo.Auth.SessionView do
   @moduledoc """
   A session, by its token (`%{token: …}`, what the plug asks on every
   request) or its fingerprint: `%{account_id, valid, opened_at, renewable}`
-  now (`now:` in the args to ask about another instant). `account_id` only
-  while it's valid.
+  now. `account_id` only while it's valid. The instant and the app's rule
+  (`Datumo.Auth.Session`) are the server's (`generated/1`); a caller's own
+  are dropped.
   """
   @behaviour Datumo.StateView
 
@@ -14,6 +15,9 @@ defmodule Datumo.Auth.SessionView do
   @impl true
   def args(%{"token" => token}), do: %{token: token}
   def args(_params), do: nil
+
+  @impl true
+  def generated(_actor), do: %{now: DateTime.utc_now(), rule: Session.rule()}
 
   @impl true
   def query(%{token: token}), do: query(%{fingerprint: Token.fingerprint(token) || "-"})
@@ -35,8 +39,6 @@ defmodule Datumo.Auth.SessionView do
         args |> Map.delete(:token) |> Map.put(:fingerprint, Token.fingerprint(token) || "-")
       )
 
-  def project(s, %{fingerprint: f} = args) do
-    now = Map.get(args, :now) || DateTime.utc_now()
-    Session.view(Session.get(s, f), now, Map.get(args, :rule) || Session.rule())
-  end
+  def project(s, %{fingerprint: f, now: now, rule: rule}),
+    do: Session.view(Session.get(s, f), now, rule)
 end

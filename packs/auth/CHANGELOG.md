@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.8 (2027-01-02)
+
+  * "Session" and "Account emails to send" don't read the clock any more:
+    the server fills the instant (and the app's session rule) in
+    `generated/1`, so a scenario that gives them fixes the answer. Every
+    decider and view of the pack is checked to be pure in its own tests.
+  * A caller's own `now:` or `rule:` for "Session" is dropped. "Account
+    emails to send" takes `%{now: …}` instead of the bare instant, filled
+    by the server.
+
+Needs Datumo 0.7.113 (a view's `generated/1`). No app code to change; the
+lock is unchanged.
+
 ## 0.1.7 (2026-12-16)
 
   * Invite account: an email with a pending invitation for someone else

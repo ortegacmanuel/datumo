@@ -1,6 +1,6 @@
 defmodule Datumo.Auth.AccountEmails do
   @moduledoc """
-  The account mails owed (args: the instant, `nil` for now): each
+  The account mails owed (args: `%{now: …}`, the server's): each
   invitation still pending, each reset request not used, each password
   changed or reset, without a mail sent or cancelled yet. A link that has
   already expired isn't owed any more: nobody gets a dead link after an
@@ -13,6 +13,9 @@ defmodule Datumo.Auth.AccountEmails do
   import Datumo.Query
 
   alias Datumo.Auth.AccountEvents
+
+  @impl true
+  def generated(_actor), do: %{now: AccountEvents.now()}
 
   @impl true
   def query(_args),
@@ -74,9 +77,7 @@ defmodule Datumo.Auth.AccountEmails do
   defp drop(s, fun), do: %{s | owed: s.owed |> Enum.reject(fn {_, r} -> fun.(r) end) |> Map.new()}
 
   @impl true
-  def project(s, now) do
-    now = now || DateTime.utc_now()
-
+  def project(s, %{now: now}) do
     s.owed
     |> Map.values()
     |> Enum.filter(&(&1.expires_at == nil or AccountEvents.before?(now, &1.expires_at)))
